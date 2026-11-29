@@ -496,11 +496,32 @@ def live_of(variant: str, item: dict):
 
 
 @pytest.mark.parametrize("variant", sorted(SUMMARY_DIGESTS))
-def test_source_summary_says_the_same_for_every_item_of_the_committed_catalog_as_before(variant):
+def test_source_summary_of_the_earlier_releases_says_the_same_for_every_item_of_the_committed_catalog_as_before(variant):
+    """The function that keeps the wording of the releases before the rule of who drops an item (``shards.source_summary_of_earlier_releases``, which the build still takes from the shards of those releases)
+    is the function the digests were made with, so that what it says is what those releases said: which source, in which order, cut where."""
+    digest = hashlib.sha256()
+    for key, item in committed_catalog().items():
+        digest.update(f"{key}\t{shards.source_summary_of_earlier_releases(item, live_of(variant, item))}\n".encode())
+    assert digest.hexdigest() == SUMMARY_DIGESTS[variant]
+
+
+#: the same digests for the summary as it is now (the rule of who drops an item: the creatures of a zone that fit, or "various", after it; wiki notes told from names; a zone the catalog lists twice is one text), pinned on 2026-11-28 on the catalog of
+#: 2026-11-24. They differ from the digests above for an item whose first source is a drop that names two creatures or more, a zone the catalog lists twice, a note in the list of creatures (a doubt mark or a
+#: bracket after a name, "Unknown", "Newbie Mobs") or names that are too long together; and the digests above, made with the earlier wording, are the ones of the releases before the rule.
+RULE_DIGESTS = {
+    "own": "8249fac98199e188b6a99a7c549a92fad83fdccfcbb5cd7ff7d3878539d79208",
+    "none": "a031ed19c443b9b964e07c570d648ac9d4c5cb0267807fbc1a164ae505947538",
+    "kinds": "eefd8d1716639bd29e079500ff543c630c79171c46fcc161aea6ff33f9a819ae",
+    "last": "786a2cc2bdce7acef1f47e3a9a2a89cf1e0d902b6e5f7b57de309e0e97fc2712",
+}
+
+
+@pytest.mark.parametrize("variant", sorted(RULE_DIGESTS))
+def test_source_summary_says_what_the_rule_of_who_drops_an_item_says_for_every_item_of_the_committed_catalog(variant):
     digest = hashlib.sha256()
     for key, item in committed_catalog().items():
         digest.update(f"{key}\t{shards.source_summary(item, live_of(variant, item))}\n".encode())
-    assert digest.hexdigest() == SUMMARY_DIGESTS[variant]
+    assert digest.hexdigest() == RULE_DIGESTS[variant]
 
 
 @pytest.mark.parametrize("variant", sorted(SUMMARY_DIGESTS))

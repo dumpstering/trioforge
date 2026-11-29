@@ -88,7 +88,7 @@ import { MoteError, createMoteWalk } from "./motes.js";
 import { procsOf } from "./procs.js";
 import { assembleProfile, buffsetOf as bundleBuffset, readBundle } from "./profile.js";
 import { LIMITS, STARTUP_COMPILE_MS, STARTUP_STALL_MS } from "./protocol.js";
-import { viewProfile } from "./view.js";
+import { viewProfile, withReincarnations } from "./view.js";
 
 const PLACES = SLOT_INSTANCES.length;
 const ANY = "ANY";
@@ -290,7 +290,7 @@ function bestBuffs(profile, kit, options, buffset, limit) {
 /** Whether the bundle lists the Bow setup for some role at the evidence level (none given: with no pool to read): the trio offers it. */
 const offersBow = (read, evidence) => Object.values(read.roles).some((row) => (typeof evidence === "string" ? row.setups_by_evidence[evidence] : row.setups).includes("ranged"));
 
-export function valueOfKit({ bundle, records, race, role, buffs, evidence, deity = null, places, searchLimit = BUFF_SEARCH_LIMIT, madeFor = null, ...unasked }) {
+export function valueOfKit({ bundle, records, race, role, buffs, evidence, deity = null, places, searchLimit = BUFF_SEARCH_LIMIT, madeFor = null, reincarnations, ...unasked }) {
   for (const name of ["setup", "hasteAssumed"]) {
     if (name in unasked) throw new TypeError(`valueOfKit takes no ${name}: the setup is read from the kit's hands and the haste is the one the kit counts`);
   }
@@ -298,7 +298,7 @@ export function valueOfKit({ bundle, records, race, role, buffs, evidence, deity
   checkLimit(searchLimit);
   const entry = bundleOf(bundle);
   const read = entry.read;
-  const profile = assembleProfile(read, { race, role, buffs, evidence, deity });
+  const profile = withReincarnations(assembleProfile(read, { race, role, buffs, evidence, deity }), reincarnations);
   const trio = new Set(read.trio);
 
   // the items that could be worn where the link puts them
@@ -368,11 +368,11 @@ export function valueOfKit({ bundle, records, race, role, buffs, evidence, deity
  * The profile, the kit and the evaluator's options of a kit that the page shows under its view (what `moteWalkOf` and `bestBuffsOfKit` start from): the profile is the view's (`viewProfile`,
  * with the weights), the setup is given, and every item is made at its tier by `itemAt`, which remembers what it made.
  */
-function viewKit({ bundle, records, race, role, buffs, evidence, deity = null, weights, setup, places }) {
+function viewKit({ bundle, records, race, role, buffs, evidence, deity = null, weights, setup, places, reincarnations }) {
   checkView(records, places);
   const entry = bundleOf(bundle);
   const read = entry.read;
-  const profile = viewProfile(read, { race, role, buffs, evidence, deity, setup }, weights);
+  const profile = viewProfile(read, { race, role, buffs, evidence, deity, setup, reincarnations }, weights);
   const made = new Map();
   const itemAt = (key, tier) => {
     const name = `${key}@${tier}`;

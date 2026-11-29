@@ -442,6 +442,25 @@ def parse_markdown(text: str) -> tuple[ChangelogBlock, ...]:
     return tuple(blocks)
 
 
+def repository_links(blocks: tuple[ChangelogBlock, ...], owner: str | None, repository: str) -> tuple[ChangelogBlock, ...]:
+    """The changelog with its links to the project's repository made for the build: the Markdown names the maintainer's account (a reader on GitHub follows the links as they are), a build for an
+    ``owner`` points them at that account's repository (``https://github.com/<owner>/<repository>/...``: the download page of a data release and the report of its changed picks), and a build with
+    no owner (a preview) has none to point at, so those links are plain text: their words stay, and no link to a repository is made. A link to anywhere else is left as it is, and so is one that only
+    looks like the repository (another repository of the account, another host)."""
+    prefix = re.compile(rf"^https://github\.com/[A-Za-z0-9-]+/{re.escape(repository)}(?=/|$)")
+
+    def one(segment: Segment) -> Segment:
+        if segment.kind != "link" or segment.href is None or prefix.match(segment.href) is None:
+            return segment
+        if owner is None:
+            return Segment("text", segment.text)
+        return Segment("link", segment.text, prefix.sub(f"https://github.com/{owner}/{repository}", segment.href, count=1))
+
+    return tuple(
+        ChangelogBlock(block.kind, tuple(one(s) for s in block.segments), tuple(tuple(one(s) for s in item) for item in block.items)) for block in blocks
+    )
+
+
 def load_changelog(path: str | Path) -> tuple[ChangelogBlock, ...] | None:
     """The changelog as blocks, or None when the file does not exist yet."""
     path = Path(path)

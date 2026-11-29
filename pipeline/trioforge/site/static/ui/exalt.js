@@ -5,20 +5,26 @@
 // `section` is the details element #exalt the page is made with (its summary, a short note, a status line and an empty #exalt-body). `env` is what the page script gives it:
 //   doc, win, fetch(url, init)            the document and window, and the page's fetch (it asks for nothing but the two files below, and the item list of the site when a plan is re-matched)
 //   effectsUrl, exaltUrl, release         the addresses of the two files the section is made from (the shared effects.json and the trio's exalt.json), and the data release the page was built for
-//   view()                                the view the page shows: {role, race, tier, exact, kit}. `kit` is the 22 places of the kit drawn in Wear this, `{key, name}` or null for an empty place; `exact` is true when it is the kit
-//                                         the files were made for (the default race at the default tier, buffs and weights, the role's best setup)
+//   view()                                the view the page shows: {role, race, tier, exact, kit, standIn, pending}. `kit` is the 22 places of the kit drawn in Wear this, `{key, name}` or null for an empty place; `exact` is true when it is the kit
+//                                         the files were made for (the default race at the default tier, buffs and weights, the role's best setup); `standIn` is true when the kit is the shard's for the nearest settings, drawn in place
+//                                         of one that no shard has, and the plan then says so
 //   onView(callback)                      says when the kit drawn in Wear this has changed; returns a function that stops it
 //   equipKit(), onEquipKit(callback)      the kit of Equip now in the Upgrade section, `{kit: [{key, name, tier} | null], record(key), defaults}`, or null; and when it changes
 //   words                                 the page's own words: {slotLabel(index), raceName(code), roleLabel(code), tierLabel(tier), itemHref(key)}
 //   announce(text), onUpdated(), reload() a live region, what to do when the files are of another release than the page's, and a reload
 //   kitRows()                             the rows of Wear this (22, in the order of the places of a kit): under each one that the plan gives an effect, one short line says which effect to put on
-//                                         it and from which donor item (the exalt hints); `view().pending` is true while the kit drawn is a stand-in for one that is being worked out (no line is shown then)
+//                                         it and from which donor item (the exalt hints); `view().pending` is true while the kit drawn is a stand-in for one that is being worked out or waited for (no line, no plan then); a stand-in that nothing works out any more is shown like any other kit
 //   background                            true when the page loads the section before the visitor has asked for it: a failure is then not announced while the section is closed
 //
 // What it shows (the spec of the feature, 2026-10-22): the exalt plan for a kit (which effect to put on which item of the kit), the effects that have no room, the ranked lists (foci, clicks that must
 // be equipped, worn effects, procs) with a plain meaning, what a focus touches of the spells of the class that gains most, the tier a socket opens at, the best donor with the others and how hard
 // each is to get, and the carry list (the "Any Slot" clicks, which work from a bag and need no socket). It is labelled a planning aid: the scores are a model (the rules `effects.*`), and a row
 // built on an assumption has an "unverified" mark that opens its reason.
+//
+// Two refusals have words of their own, because players asked about them. A Resonance (a focus for the songs of an instrument) that has no room because it is "taken" says that a shield or an off-hand item worn in an
+// Any place could carry this one (the effect says what it is: `f.kind` of `instrument_mod`). A focus for direct damage (Improved Damage) that won the one place of the damage type says, for each family for lasting damage
+// (Burning Affliction) that lost to it, that the model lets one damage focus of a type count and that the direct-damage one scored higher for this trio: the page knows the families that lost (`l` of the focus that won) and
+// what each works on from the limits of the focus the file words ("instant", "lasting"). Nothing about this is sent by the plan (effects/plan.py gives a reason code and no more).
 //
 // The lists do not depend on the kit. The plan does: for the kit the files were made for it is the plan in the file; for any other kit (another race, tier, setup or buffs, an answer of the
 // optimizer, the kit of Equip now) it is made again in the browser by exalt-plan.js, the port of effects/plan.py that a test holds to Python's plans. The item list of the site (the one the optimizer's
@@ -82,6 +88,13 @@ const NO_ROOM_WHY = {
   tier: "the items of the kit are below the tier its socket opens at",
   taken: "a better effect of its kind has every item that could carry it",
 };
+/** What a Resonance (a focus that makes the songs of an instrument stronger) with no room because it is taken is told besides the reason: a second item could carry it. */
+const RESONANCE_ROOM = ". A shield or off-hand item worn in an Any place could carry this one";
+/** What the lead of the plan adds when the kit drawn is the stand-in for settings that nothing works out: the plan is for the kit in the table (the page's own words for it, as in its status line). */
+const STAND_IN_WORDS = " It is the precomputed answer, not for your settings.";
+/** The lead of the plan while the kit drawn is waited for (no plan is made for it), and while the plan is being matched to it once it is not (the item list of the site may take a moment). */
+const WAITING = "Waiting for the kit to be worked out.";
+const MATCHING = "Matching the plan to the kit shown…";
 const STYLE = `
 .exalt-top{margin:.2rem 0 .8rem}
 .exalt h3{margin:1.2rem 0 .4rem}
@@ -537,7 +550,11 @@ export function initExalt(section, env) {
 
   function noRoomLine(plan) {
     if (plan.noroom.length === 0) return el(doc, "p", { class: "exalt-noroom note", text: "Every recommended effect has a place in this kit." });
-    const parts = plan.noroom.map((row) => [effectNode(byId.get(row.e)), ` (${NO_ROOM_WHY[row.w] ?? row.w})`]);
+    const parts = plan.noroom.map((row) => {
+      const effect = byId.get(row.e);
+      const room = row.w === "taken" && effect?.f?.kind === "instrument_mod" ? RESONANCE_ROOM : "";
+      return [effectNode(effect), ` (${NO_ROOM_WHY[row.w] ?? row.w}${room})`];
+    });
     return el(doc, "p", { class: "exalt-noroom note", id: "exalt-noroom" }, el(doc, "strong", { text: `No room for ${plan.noroom.length}: ` }), parts.flatMap((part, index) => [index ? "; " : null, part]), ".");
   }
 
@@ -625,9 +642,27 @@ export function initExalt(section, env) {
 
   // ---- the lists --------------------------------------------------------------------------------------------------------------------
 
+  /**
+   * What a focus for direct damage (Improved Damage) says of the families for lasting damage (Burning Affliction) that lost to it, or nothing: the stacking type is one for every damage focus, so only the
+   * best counts, and for this trio the one for direct damage scored higher. What each is comes from the limits of the focus that the file words ("instant spells", "spells lasting at least 24 s").
+   */
+  function damageWords(row) {
+    const won = byId.get(row.e)?.f;
+    if (won?.kind !== "improved_damage" || !/\binstant\b/.test(won.lim ?? "")) return "";
+    const lasting = new Set();
+    for (const effect of byId.values()) {
+      const f = effect.f;
+      if (f?.kind === "improved_damage" && /\blasting\b/.test(f.lim ?? "") && !/\binstant\b/.test(f.lim)) lasting.add(f.fam);
+    }
+    const names = row.l.filter((family) => lasting.has(family));
+    if (names.length === 0) return "";
+    const list = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+    return ` ${list} ${names.length === 1 ? "works" : "work"} on lasting damage and this one works on direct damage. The model lets one damage focus of a type count, and the direct-damage one scored higher for this trio.`;
+  }
+
   function whyNot(row) {
     if (!row.l || row.l.length === 0) return null;
-    const details = el(doc, "details", {}, el(doc, "summary", { "aria-expanded": "false", text: "Why not the others" }), el(doc, "span", { class: "exalt-line", text: `Only one focus of a kind applies, so these lost to this one: ${row.l.join(", ")}.` }));
+    const details = el(doc, "details", {}, el(doc, "summary", { "aria-expanded": "false", text: "Why not the others" }), el(doc, "span", { class: "exalt-line", text: `Only one focus of a kind applies, so these lost to this one: ${row.l.join(", ")}.${damageWords(row)}` }));
     details.addEventListener("toggle", () => details.querySelector("summary").setAttribute("aria-expanded", String(details.open)));
     return details;
   }
@@ -762,7 +797,7 @@ export function initExalt(section, env) {
     const fromEquip = source === "equip";
     if (!fromEquip && view.pending) {
       // the kit drawn stands in for one that is being worked out: no plan is made for it (and no item list is read); the plan comes with the kit
-      skeleton.planLead.textContent = "Waiting for the kit to be worked out.";
+      skeleton.planLead.textContent = WAITING;
       skeleton.planBox.replaceChildren();
       return;
     }
@@ -772,6 +807,7 @@ export function initExalt(section, env) {
       skeleton.planBox.replaceChildren();
       return;
     }
+    if (skeleton.planLead.textContent === WAITING) skeleton.planLead.textContent = MATCHING; // (nothing waits for the kit any more: that is no longer true while the item list comes)
     let result;
     try {
       result = await planFor(view, entry, { fromEquip });
@@ -788,7 +824,7 @@ export function initExalt(section, env) {
     if (mine !== stamp) return;
     const kit = fromEquip ? equipKit().kit : view.kit; // (null for the answer the page was made with: the names of its items are in the file)
     const content = planBoxContent(result.plan, kit, fromEquip);
-    skeleton.planLead.textContent = `For ${kitLabel(view, result.rematched, fromEquip)}.`;
+    skeleton.planLead.textContent = `For ${kitLabel(view, result.rematched, fromEquip)}.${!fromEquip && view.standIn === true ? STAND_IN_WORDS : ""}`;
     skeleton.planBox.replaceChildren(...content);
   }
 

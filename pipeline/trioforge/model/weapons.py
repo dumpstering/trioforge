@@ -73,25 +73,31 @@ __all__ = [
     "BONUS_DELAY_CAP",
     "BONUS_DELAY_DIV",
     "BONUS_FROM_LEVEL",
+    "BACKSTAB_CLASS",
+    "BACKSTAB_MODES",
     "BONUS_LEVEL_DIV",
     "BONUS_ONE_HANDED",
     "BONUS_TWO_HANDED",
     "BOW_SKILL",
     "DUAL_WIELD_FACTOR",
     "HANDS",
+    "PIERCING_SKILLS",
     "PLACES",
     "RANGE_FACTOR",
     "RANGE_HAND",
     "ROLES",
     "SETUPS",
+    "TWO_HANDER_MAIN_SETUPS",
     "allowed_in_hand",
     "archers",
+    "backstab_groups",
     "damage_index",
     "damage_index_exact",
     "dual_wield_factor_for",
     "bow_available",
     "haste_assumed",
     "is_bow",
+    "is_piercer",
     "setup_order",
     "fallback_bonus",
     "setups_for",
@@ -177,6 +183,36 @@ def is_bow(item: Any) -> bool:
         return False
     slots = getattr(item, "slots", None)
     return slots is None or "RANGE" in slots
+
+
+#: the weapon skills of a piercing weapon (the labels the catalog has for them): a two-hander ("2H Piercing") is not one, and no other skill is
+PIERCING_SKILLS = ("Piercing", "1H Piercing")
+#: the class whose Backstab asks for a piercing weapon: a piercer that only another class of the trio can wield does not help
+BACKSTAB_CLASS = "ROG"
+#: the two requirements a kit can be asked to meet for the backstab (the page's "A piercer in a hand or an Any slot" and "A piercer in the main hand"), and the groups of the model where a piercer counts for each: the game
+#: asks for one in the primary hand, the secondary hand or an Any place (the place of a bow never counts)
+BACKSTAB_MODES = ("any", "main")
+_BACKSTAB_GROUPS = {"any": ("PRIMARY", "SECONDARY", "ANY"), "main": ("PRIMARY",)}
+
+
+#: the setups whose main hand takes two-handers alone (:func:`allowed_in_hand`): no piercing weapon the backstab counts is a two-hander (a test holds that over the catalog), so the requirement "main" can never be met
+#: under them, and the page says so without asking the optimizer
+TWO_HANDER_MAIN_SETUPS = ("2h",)
+
+
+def is_piercer(item: Any) -> bool:
+    """Whether ``item`` is a piercing weapon for the backstab: a weapon (the item has one in the model: a page that lists no damage has none) whose skill is exactly one of :data:`PIERCING_SKILLS`, and that
+    a Rogue can use (:data:`BACKSTAB_CLASS` is among the item's classes; ``ALL`` has been read as every class). The backstab is the Rogue's, so a piercer that only a Warrior of the trio can wield does not
+    count. Where the item stands is not asked here (:func:`backstab_groups`): the place of a bow is a place for archery, and no bow has a piercing skill."""
+    weapon = getattr(item, "weapon", None)
+    return weapon is not None and weapon.skill in PIERCING_SKILLS and BACKSTAB_CLASS in item.classes
+
+
+def backstab_groups(mode: str) -> tuple[str, ...]:
+    """The groups of the model where a piercer meets the requirement ``mode`` (one of :data:`BACKSTAB_MODES`): ``"any"`` the primary hand, the secondary hand and the Any places, ``"main"`` the primary hand."""
+    if type(mode) is not str or mode not in _BACKSTAB_GROUPS:
+        raise ValueError(f"the backstab requirement is one of {', '.join(BACKSTAB_MODES)}, not {mode!r}")
+    return _BACKSTAB_GROUPS[mode]
 
 
 def archers(trio: Sequence[str], tables: Any, level: int) -> tuple[str, ...]:

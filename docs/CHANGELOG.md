@@ -1,28 +1,276 @@
 # Changelog
 
-## Unreleased
+## 2026-11-28: Who drops an item
 
-- The first milestone preview: the Paladin / Monk / Berserker page, with the best kit for each race, role and tier, and the rules, sources, about and changelog pages.
-- Every page shows the data date and the game patch it was built from. Data releases are named `data-YYYY-MM-DD`; each one will be listed here with a link to its report of changed picks.
-- Rewards of quests whose wiki page links to the page of a live zone under the name of the test, such as the Plane of Sky class tests, now count as a live source when the item has no other live source: 99 items that were hidden for lack of one are graded wiki.
-- Every strict or wiki item that can be worn now has a page of its own (`/item/<key>/`): its stats at every tier from +0 to +10, the damage and delay of a weapon, where it comes from, how sure we are that it exists in EverQuest Legends, the trios whose default answer wears it and the credit to the wiki page it was read from. The names in the kit of a trio page and the items on the sources page link to them.
-- The home page has a search box: type three classes in any order, with the codes (pal mnk ber) or the full names (paladin monk berserker), and it offers the page of the trio or says that the trio is coming soon. The page of every trio is also a plain link on the home page, which works without JavaScript.
-- An address of a trio with the classes in another order, in capitals or without the last slash (such as /trio/ber-mnk-pal) now takes you to the page of the trio, keeping its query and a shared-kit link. The page for an address that leads nowhere says where to look when an item or a trio has no page. A link in another order that is shared in a chat still previews as "Not found", since the preview does not run the script.
-- A link to a trio page pasted into the search box opens that page, with its query and its shared kit kept, in whatever order of the classes it was written; any other address says to open it in the address bar. A two-word class such as shadow knight is no longer called a mistake while it is being typed.
-- 2026-11-08 The trio page says what each close race gets you, and the kit rows show worn haste (branch race-explain; `sources/racials.py`, `derived/racials.json`, `site/view.py`, the trio and sources templates, `trio.js`). **Racial abilities** are read from the race pages of eqlwiki (`Category:Character Races`, fetched with the item fetcher, 3 requests, robots.txt read first; the snapshot is filed in `sources/eqlwiki/races/<date>` because the catalog tests take the last `sources/eqlwiki/*/manifest.json` for the pull of items): each name of a page's "Racial(s):" list with the first sentence of the page's own section of that name, or the name when there is none, its page and revision. They are shown and **never scored**: nothing in the solve, the rules or the results reads them; the one racial the model scores, the Iksar's natural AC (`race.iksar_ac_bonus`), is the one labelled scored, with the rule's number, and the page refuses to say so when the wiki's racial is no longer in the file. **The section** "What each race gets you" in the expander "How the best race was judged" has a card for the best race and the races tied with it (the runner-up when none is): value, gap in hit-point equivalents and percent, the differences in the totals of its best kit against the best race's (the default shard's best-setup scenarios, the source `tied_races` uses; the non-zero ones, the largest first, five at most), its starting stats against the best race's, its racials. The best-race line and the sentence that says racials are not scored are as they were. The sources page credits the race pages (CC BY-SA 4.0, share-alike) with a table of pages and revisions. **Worn haste:** a row of Wear this whose item has worn haste at the tier shown carries a chip ("Haste 19%") beside the name, in the page and in the rows the page code paints (from the words of the row's stats), and the haste row of the totals says "Only the highest worn haste counts", which is what the model does (`model/formulas.py`: `best_haste`, `worn_counted`). No rule, result, solve or race ranking changed.
-- 2026-11-11 The rows of Wear this and the pages of the items show a picture that fits the item: a two-handed axe, a staff, a shield, a book, a leather tunic and so on, not only the picture of the place. Where nothing says plainly what an item is, a worn place (every armor and jewelry place; the hands have a picture now) shows its own picture, whatever other places the item fits, and a place that holds something (the main hand, the off hand, the range, the any slots) shows none, so no sword or bow stands in for an item that is neither; the fashion category of a piece of armor gives it a material picture only when its name does not say otherwise. New drawings of the froglok, the iksar and the hyena people.
-- 2026-11-13 The rows of Wear this and the pages of the items show a picture for the things held: an idol, a stone, a horn, a lantern, a cup, a scroll, a rod, a whip, a claw, a pick, a polearm, a charm and a fishing pole, told by the word the name ends in (a ring or a neck piece with the same word keeps what it had, and an item that fits a worn place too shows these pictures only in its held places, its any slot and the heading of its page). An item that fits a held place and that none of these fits shows a pouch there, so no filled row of the main hand, the off hand or the range is without a picture; an any slot shows what its item is by its places (a robe, a cloak or a girdle its place's picture, as the heading of its page, and never the pouch), an empty held slot is as it was, and so is every worn place.
-- 2026-11-16 A tidier layout for a reader who arrives from a link. The home page says in its first words what a trio is, has one picture (the archway, beside the words, or under them on a phone) where it had three, says to pick three classes once, in the heading of the picker, and shows the line under the chips only once a class is chosen. The footer has one row of links with no stray dots, and its four badges are an even two by two, the third a link to this page. On a trio page Race, Role and Tier are one row, the assumptions are one folded line that names the buffs and the weapons and says so in its first word when one is changed, a heading of a table never breaks inside a word, the Stats button of a row stands level with its name and does not move when its panel opens or meet a word of the row, and the page says once, above the kit on a wide window and under it on a phone, what the Developer and the Model markers mean (each has a title that says it too).
-- 2026-11-16 The Exalt lines under the places of Wear this say where the donor comes from. The word in the parentheses ("Drop", "Quest or crafted") is a button that opens, under the line, every source the item has in the words of the Source column of a kit row ("Plane of Hate (Innoruuk)", "quest: Cleric Test of Courage"), the kind of source the word names first (a "Quest or crafted" donor opens a quest or a recipe first, a "Drop" donor a drop), at most four, then how many more the item's page lists, and a link to that page; a donor with no known source says what it said. In the section Exalt plan the first source is in plain view beside each donor, in the plan, in the list of donors to farm and in the ranked lists, and "+N more" links to the item's page. The texts are made by the site build from the catalog the results were made from, with the function that words the Source column, and ride in the shared effects file the page already fetches (no new request, nothing in the page of a trio); the build holds them to the Source column of the shards it reads, and a build without the catalog (never a release) says so.
-- 2026-11-18 Developer tooling (branch kit-checks): `python -m trioforge.checks.kits --results <folder>` scores the kits of a precompute output against checks of what a player would call obviously right (caster items on a melee or tank build, armour and robes on a tank wherever they are worn, one set everywhere, the bow of a Ranger, resists, the soft cap, the stamina parked under the stat knee and a few named trios) and prints how many kits pass or fail by role and tier, with the exchange rates of the named kits, so a change of the solver can be compared with the one before. It is a scoreboard, not a ranking of players' opinions and not a set of targets, and it changes nothing the site shows. The two gate checks fail by design today, so `--gate` is in neither the release build nor CI, and it refuses results that it cannot trust (`pipeline/trioforge/checks/`, `docs/DECISIONS.md`, CONTRIBUTING).
-- 2026-11-18 A trio that can use a bow can ask for one, and a trio with a Ranger has a role for it (branch ranged-role). The Weapons assumption of a trio page has a new choice, **Bow**, on every trio that has a Warrior, a Paladin, a Ranger, a Shadow Knight or a Rogue (the classes whose bows the catalog lists): the range place must hold a bow, the bow is picked for its own damage per delay, at the haste the kit has, times a new rule that starts at 1 (the damage bonus of a main hand is not counted for a bow, and neither is arrow damage), and the main hand and the off hand are picked for their stats alone. Bow is offered after the other choices in Balanced, Tank and Melee, whose best setup is still the one of the highest value, and it is the one choice of a new role, **Ranged** ("Damage from a bow first: attack, dexterity and haste, then hit points"), which a trio with a Ranger has after its other roles when the items it can use hold a bow that a class of the trio can shoot (a class needs the Archery skill, as the client's skill caps give it, as dual wield and the shield setup are gated). In the Bow setup the range place always holds a bow, even when damage is worth nothing, and when the Ranged role is chosen the notes that name the role weights name its rule beside the templates. Arrows are not counted: a kit has no place for them, and the page says so beside the range line, which shows the bow in the Bow setup. Two new rules, both judgments (the seal Model, with notes that say so): the Bow damage factor, 1, and the weights of the Ranged role (the Melee weights, whatever they are, with the dexterity weight doubled and the armor class weight halved). A trio with no class that can use a bow has the answers it had and a page that looks the same. A link to a kit made for the Bow setup says so (a small marker in the link: it carries the setup and nothing else new), and the page values such a kit under the Bow setup with its bow scored; a link with no marker is read as every link always was. The list of other weapon setups names the bow and the hands that go with it.
-- 2026-11-18 Your priorities: a control next to Race, Role and Tier of a trio page sets how much each of eight stats counts for you (hit points, armor class, mana, attack, dexterity, haste, resists and endurance), in five steps: Off, Low, Normal, High and Top, which multiply the weight the role gives the stat by 0, 0.5, 1, 2 and 4. The kit is then worked out again in your browser with those weights (the optimizer is asked for, as it is for a slider), the page says in one line near the kit that it is your own, without runner-ups or robustness labels, with a Reset, and the address carries your steps (`p`), so a link shows the same kit; every step Normal is the page as it was, and every link made before is as it was. A button under the control says, on request, what one more point of stamina, strength, WIS and INT (the ones the trio casts with), armor class, dexterity, haste, maximum mana, endurance and a resist is worth on the kit shown, in the hit points the kit value is counted in (in the points of the build's score once a step is set), and the screen reader is told. A stat that the build does not count (haste for a caster, mana for a trio with no mana pool) is greyed out with a note, and with every step Off the page says that there is nothing to optimise: it keeps the kit it shows, and when the race, role, tier or weapons are changed it shows the build's own kit for them, with the steps left at Off. The sliders under Assumptions are as they were. Two readers' reports are answered in words: the second group of the race picker is "Selectable after an unlock" (it was read as "not allowed"), and wherever the page speaks of the armor class softcap it says that armor class past it still counts, at a reduced rate.
-- 2026-11-20 Builds, not roles. The Role choice of a trio page is now Build, with a line of hint for each, and the builds are the ways a trio is played: Tank, Shield caster, Melee damage, Archer, Caster tank and Caster, as many of them as the trio's classes can play (Balanced is gone). A page opens on the build its classes play, and the race it opens on is the first that can start the trio among the races within 1 percent of the best; where two races or more are that close the page says "close: A, B, C" instead of naming a best race. **Old links still open:** a link with role=balanced, or with a build the trio is not offered, opens the page's own build; links with role=tank, melee, caster or ranged, with weights (w), priorities (p) or a kit in them work as they did, and a weapon setup that a build no longer has opens the build's best one. A kit is now chosen on gear haste alone, so a worn haste item counts in full; a new box under Buffs, "I have a haste spell", works the kit out as if you had one (it is in the address only when it is on). A weapon's proc counts in the weapon term, and a Lore item you wear is not also the donor of a proc for another weapon. Your priorities has a "Resists first" button for the Tank and the Shield caster. The Half Dark Elf is a race of the list, and the Shield caster weighs mana less.
-- 2026-11-20 Fixes after a review: an Archer who gives a list with no bow is asked to add one or switch build, where the page used to fail and start the optimizer again; every step Off keeps the address (a reload comes back to the same state); the exchange lines say "under 1" for a loss that rounds to nothing; the poison procs of the weapons (Strong Poison, Weak Poison, Disease, Sicken, Blood Claw and others) are valued by their whole, so some weapons rank higher in the lists of effects to exalt; and the page says the data was updated, with a Reload, wherever it meets a newer release.
-- 2026-11-20 More fixes after a review: a poison that does a hit and then works for a while (Strong Poison, Disease, Scourge and the like) is valued as the two parts it is, so the lists of effects to exalt no longer put a quarter-hour poison first; an Archer whose bow your race or god cannot wear is told so instead of the page failing; setting every priority to Off after a kit was worked out for you puts back the kit of the view; Back after "I have a haste spell" stays on your own buffs; and a few smaller things in the optimizer (the donor of a weapon's proc, a thrown weapon in a hand, a newer data format met while the page is open).
-- 2026-11-20 The lists of effects to exalt value a proc the way the optimizer does, whatever its kind: a haste proc now ranks above a modest damage proc, and a cure or heal that your own spells already cover is worth almost nothing. Setting every priority to Off on a view the precomputed answers do not cover (the raid, the Enchanter, a haste spell) now asks for that view's own kit, and the page ends on it.
-- 2026-11-20 Small fixes to the lists of effects to exalt: a Cleric's two fast heals count as plain heals, so the order of the close foci for a Cleric, Shadow Knight and Shaman is as it was before the poison fix, and Word of Health ranks under Malaisement in the Melee list of that trio.
-- 2026-11-20 Page counts and the Search Console file are now settings of the site build (Part J, redone in Part M), off by default. With a token for Cloudflare Web Analytics (`--analytics-token`, or `$TRIOFORGE_ANALYTICS_TOKEN`) the page script of every page but the 404 page adds Cloudflare's counting script to the page, and the About page says what is counted and that the script is Cloudflare's, runs in the page and gives Cloudflare your IP address and browser details. A page that was opened from a shared kit link is never counted, and the script is not loaded there. With a file name (`--google-verification`, or `$TRIOFORGE_GOOGLE_VERIFICATION`) the build writes the ownership file of Google Search Console at the root. Neither the token nor the file name is in the repository, and a build with no token has no counter in it.
-- 2026-11-21 What a visitor can see of the changes of Parts Q and R. The About page lists what the site keeps in your browser in four things: your light or dark choice, the gear you ask it to remember, a flag for the optimizer that lasts for the browser session, and a kit that you opened from a shared link, which is kept in that tab's history entry so that a reload shows it again and is gone when the history entry is; it says that none of it is sent anywhere by the site. On a build with page counts, a page is counted only when its address has no query, or only the switches of a trio page with values of the shape the page itself writes, and no kit in any spelling, both as it was opened and as it is now; a link that another site added a parameter to (a campaign tag, say) is not counted, and neither is an address whose query and fragment together are longer than 4,096 characters.
-- 2026-11-22 Some rules now come from the game client's own calculations, and the Rules page says so. The planner no longer grows an item's attack with its upgrade tier: the client never does, so a +4 or a +10 item has the attack it has at +0. The armour class soft cap follows the game client: it is never below 350 before the Combat Stability and Physical Enhancement percent, and the part of the armour class past it counts at least 0.3, so a trio of casters is held to a higher soft cap (385 and not 360 at level 50, with Combat Stability 3 and no Physical Enhancement, which a trio of casters does not get unless the planner is told so) and gets more from armour past it. A Monk's worn-weight armour class and an Iksar's racial armour class now count inside the armour class that the soft cap limits, as the client does, so a Monk or an Iksar gets less from armour that is already past the cap. A resist now counts up to 1000 a school, the cap of the game's own stat window, where the planner stopped counting at 200. Dexterity now counts in full up to 510 (the planner valued a point past 255 at a tenth, and the game has no such break). A stat that is a cost on an item (a negative attribute or resist) now shrinks toward zero as the item is upgraded, as it does in the game, where the planner left it as it was. The cap on haste follows the level, as in the game (75 at level 50, and a higher cap at the levels after it): nothing changes at level 50. The Melee build of a trio with a Berserker now plays the Berserker stance: its weapons swing 2.1 times as fast after the haste cap, and agility gives no armor class or evasion; the Assumptions say so. A weapon with no listed damage bonus now gets the game's formula of the level: a two-hander at level 50 has 0.6875 of its delay (up to 50), where it had 0.67, and a weapon with more damage than the level counts its own damage. The trio page now gives both answers about haste, with the reason, beside the haste figure and the box "I have a haste spell": the best worn haste counts in full without a spell, and with the trio's spell (named) only the cap minus the spell counts, so a smaller haste item is enough and its slot goes to stats.
-- 2026-11-24 The items that drop in Nektropos Castle now say that the game's own zone list marks the zone as part of EverQuest Legends (it does since the patch of 2026-11-09), where they said that the zone exists although the game does not flag it. Their stats and sources are unchanged.
+- **Creatures.** After the zone of a drop, the site names the creatures that drop it there: one or two by name ("Plane of Hate (Innoruuk)"), more than two as "various" ("Plane of Fear (various)"). A zone with no creature in the wiki stands alone.
+- **Long names.** Two names that take more than 44 characters together, or more than the zone leaves of the 60 characters of the Source column, are "various", so that no name is cut in half.
+- **Wiki notes.** A note in the wiki's list of creatures ("Unknown", "Ground Spawn") is not a name. A note that says many ("Newbie Mobs") makes the zone "various"; any other is left out. A doubt mark or a bracket after a name is dropped.
+- **Where.** On the page of an item, in the Source column of Wear this, in the answers worked out in your browser, in the steps of Upgrade and in Effects to exalt.
+- **Names.** Creatures are named as the wiki lists them, and a zone the wiki lists twice counts its creatures together.
+- **Data release.** Item pages and Effects to exalt say it once the site is built. From the next data release on, all say the same words; until then the Source column of Wear this and the answers in your browser keep the earlier wording.
+- **No change to kits.** No kit, value or rule changed.
+
+### Exalt lines when the kit is not worked out
+
+- **Not worked out.** After "Not now", a Stop, a failure, or a backstab choice no kit can meet, the exalt lines and the plan no longer stay hidden: they are for the kit in the table; the plan notes it is not for your settings.
+- **While it works.** While the optimizer works, or waits for your answer (also when you load it after a no), the lines and the plan wait for the kit, as before.
+- **After a no.** A change you make after saying no to the optimizer no longer says "Working out the kit for these settings", and is read out once to a screen reader.
+- **Rates.** Under Your priorities, the line for what a point is worth says there is no rate, without "yet", once nothing works the settings out.
+- **No change to kits.** No kit, value or rule changed.
+
+## 2026-11-27: Reincarnations and notes on trio pages
+
+- **Reincarnations.** Trio pages have a Reincarnations choice under Buffs, from 0 to 49. Each one raises the cap of every attribute (STR, STA, AGI, DEX, WIS, INT, CHA) by 10, up to 1000, and an attribute past its cap counts for a fifth.
+- **Worked out in your browser.** Kits for one or more reincarnations are worked out in your browser, so they take a moment, and the address keeps your choice.
+
+### Backstab weapon
+
+- **Choice.** Pages of trios with a Rogue have a Backstab weapon choice under Weapons: no requirement, a piercer in a hand or an Any slot, or a piercer in the main hand. Only a piercing weapon that a Rogue can use counts.
+- **Worked out in your browser.** A kit with a requirement is worked out in your browser, so it takes a moment, and the address keeps your choice. Until it is ready, the table shows the kit with no requirement.
+- **Cost.** A requirement can cost some kit value: a little for a piercer anywhere, more for one in the main hand.
+- **Two-hander setup.** A two-hander fills the main hand, so a piercer in the main hand is not possible there, and the page says so.
+- **Other answers.** The Upgrade answers and the order of motes do not apply the choice, and the page says so. The runner-ups and robustness checks are for no requirement too.
+- **Line under the kit.** It now says whether the kit holds a piercing weapon that a Rogue can use.
+- **No change to kits.** With no requirement, no kit, value or rule changed.
+
+### Notes on trio pages
+
+- **Melee.** A trio that opens on the Caster, Caster tank or Shield caster build now says, by the build choice, that the build scores no weapon damage or haste, and that Melee damage does.
+- **Armor class.** Under Your priorities, a note says that armor class also counts the evasion that agility gives, so an item with negative agility can lose even at Top. It is not shown where agility counts for nothing, as in the Berserker stance.
+- **Resonance.** In Effects to exalt, a Resonance with no room now says that a shield or off-hand item worn in an Any place could carry this one.
+- **Damage foci.** A focus for lasting damage that lost to one for direct damage now says why: one damage focus of a type counts, and the direct-damage one scored higher for this trio.
+- **Backstab.** The page of a trio with a Rogue has a line under the kit that says whether the kit holds a piercing weapon in the main hand, the off hand or an Any slot, and names it.
+- **Upgrade.** A line under the kit points to the Upgrade section, which works out your next pieces from the gear you own.
+- **No change to kits.** No kit, value or rule changed with these notes.
+
+## 2026-11-25: Data release of 2026-11-24
+
+- **Data release.** [data-2026-11-24](https://github.com/dumpstering/trioforge/releases/tag/data-2026-11-24) is live, and you can download it there. The item catalog is from 2026-11-24 (11,445 items) and the game patch is 2026-11-16.
+- **Kits worked out again.** The kits of all 560 trios are recomputed under the rules from the game client that came in on 2026-11-22.
+- **Not for best in slot.** Items that the wiki marks as not for best-in-slot are kept out of kits.
+- **Changed items.** Five items from Nektropos Castle gained armor class.
+- **Lighter trio pages.** Trio pages load a little lighter.
+- **What changed.** Read the [report](https://github.com/dumpstering/trioforge/blob/main/reports/results-diff-data-2026-11-24.md) of changed picks.
+
+## 2026-11-24: Nektropos Castle items
+
+- **Zone note.** Items that drop in Nektropos Castle now say that the game's own zone list marks the zone as part of EverQuest Legends.
+- **Since the 2026-11-09 patch.** The game has flagged the zone since then. These items used to say the zone exists although the game does not flag it.
+- **Stats and sources.** This change alone leaves them as they were.
+
+## 2026-11-22: Rules that follow the game client
+
+- **Rules from the game client.** Several rules now follow the game client's own calculations, and the Rules page says which.
+
+### Armor class, stats and resists
+
+- **Attack and upgrades.** An item's attack no longer grows with its upgrade tier, as in the client: a +4 or a +10 item has the attack it has at +0.
+- **Armor class soft cap.** It follows the client: never below 350 before the Combat Stability and Physical Enhancement percent, and armor class past it counts for at least 0.3 a point.
+- **Trios of casters.** They are held to a higher soft cap, 385 and not 360 at level 50, with Combat Stability 3 and no Physical Enhancement, and they get more from armor past it.
+- **Monks and Iksar.** A Monk's worn-weight armor class and an Iksar's racial armor class now count inside the soft cap, as in the client, so they gain less from armor that is already past it.
+- **Resists.** A resist now counts up to 1000 a school, where it stopped at 200.
+- **Dexterity.** It now counts in full up to 510. A point past 255 used to count for a tenth.
+- **Costs on items.** A negative stat or resist on an item now shrinks toward zero as the item is upgraded, as it does in the game.
+
+### Weapons and stances
+
+- **Berserker stance.** The Melee build of a trio with a Berserker now plays the Berserker stance, and the Assumptions say so.
+- **Stance effects.** Weapons swing 2.1 times as fast after the haste cap, and agility gives no armor class or evasion.
+- **Damage bonus.** A weapon with no listed damage bonus now gets the game's formula for the level. At level 50 a two-hander has 0.6875 of its delay (up to 50), where it had 0.67.
+- **Strong weapons.** A weapon with more damage than the level counts its own damage.
+
+### Haste
+
+- **Haste cap.** It follows the level, as in the game: 75 at level 50, and higher at the levels after it. Nothing changes at level 50.
+- **Both answers.** The trio page now gives both answers about haste, with the reason, beside the haste figure and the "I have a haste spell" box.
+- **Without a spell.** The best worn haste counts in full.
+- **With a spell.** With the trio's spell (named on the page), only the cap minus the spell counts, so a smaller haste item is enough and its slot goes to stats.
+
+## 2026-11-21: What the site keeps, and page counts
+
+- **What the site keeps.** The About page now lists four things kept in your browser: your light or dark choice, the gear you ask it to remember, an optimizer flag and a shared kit.
+- **Optimizer flag.** It lasts for the browser session.
+- **Shared kits.** A kit you opened from a shared link is kept in that tab's history entry, so a reload shows it again. It is gone when the history entry is.
+- **Nothing is sent.** None of it is sent anywhere by the site.
+- **Page counts.** On a site that counts pages, a page is counted only when its address has no query, or only the trio page's own switches with the values the page writes.
+- **Kits are not counted.** A page with a kit in its address, in any spelling, is not counted. This holds for the address it was opened with and for the one it has now.
+- **Campaign links.** A link that another site added a parameter to (a campaign tag, say) is not counted.
+- **Long addresses.** An address whose query and fragment together are longer than 4,096 characters is not counted.
+
+## 2026-11-20: Builds, not roles
+
+### Builds
+
+- **Builds, not roles.** The Role choice on a trio page is now Build, with a line of hint for each.
+- **The builds.** Tank, Shield caster, Melee damage, Archer, Caster tank and Caster, as many as the trio's classes can play. Balanced is gone.
+- **Opening build.** A page opens on the build its classes play.
+- **Opening race.** It opens on the first race that can start the trio among the races within 1 percent of the best.
+- **Close races.** Where two races or more are that close, the page says "close: A, B, C" instead of naming a best race.
+- **Old links still open.** A link for Balanced, or for a build the trio is not offered, opens the page's own build.
+- **Older links.** Links for the Tank, Melee, Caster or Ranged roles, and links with weights, priorities or a kit, work as they did.
+- **Weapon setups.** A weapon setup that a build no longer has opens the build's best one.
+- **Gear haste only.** A kit is now chosen on gear haste alone, so a worn haste item counts in full.
+- **Haste spell box.** A new box under Buffs, "I have a haste spell", works the kit out as if you had one. It is in the address only when it is on.
+- **Weapon procs.** A weapon's proc counts toward the weapon's value, and a Lore item you wear is no longer also the donor of a proc for another weapon.
+- **Resists first.** Your priorities has a "Resists first" button for the Tank and the Shield caster.
+- **Shield caster.** It weighs mana less.
+- **Half Dark Elf.** It is now a race of the list.
+
+### Fixes after a review
+
+- **Archer with no bow.** An Archer who gives a list with no bow is asked to add one or switch build. The page used to fail and start the optimizer again.
+- **Bow your race cannot wear.** An Archer whose bow your race or god cannot wear is told so, instead of the page failing.
+- **Every priority Off.** The address is kept, so a reload comes back to the same state.
+- **Priorities back to Off.** Setting every priority to Off after a kit was worked out for you puts back the kit of the view.
+- **Other views.** Setting every priority to Off on a view the stored answers do not cover (the raid, the Enchanter, a haste spell) now asks for that view's own kit, and the page ends on it.
+- **Back button.** Back after "I have a haste spell" stays on your own buffs.
+- **Exchange lines.** A loss that rounds to nothing now reads "under 1".
+- **Newer data.** The page says the data was updated, with a Reload, wherever it meets a newer release.
+- **Smaller fixes.** A few smaller things in the optimizer: the donor of a weapon's proc, a thrown weapon in a hand, and a newer data format met while the page is open.
+
+### Lists of effects to exalt
+
+- **Poison procs.** The poisons on weapons (Strong Poison, Weak Poison, Disease, Sicken, Blood Claw and others) are valued whole, so some weapons rank higher in the lists.
+- **Two-part poisons.** A poison that hits and then works for a while, such as Strong Poison, Disease or Scourge, is valued as the two parts it is. A quarter-hour poison no longer ranks first.
+- **Procs of every kind.** A proc is valued the way the optimizer values it, whatever its kind.
+- **Haste and cures.** A haste proc now ranks above a modest damage proc, and a cure or heal that your own spells already cover is worth almost nothing.
+- **Cleric heals.** A Cleric's two fast heals count as plain heals, so the order of the close foci for a Cleric, Shadow Knight and Shaman is as it was before the poison fix.
+- **Word of Health.** It ranks under Malaisement in the Melee list of that trio.
+
+### Page counts
+
+- **Page counts.** The site can now count page views with Cloudflare Web Analytics. It is off by default, and the 404 page has no counter.
+- **The About page.** On a site that counts, it says what is counted, and that the script is Cloudflare's, runs in the page and gives Cloudflare your IP address and browser details.
+- **Shared kit links.** A page opened from a shared kit link is never counted, and the script is not loaded there.
+
+## 2026-11-18: A bow option and Your priorities
+
+### Bows and the Ranged role
+
+- **Bow choice.** The Weapons assumption of a trio page has a new choice, Bow, on every trio that has a Warrior, a Paladin, a Ranger, a Shadow Knight or a Rogue.
+- **Bow setup.** The range place must hold a bow, picked for its damage per delay at the haste the kit has. The main hand and the off hand are picked for their stats alone.
+- **Bow damage.** The main hand's damage bonus is not counted for a bow, and neither is arrow damage.
+- **Order of choices.** In Balanced, Tank and Melee, Bow comes after the other choices. The best setup is still the one of the highest value.
+- **Ranged role.** A trio with a Ranger has a new role, Ranged: "Damage from a bow first: attack, dexterity and haste, then hit points". Bow is its only weapon choice.
+- **When Ranged is offered.** It comes after the trio's other roles, when the items the trio can use hold a bow that a class of the trio can shoot. A class needs the Archery skill for that.
+- **The bow always.** In the Bow setup the range place always holds a bow, even when damage is worth nothing.
+- **Arrows.** Arrows are not counted: a kit has no place for them, and the page says so beside the range line.
+- **New rule: bow damage.** The Bow damage factor is 1. It is a judgment, marked Model.
+- **New rule: Ranged weights.** They are the Melee weights with the dexterity weight doubled and the armor class weight halved. Also a judgment, marked Model.
+- **Other trios.** A trio with no class that can use a bow has the answers it had and a page that looks the same.
+- **Kit links.** A link to a kit made for the Bow setup says so with a small marker, and the page values that kit under the Bow setup with its bow scored.
+- **Older links.** A link with no marker is read as every link always was.
+- **Other weapon setups.** The list of them names the bow and the hands that go with it.
+
+### Your priorities
+
+- **Your priorities.** A new control next to Race, Role and Tier sets how much each stat counts for you: hit points, armor class, mana, attack, dexterity, haste, resists and endurance.
+- **Five steps.** Off, Low, Normal, High and Top multiply the weight the role gives a stat by 0, 0.5, 1, 2 and 4.
+- **Your own kit.** The kit is worked out again in your browser with your weights, and a line near it says it is your own, with a Reset.
+- **No runner-ups.** A kit worked out for you has no runner-ups or robustness labels.
+- **Links.** The address carries your steps, so a link shows the same kit.
+- **As it was.** With every step Normal the page is as it was, and so is every link made before.
+- **What a point is worth.** A button under the control tells you, on request, what one more point of a stat is worth on the kit shown.
+- **Which stats.** Stamina, strength, WIS and INT (the ones the trio casts with), armor class, dexterity, haste, maximum mana, endurance and a resist.
+- **The unit.** It is hit points, the unit the kit value is counted in, or points of the build's score once a step is set. The screen reader is told.
+- **Stats a build ignores.** A stat that the build does not count, such as haste for a caster or mana for a trio with no mana pool, is greyed out with a note.
+- **Every step Off.** The page says that there is nothing to optimise, and it keeps the kit it shows.
+- **Changes while every step is Off.** When the race, role, tier or weapons change, the page shows the build's own kit for them, with the steps left at Off.
+- **Assumptions.** The sliders under Assumptions are as they were.
+- **Race picker.** After readers' reports, its second group is "Selectable after an unlock". It was read as "not allowed".
+- **Soft cap.** Wherever the page speaks of the armor class soft cap, it says that armor class past it still counts, at a reduced rate.
+
+## 2026-11-16: A tidier layout, and where donors come from
+
+### A tidier layout
+
+- **Home page.** It says in its first words what a trio is, and has one picture (the archway, beside the words, or under them on a phone) where it had three.
+- **Picking classes.** The heading of the picker says once to pick three classes, and the line under the chips shows only once a class is chosen.
+- **Footer.** One row of links with no stray dots. Its four badges are an even two by two, and the third links to this page.
+- **Race, Role and Tier.** On a trio page they are now one row.
+- **Assumptions.** They are one folded line that names the buffs and the weapons, and says so in its first word when one is changed.
+- **Table headings.** A heading of a table never breaks inside a word.
+- **Stats button.** The Stats button of a row stands level with its name. It does not move when its panel opens or meet a word of the row.
+- **Markers.** The page says once what the Developer and Model markers mean: above the kit on a wide window, under it on a phone. Each marker has a title that says it too.
+
+### Where an exalt donor comes from
+
+- **Exalt lines.** The Exalt lines under the places of Wear this now say where the donor comes from.
+- **Source button.** The word in the parentheses, such as "Drop" or "Quest or crafted", is a button that opens the item's sources under the line.
+- **What it opens.** Up to four sources, the kind the word names first, then how many more the item's page lists, and a link to that page.
+- **No known source.** A donor with no known source says what it said before.
+- **Exalt plan.** The first source is in plain view beside each donor: in the plan, in the list of donors to farm and in the ranked lists.
+- **More sources.** "+N more" links to the item's page.
+
+## 2026-11-13: Pictures for held things
+
+- **Held things.** The rows of Wear this and the pages of the items now show a picture for an idol, a stone, a horn, a lantern, a cup or a scroll.
+- **More held things.** Also a rod, a whip, a claw, a pick, a polearm, a charm and a fishing pole.
+- **How it is told.** By the word the item's name ends in. A ring or a neck piece with the same word keeps the picture it had.
+- **Items that fit a worn place too.** They show these pictures only in their held places, their any slot and the heading of their page.
+- **The pouch.** An item that fits a held place and that none of these pictures fits shows a pouch there, so no filled main hand, off hand or range row is without a picture.
+- **Any slots.** An any slot shows what its item is by its places. A robe, a cloak or a girdle gets its place's picture, as in the heading of its page, and never the pouch.
+- **Unchanged.** An empty held slot is as it was, and so is every worn place.
+
+## 2026-11-11: A picture that fits the item
+
+- **Pictures that fit.** Wear this rows and item pages show a picture that fits the item (a two-handed axe, a staff, a shield, a book, a leather tunic), not only the picture of the place.
+- **When it is not clear.** Where nothing says plainly what an item is, a worn place shows its own picture, whatever other places the item fits.
+- **Worn places.** Every armor and jewelry place does this, and the hands have a picture now.
+- **Held places.** A place that holds something (the main hand, the off hand, the range, the any slots) shows no picture then, so no sword or bow stands in for an item that is neither.
+- **Armor material.** The fashion category of a piece of armor gives it a material picture only when its name does not say otherwise.
+- **New drawings.** The froglok, the iksar and the hyena people have new drawings.
+
+## 2026-11-08: What each race gets you
+
+- **Racial abilities.** The trio page now says what each close race gets you. Racials are read from the wiki's race pages, with the first sentence of each racial's own section.
+- **Shown, not scored.** Racials change no result. The one exception is the Iksar's natural armor class, which is scored and labelled so.
+- **New section.** The expander "How the best race was judged" has a section, "What each race gets you".
+- **Cards.** It has a card for the best race and for each race tied with it (the runner-up when none is).
+- **What a card shows.** Its value, and the gap to the best race in hit-point equivalents and in percent.
+- **Card details.** The largest differences in the totals of its best kit (five at most), its starting stats against the best race's, and its racials.
+- **Sources page.** It credits the race pages (CC BY-SA 4.0) with a table of pages and revisions.
+- **Worn haste.** A row of Wear this whose item has worn haste at the tier shown carries a chip such as "Haste 19%" beside the name.
+- **Haste totals.** The haste row of the totals says "Only the highest worn haste counts", which is what the model does.
+- **Results.** No rule, result or race ranking changed.
+
+## 2026-10-30: Data release of 2026-10-27
+
+- **Data release.** `data-2026-10-27` refreshes the item catalog to 2026-10-27. The game patch is the same.
+- **Changed items.** 109 items changed.
+- **What changed.** Read the [report](https://github.com/dumpstering/trioforge/blob/main/reports/results-diff-data-2026-10-27.md) of changed picks.
+
+## 2026-10-21: First data release
+
+- **Data release.** `data-2026-10-19` is the first. It has the item catalog of 2026-10-14, the game patch of 2026-10-13 and all 560 trios.
+- **Report.** The [report](https://github.com/dumpstering/trioforge/blob/main/reports/results-diff-data-2026-10-19.md) has nothing to compare it with, so every trio is new.
+
+## 2026-10-18: Item pages and search
+
+- **Item pages.** Every wearable item graded strict or wiki now has a page of its own. The names in the kit of a trio page and the items on the sources page link to them.
+- **On an item page.** Its stats at every tier from +0 to +10, and the damage and delay of a weapon.
+- **Where it comes from.** An item page says where the item comes from, and how sure we are that it exists in EverQuest Legends.
+- **Who wears it.** It lists the trios whose default answer wears the item, and credits the wiki page it was read from.
+- **Search box.** The home page has a search box: type three classes in any order, with the codes (pal mnk ber) or the full names (paladin monk berserker).
+- **What it does.** It offers the page of the trio, or says that the trio is coming soon.
+- **Without JavaScript.** The page of every trio is also a plain link on the home page, which works without JavaScript.
+- **Other orders.** An address of a trio with its classes in another order, in capitals or without the last slash (such as /trio/ber-mnk-pal) now takes you to the trio's page.
+- **Query and kit kept.** The address keeps its query and a shared kit.
+- **Not found.** The page for an address that leads nowhere says where to look when an item or a trio has no page.
+- **Chat previews.** A link in another order that is shared in a chat still previews as "Not found", since the preview does not run the script.
+- **Pasted links.** A link to a trio page pasted into the search box opens that page, with its query and its shared kit kept, in whatever order the classes were written.
+- **Other addresses.** Any other address pasted there says to open it in the address bar.
+- **Two-word classes.** A class such as shadow knight is no longer called a mistake while it is being typed.
+
+## 2026-10-15: Quest rewards from live zones
+
+- **Quest rewards.** Rewards of quests whose wiki page links to the page of a live zone under the name of the test now count as a live source.
+- **When it counts.** Only when the item has no other live source. The Plane of Sky class tests are an example.
+- **Items back.** 99 items that were hidden for lack of a live source are graded wiki.
+
+## 2026-10-14: First preview
+
+- **First preview.** The first milestone: the Paladin / Monk / Berserker page, with the best kit for each race, role and tier.
+- **Other pages.** The rules, sources, about and changelog pages.
+- **Data date.** Every page shows the data date and the game patch it was built from.
+- **Data releases.** They are named data-YYYY-MM-DD, and each one is listed here with a link to its report of changed picks.

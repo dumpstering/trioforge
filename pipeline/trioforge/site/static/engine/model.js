@@ -23,7 +23,9 @@
 //             index assumes; null takes the spell haste on offer plus the best worn haste of the pool, up to the cap), and the owned-item options
 //             `owned_caps` ({ident: count}), `new_keys` (a list of idents), `max_new` and `upgrades` ({target ident: source ident}), where an
 //             ident is `key@tier`. These are the fields of BuildOptions in model.py, by the same names (they are the options of a fixture's solve).
-//             The one option that Python's builder does not have is `monk_bins`, the `monk_bins` block of the bundle: Python computes the bonus of
+//             `backstab` (null, the default, "any" or "main"): the kit must hold a piercing weapon that a Rogue can use (`isPiercer`) in the main hand, the off hand or an Any place ("any"), or
+//             in the main hand ("main"): one row, `stab.any` or `stab.main`, after the rows of the places, of Lore and of the two-hander, and no weight is behind it; a pool with no piercer that can
+//             count there has no model (a NoPiercerError). The one option that Python's builder does not have is `monk_bins`, the `monk_bins` block of the bundle: Python computes the bonus of
 //             a worn weight in floating point, and the browser reads it from the bins, as the evaluator does (it is needed only when the profile
 //             has a Monk curve and the armor class has a weight). The legacy objective and the mutations of the Python builder are not here.
 //
@@ -39,7 +41,7 @@
 import { BOW_SKILL, CONSTANTS, DEFAULT_LEVEL, RANGE_GROUP, RANGED_SKILL, UNITS, fallbackBonus, monkTable, profileOf } from "./evaluate.js";
 import { CLASS_CODES } from "./items.js";
 import { PER_MINUTE_TO_INDEX, ProcTable } from "./procs.js";
-import { LIMITS, isPlainObject as isPlain } from "./protocol.js";
+import { BACKSTAB_MODES, LIMITS, NO_PIERCER_WORDS, isPlainObject as isPlain } from "./protocol.js";
 import { ONE, Rational, ZERO } from "./rational.js";
 import { MAX_TIER } from "./tiers.js";
 
@@ -62,6 +64,17 @@ export class NoBowError extends ModelError {
   constructor(message = NO_BOW) {
     super(message);
     this.name = "NoBowError";
+  }
+}
+
+/**
+ * The backstab requirement cannot be met: the pool has no piercing weapon that a Rogue can use and that the setup lets stand where the requirement counts one (the main hand, or the main hand, the off hand
+ * and the Any places). As with a pool that has no bow for the bow setup, it is a refusal of the request, typed so that the worker says bad-request and goes on; the message is for the visitor.
+ */
+export class NoPiercerError extends ModelError {
+  constructor(mode) {
+    super(`${NO_PIERCER_WORDS} ${mode === BACKSTAB_MODES[1] ? "the main hand" : "the main hand, the off hand or an Any slot"} with this race, build and weapon setup.`);
+    this.name = "NoPiercerError";
   }
 }
 
@@ -95,12 +108,19 @@ const CLASS_SET = new Set(CLASS_CODES);
 export const ANY_RULES = ["all", "explicit"];
 const RULE_ALL = ANY_RULES[0];
 const TIER_TEXT = new Map(Array.from({ length: MAX_TIER + 1 }, (_, tier) => [String(tier), tier]));
-const OPTION_KEYS = ["any_rule", "haste_assumed", "haste_floor", "haste_exact", "owned_caps", "new_keys", "max_new", "upgrades", "monk_bins", "procs"];
+const OPTION_KEYS = ["any_rule", "haste_assumed", "haste_floor", "haste_exact", "owned_caps", "new_keys", "max_new", "upgrades", "monk_bins", "procs", "backstab"];
 const BINARY_KINDS = ["ordering", "deficit", "selection", "monk", "haste", "buff", "made"];
 const SAFE_CHARS = new Set([..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.@|+ "]);
 const LABEL_SIGNS = new Set([..."[],#"]);
 /** The fields of a conflict as the bundle writes it: the two buffs, and why they exclude each other (a list of texts that nothing reads). */
 const CONFLICT_FIELDS = ["a", "b", "reasons"];
+
+/** The weapon skills of a piercing weapon (`PIERCING_SKILLS` of weapons.py: a two-hander, "2H Piercing", is not one) and the class whose backstab asks for one (`BACKSTAB_CLASS`). */
+// (not frozen: a call at the top of this file would stay in the evaluator of a shared kit, which has no room for it; and these come after the last of the run of constants above, since a
+// declaration that is left out of the bundle in the middle of a run splits it into statements, which the evaluator of a shared kit pays for)
+export const PIERCING_SKILLS = ["Piercing", "1H Piercing"];
+export const BACKSTAB_CLASS = "ROG";
+export { BACKSTAB_MODES };
 
 // ---- small helpers -----------------------------------------------------------------------------------------------------------------------
 
@@ -281,7 +301,9 @@ export function readOptions(raw) {
   const upgrades = new Map([...ups].sort((a, b) => compareText(a[0], b[0])));
   const procs = given.get("procs") ?? null;
   if (procs !== null && !(procs instanceof ProcTable)) throw fail("procs is the table of procs of the trio (readProcs of engine/procs.js), or null");
-  return { anyRule, hasteAssumed, hasteFloor, hasteExact, ownedCaps, newKeys, maxNew, upgrades, monkBins: given.get("monk_bins"), procs };
+  const backstab = given.get("backstab") ?? null;
+  if (backstab !== null && !BACKSTAB_MODES.includes(backstab)) throw fail(`backstab is null or one of ${BACKSTAB_MODES.join(", ")}, not ${show(backstab)}`);
+  return { anyRule, hasteAssumed, hasteFloor, hasteExact, ownedCaps, newKeys, maxNew, upgrades, monkBins: given.get("monk_bins"), procs, backstab };
 }
 
 // ---- the items ---------------------------------------------------------------------------------------------------------------------------
@@ -362,6 +384,18 @@ const isWeapon = (item) => item.weapon !== null && item.weapon.dmg > 0 && item.w
 
 /** Whether the item is a bow (`is_bow` in weapons.py): a weapon of the archery skill, in any case, that fits the range place. */
 export const isBow = (item) => isWeapon(item) && item.weapon.skill !== null && item.weapon.skill.toLowerCase() === BOW_SKILL && item.slots.has(RANGE_GROUP);
+
+/**
+ * Whether the item is a piercing weapon for the backstab (`is_piercer` in weapons.py): a weapon whose skill is exactly one of PIERCING_SKILLS and that a Rogue can use (BACKSTAB_CLASS is among its classes; `ALL` was read as every class).
+ * Where it stands is not asked here (`backstabGroups`).
+ */
+export const isPiercer = (item) => item.weapon !== null && PIERCING_SKILLS.includes(item.weapon.skill) && item.classes.has(BACKSTAB_CLASS);
+
+/** The groups of the model where a piercer meets the requirement `mode` (`backstab_groups` in weapons.py): "any" the main hand, the off hand and the Any places, "main" the main hand. */
+export function backstabGroups(mode) {
+  if (!BACKSTAB_MODES.includes(mode)) throw fail(`the backstab requirement is one of ${BACKSTAB_MODES.join(", ")}, not ${show(mode)}`);
+  return mode === BACKSTAB_MODES[1] ? [PRIMARY] : [PRIMARY, SECONDARY, ANY];
+}
 
 /**
  * Whether the setup lets the item stand in the hand (`allowed_in_hand` in weapons.py; whether the item fits the slot is for the caller): a
@@ -782,8 +816,22 @@ class Builder {
     const twoHanded = this.itemCols.filter(({ group, item }) => group === PRIMARY && item.weapon !== null && item.weapon.twoHanded).map(({ col }) => col);
     const secondary = this.itemCols.filter(({ group }) => group === SECONDARY).map(({ col }) => col);
     if (twoHanded.length > 0 && secondary.length > 0) this.row("two_hander", new Map([...twoHanded, ...secondary].map((column) => [column, ONE])), null, ONE);
+    this.backstabRow();
     this.ownershipRows();
     this.info.items = this.itemCols.length;
+  }
+
+  /**
+   * The row of the backstab requirement, `stab.<mode>` (`_backstab_row` in model.py): the piercing weapons a Rogue can use, in the groups where the requirement counts one, are worn at least once in all. No row for no
+   * requirement. A pool with no such column has no kit that meets it: a NoPiercerError.
+   */
+  backstabRow() {
+    const mode = this.opts.backstab;
+    if (mode === null) return;
+    const groups = backstabGroups(mode);
+    const columns = this.itemCols.filter(({ group, item }) => groups.includes(group) && isPiercer(item)).map(({ col }) => col);
+    if (columns.length === 0) throw new NoPiercerError(mode);
+    this.row(`stab.${mode}`, new Map(columns.map((column) => [column, ONE])), ONE, null);
   }
 
   /**
@@ -1058,19 +1106,40 @@ class Builder {
     return { lin: new Lin(fLo, new Map(xs.map((x, k) => [x, bands[k].slope]))), lo: fLo, hi: fHi, key };
   }
 
-  /** `min(total, cap)` of an attribute: the total itself when it cannot reach the cap, else a capped column. */
+  /**
+   * The curve of an attribute that stops at the cap (`lift_curve` of formulas.py), over the total of the attribute: for a profile that has reincarnated the stop is at the profile's cap, and the curve goes on past it at
+   * the share of the slope before.
+   */
+  statCurve(name, { breaks, slopes }, label) {
+    const p = this.p;
+    if (p.pastShare.sign() === 0) return this.curve(this.total(name), breaks, slopes, label);
+    return this.curve(this.total(name), [...breaks.slice(0, -1), p.statCap], [...slopes.slice(0, -1), p.pastShare.mul(slopes.slice(0, -1).pop())], label);
+  }
+
+  /**
+   * What the total of an attribute counts as: `min(total, cap)` while the cap is hard, and with a share past the cap (a reincarnation) the capped total plus the share of what is past it,
+   * `(1 - share) min(total, cap) + share total`.
+   */
+  counted(name) {
+    const share = this.p.pastShare;
+    const capped = this.capped(name);
+    return share.sign() === 0 ? capped : capped.scaled(ONE.sub(share)).plus(this.total(name), share);
+  }
+
+  /** `min(total, cap)` of an attribute: the total itself when it cannot reach the cap of the profile, else a capped column. */
   capped(name) {
     const key = `capped:${name}`;
     if (!this.cache.has(key)) {
       const total = this.total(name);
       const [lo, hi] = this.range(total);
+      const cap = this.p.statCap;
       let lin;
-      if (hi.compare(STAT_CAP) <= 0) {
+      if (hi.compare(cap) <= 0) {
         lin = total;
-      } else if (lo.compare(STAT_CAP) >= 0) {
-        lin = new Lin(STAT_CAP);
+      } else if (lo.compare(cap) >= 0) {
+        lin = new Lin(cap);
       } else {
-        const column = this.newColumn(`cap.${name}`, lo, STAT_CAP);
+        const column = this.newColumn(`cap.${name}`, lo, cap);
         const row = new Map([[column, ONE]]);
         for (const [c, coefficient] of total.terms) row.set(c, (row.get(c) ?? ZERO).sub(coefficient));
         this.row(`cap.${name}.max`, row, null, total.constant);
@@ -1125,8 +1194,7 @@ class Builder {
     const w = this.p.weights.HP;
     if (w.sign() === 0) return;
     this.addLin(this.total("HP"), w);
-    const { breaks, slopes } = CONSTANTS.staCurve;
-    const sta = this.curve(this.total("STA"), breaks, slopes, "curve.HP.sta");
+    const sta = this.statCurve("STA", CONSTANTS.staCurve, "curve.HP.sta");
     this.poolFamily("HP", this.p.pools.HP.map((q) => ({ cls: q.cls, base: q.base5, fac: q.fac, conv: sta })), w);
   }
 
@@ -1138,13 +1206,12 @@ class Builder {
       this.info.pools.MANA = "none"; // no mana class: no mana, whatever the items give
       return;
     }
-    const { breaks, slopes } = this.p.bands;
     this.addLin(this.total("MANA"), w);
     const convs = new Map();
     const specs = [];
     for (const q of pools) {
       const stat = q.wis ? "WIS" : "INT";
-      if (!convs.has(stat)) convs.set(stat, this.curve(this.total(stat), breaks, slopes, `curve.MANA.${stat}`));
+      if (!convs.has(stat)) convs.set(stat, this.statCurve(stat, this.p.bands, `curve.MANA.${stat}`));
       specs.push({ cls: q.cls, base: q.base, fac: q.fac, conv: convs.get(stat) });
     }
     this.poolFamily("MANA", specs, w);
@@ -1156,7 +1223,7 @@ class Builder {
     this.addLin(this.total("END"), w);
     const stats = ["STR", "STA", "DEX", "AGI"];
     let average = new Lin(ZERO);
-    for (const stat of stats) average = average.plus(this.capped(stat), ONE.div(whole(stats.length)));
+    for (const stat of stats) average = average.plus(this.counted(stat), ONE.div(whole(stats.length)));
     const { breaks, slopes } = CONSTANTS.endCurve;
     const conv = this.curve(average, breaks, slopes, "curve.END.avg");
     this.poolFamily("END", this.p.pools.END.map((q) => ({ cls: q.cls, base: q.base, fac: q.fac, conv })), w);
@@ -1230,12 +1297,12 @@ class Builder {
       .plus(this.buffpart("AC"), ONE.div(sheet.spellAcDiv));
     // (the Berserker stance: agility counts for nothing in the armor class and the evasion, and then neither term is made)
     const agiShare = p.agiShare;
-    const withAgi = agiShare.sign() === 0 ? x : x.plus(this.capped("AGI"), ONE.div(sheet.agiDiv).mul(agiShare));
+    const withAgi = agiShare.sign() === 0 ? x : x.plus(this.counted("AGI"), ONE.div(sheet.agiDiv).mul(agiShare));
     const xAll = withAgi.plus(inside);
     const y = new Lin(p.softcapFloor).plus(shield);
     this.cappedSheet(xAll, y, p.rate, perPoint);
     if (agiShare.sign() !== 0) {
-      const evasion = this.curve(this.total("AGI"), [STAT_CAP], [ONE, ZERO], "curve.AC.agi");
+      const evasion = this.statCurve("AGI", { breaks: [STAT_CAP], slopes: [ONE, ZERO] }, "curve.AC.agi");
       this.addLin(evasion.lin, w.mul(CONSTANTS.agiToAc).mul(agiShare));
     }
   }
@@ -1244,21 +1311,21 @@ class Builder {
     const w = this.p.weights.ATK;
     if (w.sign() === 0) return;
     this.addLin(this.total("ATK"), w);
-    const strength = this.curve(this.total("STR"), [STAT_CAP], [ONE, ZERO], "curve.ATK.str");
+    const strength = this.statCurve("STR", { breaks: [STAT_CAP], slopes: [ONE, ZERO] }, "curve.ATK.str");
     this.addLin(strength.lin, w.mul(CONSTANTS.strToAtk));
   }
 
   termDex() {
     const w = this.p.weights.DEX;
     if (w.sign() === 0) return;
-    const dex = this.curve(this.total("DEX"), [CONSTANTS.statKnee, STAT_CAP], [ONE, CONSTANTS.dexPastKnee, ZERO], "curve.DEX.dex");
+    const dex = this.statCurve("DEX", { breaks: [CONSTANTS.statKnee, STAT_CAP], slopes: [ONE, CONSTANTS.dexPastKnee, ZERO] }, "curve.DEX.dex");
     this.addLin(dex.lin, w);
   }
 
   termCha() {
     const w = this.p.weights.CHA;
     if (w.sign() === 0) return;
-    const cha = this.curve(this.total("CHA"), [STAT_CAP], [ONE, ZERO], "curve.CHA.cha");
+    const cha = this.statCurve("CHA", { breaks: [STAT_CAP], slopes: [ONE, ZERO] }, "curve.CHA.cha");
     this.addLin(cha.lin, w);
   }
 
@@ -1574,6 +1641,7 @@ class Builder {
     for (const [column, coefficient] of this.obj) c[column] = real(coefficient);
     const { start, index, value } = csrOf(this.rows);
     const info = {
+      ...(this.opts.backstab === null ? {} : { backstab: this.opts.backstab }), // (the canonical placement of a solution reads the requirement here)
       binaries: Object.fromEntries(Object.keys(this.info.binaries).sort().map((kind) => [kind, this.info.binaries[kind]])),
       cols: columns,
       haste_assumed: this.hasteAssumed,
@@ -1679,6 +1747,7 @@ export class LevelPrograms {
     const row_ub = [...base.row_ub.slice(0, slot), ...rows.ub, ...base.row_ub.slice(slot)];
     const row_names = [...base.row_names.slice(0, slot), ...names, ...base.row_names.slice(slot)];
     const info = {
+      ...(base.info.backstab === undefined ? {} : { backstab: base.info.backstab }),
       binaries: base.info.binaries,
       cols: base.info.cols,
       haste_assumed: level,

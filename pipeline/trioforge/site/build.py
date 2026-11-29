@@ -1505,6 +1505,20 @@ def icon_extras(table: Mapping[str, Any], listed: Mapping[str, Mapping[str, Any]
     return extras
 
 
+def drop_mobs(table: Mapping[str, Any], listed: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, list[str]]]:
+    """The creatures that drop each item of the item table, by item key and zone, as the catalog (:func:`read_catalog`) lists them: what the page of an item says after a zone (the table keeps no creature for
+    it, and the pages are made from the catalog: :func:`trioforge.precompute.shards.drop_zones` joins the entries of a zone). Only a zone that has a creature, and an item that has one, are in it."""
+    from trioforge.precompute import shards  # (here and not at the top, for the reason read_catalog gives)
+
+    found: dict[str, dict[str, list[str]]] = {}
+    for record in table["items"]:
+        key = _record_key(record)
+        zones = {zone: mobs for zone, mobs in shards.drop_zones(listed[key].get("sources", {}).get("drops", ())) if zone and mobs}
+        if zones:
+            found[key] = zones
+    return found
+
+
 def load_icon_extras(table: Mapping[str, Any], catalog: Path) -> dict[str, dict[str, Any]]:
     """The extras of the pictures (:func:`icon_extras`) from the catalog the results were made from (:func:`read_catalog`, which is a :class:`BuildError` for a catalog that is not that one)."""
     return icon_extras(table, read_catalog(table, catalog), f"the catalog {catalog.name}")
@@ -1550,16 +1564,28 @@ def donor_sources(donors: Iterable[str], listed: Mapping[str, Mapping[str, Any]]
     return found
 
 
-def check_source_column(donor_texts: Mapping[str, list[Any]], items: Iterable[Any], donors: Collection[str]) -> None:
+def earlier_source_columns(donors: Iterable[str], listed: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
+    """The Source column of each of ``donors`` as the releases before the rule of who drops an item (:func:`trioforge.precompute.shards.zone_mobs`) wrote it from the catalog: the zone and the first creature
+    of each entry (:func:`trioforge.precompute.shards.source_summary_of_earlier_releases`). The results of those releases, up to that of 2026-11-24, still say it. This and what uses it go when the next
+    data release is published."""
+    from trioforge.precompute import shards  # (here and not at the top, for the reason read_catalog gives)
+
+    return {key: shards.source_summary_of_earlier_releases(listed[key]) for key in donors if key in listed}
+
+
+def check_source_column(donor_texts: Mapping[str, list[Any]], items: Iterable[Any], donors: Collection[str], earlier: Mapping[str, str] | None = None) -> None:
     """Hold the texts of the donors to the Source column the shards show: every donor of ``donors`` that also appears among ``items`` (the items of the shards and runner-up tables, each with its ``key`` and
-    its ``source``, the Source column's text) with a text there must have exactly that text among its texts (a donor that has none is a miss as well), or it is a :class:`BuildError` that names the item. The
-    column and the texts are made from one catalog by one function, so a miss means the shards and the catalog are of two runs."""
+    its ``source``, the Source column's text) with a text there must have that text among its own texts under the present rule (``donor_texts``: the donor's sources, each in the words of the column, as
+    :func:`donor_sources` makes them, which is how the check always worked; a donor that has none is a miss as well), or the text the releases before the rule of who drops an item gave for the donor from the same
+    catalog (``earlier``: its summary under the earlier wording, :func:`earlier_source_columns`, so that the results of those releases still build), or it is a :class:`BuildError` that names the item. The
+    column and the texts are made from one catalog by one function, so a miss means the shards and the catalog are of two runs. What passes is a text of the donor's own under one of those two wordings and
+    nothing else: not another creature of a zone, and not another bracket of a vendor or a quest."""
     wanted = set(donors)
     for item in items:
         if not item.source or item.key not in wanted:
             continue
         texts = [one for one in donor_texts.get(item.key, []) if isinstance(one, str)]
-        if item.source not in texts:
+        if item.source not in texts and item.source != (earlier or {}).get(item.key):
             raise BuildError(
                 f"the Source column of {item.key} in the shards says {item.source!r}, which is not among the sources the catalog gives that donor of the effects to exalt ({texts or 'none'}): the shards and the catalog are of two runs"
             )
@@ -2110,6 +2136,8 @@ def build(
     manifest = content.load_manifest(sources_manifest)
     races = content.load_racials(racials)  # (the racial abilities of each race, read from the race pages of the wiki: shown, never scored)
     blocks = content.load_changelog(changelog)
+    if blocks is not None:
+        blocks = content.repository_links(blocks, owner, REPOSITORY)  # (the links to the repository follow the owner of the build, and a build with none has none)
     meta = trios[0].meta
     lastmod = _calendar_date(meta.data_date, "the data date")  # the date of every page in the sitemap
     for trio in trios:
@@ -2137,6 +2165,7 @@ def build(
     records = {_record_key(record): record for record in table["items"]}
     icon_note = None
     donor_texts: Mapping[str, list[Any]] = {}  # (where each donor of the effects to exalt comes from: made from the catalog, which a build without it has not got)
+    mobs: Mapping[str, Mapping[str, list[str]]] = {}  # (who drops each item, by zone: the pages of the items say it after the zone; from the catalog too)
     if without_item_catalog:
         extras: Mapping[str, Mapping[str, Any]] = {}
         icon_note = (
@@ -2147,9 +2176,10 @@ def build(
     else:
         listed = read_catalog(table, catalog)
         extras = icon_extras(table, listed, f"the catalog {catalog.name}")
+        mobs = drop_mobs(table, listed)
         if exalt is not None:
             donor_texts = donor_sources(data.donor_keys(exalt), listed, data.donor_access(exalt))
-            check_source_column(donor_texts, (item for trio in trios for item in data.source_rows(trio)), data.donor_keys(exalt))  # (the Source column of every row of the shards and the runner-up tables)
+            check_source_column(donor_texts, (item for trio in trios for item in data.source_rows(trio)), data.donor_keys(exalt), earlier_source_columns(data.donor_keys(exalt), listed))  # (the Source column of every row of the shards and the runner-up tables)
         del listed  # (the catalog is large, and nothing below reads it)
     icons = item_icons(table, extras)  # (the pictures of the pages, the shards and the list of the browser: one rule, one call)
     check_icons(icons)
@@ -2161,11 +2191,16 @@ def build(
         raise BuildError(f"{sources_manifest.name} has no wiki page for {len(uncredited)} item(s) with a page of their own, first {uncredited[0]}: an item page credits its wiki page")
     headers_text = render_headers(headers.read_text(encoding="utf-8"), noindex=noindex, analytics=analytics_token is not None)
     rules_obj = rules_module.load(rules)
+    no_melee = view.no_melee_roles(rules_obj)  # (the builds that score no weapon damage and no haste: a trio page marks their radios and points them to Melee damage)
     # the stats of an item at a tier, as the model sees it (the same ``at_tier`` the pages of the items use), for the rows of Wear this
     vecs = view.tier_vecs(records, table["defaults"], rules_obj)
 
     def stat_lines(key: str, tier: int) -> str:
         return view.item_stat_text(vecs(key, tier))
+
+    def piercer(key: str) -> bool:
+        """Whether an item of the item table is a piercing weapon that a Rogue can use (:func:`data.is_rogue_piercer`), for the line about the backstab of a trio with a Rogue."""
+        return data.is_rogue_piercer(records[key], table["defaults"])
 
     # 2. the assets, then the pages
     assets, files = bundle_assets()
@@ -2210,7 +2245,7 @@ def build(
             wearers.setdefault(key, []).append((trio.meta.slug, view.trio_name(trio.meta.trio)))
         caps = view.trio_caps(trio.meta.trio, trio.meta.level, rules_obj)
         try:
-            page = view.trio_page(trio, book, caps, with_page, vecs, exalt, races, icons.of_item)
+            page = view.trio_page(trio, book, caps, with_page, vecs, exalt, races, icons.of_item, no_melee, piercer)
         except ValueError as error:  # (an item the page can show has no page of its own: one line, naming the trio and the item)
             raise BuildError(str(error)) from None
         path = f"/trio/{trio.meta.slug}/"
@@ -2231,7 +2266,7 @@ def build(
         live.append(SimpleNamespace(slug=trio.meta.slug, name=page.name, level=trio.meta.level))
         for shard in trio.shards.values():
             try:
-                files[f"data/{trio.meta.slug}/{shard.evidence}-{shard.buffs}.json"] = data.site_shard_json(shard, credit, stat_lines, icons).encode("utf-8")
+                files[f"data/{trio.meta.slug}/{shard.evidence}-{shard.buffs}.json"] = data.site_shard_json(shard, credit, stat_lines, icons, piercer if "ROG" in trio.meta.trio else None).encode("utf-8")
             except ValueError as error:  # (a name or a number of icons that a data file cannot hold: said as a refusal)
                 raise BuildError(f"{trio.meta.slug}: {error}") from None
         for role in trio.runnerups.roles():  # a file for each role, with every tier of the run in it
@@ -2297,6 +2332,7 @@ def build(
                 wearers=wearers.get(key, ()),
                 origin=manifest.eqlt[key][1] if key in manifest.eqlt else None,
                 own_icon=icons.of_item.get(key),
+                mobs=mobs.get(key),
             )
             for key in keys
         ]

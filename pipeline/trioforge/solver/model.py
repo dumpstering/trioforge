@@ -55,6 +55,13 @@ The model
 * **Regen** and **resists**: capped linear terms. **Buffs**: one binary per optional buff, clique rows for the
   conflicts and a row for the limit; each buff's effect enters the totals linearly (a spell haste takes the best).
 
+**The backstab weapon** (``BuildOptions.backstab``, a constraint with no weight: the objective is never touched). A Rogue's Backstab needs a piercing weapon (:func:`trioforge.model.weapons.is_piercer`:
+the skill "Piercing" or "1H Piercing", usable by a Rogue), and the game asks for one in the primary hand, the secondary hand or an Any place. ``"any"`` adds the one row ``stab.any``: the piercer columns of PRIMARY,
+SECONDARY and ANY sum to at least 1; ``"main"`` adds ``stab.main``, the same over the piercer columns of PRIMARY alone. The row follows the rows of the places, of Lore and of the two-hander, and comes before the
+owned-item rows, and it is part of the base program, so each program of the haste levels has it. Where the pool has no piercer column that can count (no piercer a Rogue can use, or none that the setup lets stand there: the
+two-hander setup has no one-hander in PRIMARY, so ``"main"`` has no kit under it, while ``"any"`` can still be met by a piercer in an Any place; the Bow setup's hands are stat sticks and take a piercer) there is no model
+and :class:`NoPiercerError` says so, as the bow setup says that a pool has no bow. With no requirement the model is exactly what it was, row for row.
+
 **Owned items** (the Upgrade tab). Four options make the builder answer questions about gear a visitor owns; with their
 defaults the model is unchanged, row for row. An item is named by its **ident** ``key@tier`` (:func:`ident`): the same key
 at two tiers is two items.
@@ -81,7 +88,7 @@ at two tiers is two items.
   of the ``max_new`` (an upgrade is never free, and neither is a copy of it). The ``made`` columns are counted in
   ``info["binaries"]["made"]``, with the other kinds of binary (``BINARY_KINDS``).
 
-``Milp.row_names`` names every row, in the order of the rows: ``group.<GROUP>``, ``lore.<key>``, ``two_hander``,
+``Milp.row_names`` names every row, in the order of the rows: ``group.<GROUP>``, ``range.bow``, ``lore.<key>``, ``two_hander``, ``stab.any`` or ``stab.main``,
 ``buff.clique[..]``, ``buff.conflict[a,b]``, ``buff.limit``, ``<curve label>.total|deficit|flat|ord<i>.full|empty<j>``,
 ``cap.<ATTR>.max``, ``pool.<family>.kept.<cls>.le_pool|le_chosen``, ``pool.<family>.picks|twin<i>``,
 ``monk.one|upper|lower``, ``sheet.below|past``, ``haste.y<value>.worn|one|best|room``, ``haste.floor``, ``haste.ceil[<spell>]``, ``haste.over[<spell>]``, ``regen.<NAME>.max``,
@@ -129,6 +136,7 @@ __all__ = [
     "LevelPrograms",
     "Milp",
     "MUTATIONS",
+    "NoPiercerError",
     "build_milp",
     "eval_buff_totals",
     "haste_levels",
@@ -150,13 +158,17 @@ SCHOOLS = fm.SCHOOLS
 INF = math.inf
 ZERO = Fraction(0)
 ONE = Fraction(1)
-STAT_CAP = Fraction(fm.STAT_CAP)
 BINARY_KINDS = ("ordering", "deficit", "selection", "monk", "haste", "buff", "made")
 GEAR_KEYS = frozenset(ATTRIBUTES) | frozenset(FLATS) | {"AC"}
 RANGE_SLOT_FITS = frozenset(MODEL_SLOTS)
 
 
 # ---- the public shapes -------------------------------------------------------------------------------------------
+
+
+class NoPiercerError(ValueError):
+    """The backstab requirement (``BuildOptions.backstab``) cannot be met: the pool has no piercing weapon that a Rogue can use and that the setup lets stand where the requirement counts it. Like a pool with no bow for
+    the bow setup, it is a request the pool cannot answer, said before any model is made."""
 
 
 class Csr(NamedTuple):
@@ -199,6 +211,9 @@ class BuildOptions:
     ``procs``: the :class:`~trioforge.model.procs.ProcTable` of the trio, or None (no proc counts: the program is what it was before procs). The weapon term then adds the proc each
     swinging hand counts, a constant on a hand column but for the dual-wield setup at the tier where procs can be moved (see the module docstring).
 
+    ``backstab``: None (no requirement, the default), ``"any"`` or ``"main"``: the kit must hold a piercing weapon a Rogue can use in the main hand, the off hand or an Any place, or in the main hand (see the module docstring); it has
+    no weight, and with None nothing changes.
+
     ``owned_caps``, ``new_keys``, ``max_new`` and ``upgrades`` are the owned-item options (see the module docstring);
     items are named by their idents ``key@tier``. They are checked here: an ident of the wrong form, a count or a limit
     that is not a whole number from 0 up, an upgrade whose target is not the same key at a higher tier, whose source is
@@ -216,6 +231,7 @@ class BuildOptions:
     max_new: int | None = None
     upgrades: Mapping[str, str] | None = None
     procs: ProcTable | None = None
+    backstab: str | None = None
 
     def __post_init__(self) -> None:
         if self.legacy is not None and not isinstance(self.legacy, fm.LegacyTerms):
@@ -224,6 +240,8 @@ class BuildOptions:
             raise TypeError(f"procs must be a ProcTable, not {type(self.procs).__name__}")
         if self.any_rule not in ANY_RULES:
             raise ValueError(f"any_rule is one of {', '.join(ANY_RULES)}, not {self.any_rule!r}")
+        if self.backstab is not None and (type(self.backstab) is not str or self.backstab not in wp.BACKSTAB_MODES):
+            raise ValueError(f"backstab is None or one of {', '.join(wp.BACKSTAB_MODES)}, not {self.backstab!r}")
         if self.mutation not in MUTATIONS:
             raise ValueError(f"unknown mutation {self.mutation!r}")
         if self.haste_assumed is not None and (type(self.haste_assumed) is not int or self.haste_assumed < 0):
@@ -708,8 +726,23 @@ class _Builder:
         secondary = [col for col, group, _ in self.item_cols if group == "SECONDARY"]
         if two_handed and secondary:
             self._row("two_hander", {c: 1 for c in two_handed + secondary}, None, 1)
+        self._backstab_row()
         self._ownership_rows()
         self.info["items"] = len(self.item_cols)
+
+    def _backstab_row(self) -> None:
+        """The row of the backstab requirement, ``stab.<mode>``: the piercing weapons a Rogue can use (:func:`trioforge.model.weapons.is_piercer`) in the groups where the requirement counts one
+        (:func:`trioforge.model.weapons.backstab_groups`) are worn at least once in all. No row for no requirement. A pool with no such column has no kit that meets it: :class:`NoPiercerError`."""
+        mode = self.opts.backstab
+        if mode is None:
+            return
+        groups = wp.backstab_groups(mode)
+        columns = [col for col, group, item in self.item_cols if group in groups and wp.is_piercer(item)]
+        if not columns:
+            where = "the main hand" if mode == "main" else "the main hand, the off hand or an Any place"
+            raise NoPiercerError(f"no piercing weapon that a Rogue can use can stand in {where} under the {self.setup or 'stick'} setup: the pool has none that fits there")
+        self._row(f"stab.{mode}", {c: 1 for c in columns}, 1, None)
+        self.info["backstab"] = mode  # (the canonical placement of a solution reads the requirement here: it must not move a piercer to a place that does not count)
 
     def _ownership_rows(self) -> None:
         """The rows of the owned-item options: ``own.<ident>`` for every count that can bind (with a ``made.<target>`` row
@@ -970,18 +1003,36 @@ class _Builder:
                 self._row(f"{label}.ord{i}.empty{j}", {xs[j]: ONE, z: -bands[j][1]}, None, 0)  # and every later one is empty when z = 0
         return Conv(Lin(f_lo, {x: s for x, (s, _) in zip(xs, bands)}), f_lo, f_hi, key)
 
+    @property
+    def _cap(self) -> Fraction:
+        """The cap of every attribute for the profile: 510, or the cap that its reincarnations raise it to (``min(510 + 10 n, 1000)``)."""
+        return Fraction(fm.stat_cap_at(self.p.reincarnations))
+
+    def _stat_curve(self, name: str, breaks: Sequence[Any], slopes: Sequence[Any], label: str) -> Conv:
+        """The curve of an attribute that stops at the cap (``fm.lift_curve``: the stop is at the profile's cap, and a profile that has reincarnated goes on past it at a fifth of its last slope)."""
+        lifted_breaks, lifted_slopes = fm.lift_curve(breaks, slopes, self.p.reincarnations)
+        return self._curve(self._total(name), lifted_breaks, lifted_slopes, label)
+
+    def _counted(self, name: str) -> Lin:
+        """What the total of an attribute counts as: ``min(total, cap)`` while the cap is hard, and with a share past the cap (a reincarnation) the capped total plus the share of what is past it,
+        ``(1 - share) min(total, cap) + share total``."""
+        share = fm.past_cap_share_at(self.p.reincarnations)
+        capped = self._capped(name)
+        return capped if share == 0 else capped.scaled(1 - share).plus(self._total(name), share)
+
     def _capped(self, name: str) -> Lin:
-        """``min(total, 510)`` of an attribute: the total itself when it cannot reach 510, else a capped column."""
+        """``min(total, cap)`` of an attribute: the total itself when it cannot reach the cap, else a capped column."""
         key = ("capped", name)
         if key not in self._cache:
             total = self._total(name)
             lo, hi = self._range(total)
-            if hi <= STAT_CAP:
+            cap = self._cap
+            if hi <= cap:
                 lin = total
-            elif lo >= STAT_CAP:
-                lin = Lin(STAT_CAP)
+            elif lo >= cap:
+                lin = Lin(cap)
             else:
-                col = self._new(f"cap.{name}", lo, STAT_CAP)
+                col = self._new(f"cap.{name}", lo, cap)
                 row = {col: ONE}
                 for c, coef in total.terms.items():
                     row[c] = row.get(c, ZERO) - coef
@@ -1033,7 +1084,7 @@ class _Builder:
         self._add_lin(self._total("HP"), w)
         if self.legacy is not None:  # flat: the old profile's curves carry the pools
             return
-        sta = self._curve(self._total("STA"), fm.STA_CURVE[0], fm.STA_CURVE[1], "curve.HP.sta")
+        sta = self._stat_curve("STA", fm.STA_CURVE[0], fm.STA_CURVE[1], "curve.HP.sta")
         specs = [(q.cls, fm.HP_POOL_CONSTANT + q.base, q.fac, sta) for q in self.p.pools["HP"]]
         self._pool_family("HP", specs, w)
 
@@ -1054,7 +1105,7 @@ class _Builder:
         specs = []
         for q in pools:
             if q.stat not in convs:
-                convs[q.stat] = self._curve(self._total(q.stat), breaks, slopes, f"curve.MANA.{q.stat}")
+                convs[q.stat] = self._stat_curve(q.stat, breaks, slopes, f"curve.MANA.{q.stat}")
             specs.append((q.cls, q.base, q.fac, convs[q.stat]))
         self._pool_family("MANA", specs, w)
 
@@ -1067,7 +1118,7 @@ class _Builder:
             return
         average = Lin()
         for stat in ("STR", "STA", "DEX", "AGI"):
-            average = average.plus(self._capped(stat), Fraction(1, 4))
+            average = average.plus(self._counted(stat), Fraction(1, 4))
         breaks = (101, 201) if self.opts.mutation == "end_knee_101" else fm.END_BREAKS
         conv = self._curve(average, breaks, fm.END_SLOPES, "curve.END.avg")
         specs = [(q.cls, q.base, q.fac, conv) for q in self.p.pools["END"]]
@@ -1146,14 +1197,14 @@ class _Builder:
             .plus(self._buffpart("AC"), Fraction(1, fm.SHEET_SPELL_AC_DIV))
         )
         if agi_share:
-            x = x.plus(self._capped("AGI"), Fraction(1, fm.SHEET_AGI_DIV) * agi_share)
+            x = x.plus(self._counted("AGI"), Fraction(1, fm.SHEET_AGI_DIV) * agi_share)
         x = x.plus(inside)
         cap, rate = Fraction(p.softcap[0]), Fraction(p.softcap[1])
         floor = math.floor(cap * (100 + Fraction(p.cs_pct) + Fraction(p.pe_pct)) / 100)
         y = Lin(floor).plus(shield)
         self._capped_sheet(x, y, rate, per_point)
         if agi_share:
-            evasion = self._curve(self._total("AGI"), (fm.STAT_CAP,), (1, 0), "curve.AC.agi")
+            evasion = self._stat_curve("AGI", (fm.STAT_CAP,), (1, 0), "curve.AC.agi")
             self._add_lin(evasion.lin, w * fm.AGI_TO_AC * agi_share)
 
     def _term_atk(self) -> None:
@@ -1163,21 +1214,21 @@ class _Builder:
         self._add_lin(self._total("ATK"), w)
         if self.legacy is not None:  # the old profile's strength curve carries the attack it gives
             return
-        strength = self._curve(self._total("STR"), (fm.STAT_CAP,), (1, 0), "curve.ATK.str")
+        strength = self._stat_curve("STR", (fm.STAT_CAP,), (1, 0), "curve.ATK.str")
         self._add_lin(strength.lin, w * fm.STR_TO_ATK)
 
     def _term_dex(self) -> None:
         w = self._weight("DEX")
         if w == 0 or self.legacy is not None:  # (legacy: the dexterity curve is one of the explicit ones)
             return
-        dex = self._curve(self._total("DEX"), (fm.STAT_KNEE, fm.STAT_CAP), (1, fm.DEX_PAST_KNEE, 0), "curve.DEX.dex")
+        dex = self._stat_curve("DEX", (fm.STAT_KNEE, fm.STAT_CAP), (1, fm.DEX_PAST_KNEE, 0), "curve.DEX.dex")
         self._add_lin(dex.lin, w)
 
     def _term_cha(self) -> None:
         w = self._weight("CHA")
         if w == 0 or self.legacy is not None:  # (legacy: charisma is worth what the explicit curves say)
             return
-        cha = self._curve(self._total("CHA"), (fm.STAT_CAP,), (1, 0), "curve.CHA.cha")
+        cha = self._stat_curve("CHA", (fm.STAT_CAP,), (1, 0), "curve.CHA.cha")
         self._add_lin(cha.lin, w)
 
     # -- haste, regen, resists -------------------------------------------------------------------------------------

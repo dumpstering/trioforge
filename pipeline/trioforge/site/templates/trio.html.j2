@@ -7,7 +7,7 @@
 {% endif %}<details class="kit-more" data-f="more"{% if row.empty %} hidden{% endif %}><summary>Stats</summary><p data-f="stats">{{ row.stats }}</p>{% if page.kit_why %}<p class="kit-why" data-f="why">{{ row.why }}</p>{% endif %}</details>{% endif %}</td><td role="cell"><span data-f="tier">{{ row.tier }}</span></td><td role="cell"><span data-f="arrival">{{ row.arrival }}</span> <span class="reach" data-f="reach">{{ row.reach }}</span></td><td role="cell"><span data-f="source">{{ row.source }}</span></td></tr>
 {%- endmacro %}
 {% block main %}
-<main id="main" tabindex="-1" class="wrap trio" data-page="trio" data-ev="{{ page.default.ev }}" data-base="{{ page.data_base }}" data-release="{{ page.release }}" data-haste-tier="{{ page.haste_per_tier }}" data-groups="{{ page.weight_groups|join(' ') }}"{% if page.items_base %} data-items="{{ page.items_base }}"{% endif %}>
+<main id="main" tabindex="-1" class="wrap trio" data-page="trio" data-ev="{{ page.default.ev }}" data-base="{{ page.data_base }}" data-release="{{ page.release }}" data-haste-tier="{{ page.haste_per_tier }}" data-groups="{{ page.weight_groups|join(' ') }}"{% if page.items_base %} data-items="{{ page.items_base }}"{% endif %}{% if page.piercing is not none %} data-piercing="{{ page.piercing|join(' ') }}"{% endif %}>
 <div class="page-head">
 <h1>{{ page.name }}: best gear (<span data-rules="level.current">level {{ page.level }}</span>)</h1>
 <p id="best-race" class="best-race">{% if page.race_picture %}<span class="art art-{{ page.race_picture }}" aria-hidden="true"></span>{% endif %}{% if page.close_names %}Races for this trio, close: {% for name in page.close_names %}<strong>{{ name }}</strong>{% if not loop.last %}, {% endif %}{% endfor %} <span class="margin" data-rules="{{ page.margin_rules|map(attribute='id')|join(' ') }}">(within {{ page.close_pct }})</span>{% else %}Best race for this trio: <strong>{{ page.best_name }}</strong> <span class="margin" data-rules="{{ page.margin_rules|map(attribute='id')|join(' ') }}">({{ page.margin }} over {{ page.runner_up_name }})</span>{% endif %}, judged in the <span id="best-race-view">{{ page.verdict_role }} view at <span data-rules="tier.stat_rule">{{ page.verdict_tier }}</span> with {{ page.assume_buffs }}</span>.</p>
@@ -72,7 +72,7 @@
 <legend>Build</legend>
 <div class="seg-items">
 {% for r in page.roles %}
-<span class="seg-item"><input type="radio" name="role" id="role-{{ r.code }}" value="{{ r.code }}" data-label="{{ r.label }}" data-hint="{{ r.hint }}" data-setups="{{ r.setups|join(' ') }}"{% if r.stance %} data-stance="{{ r.stance }}"{% endif %}{% if r.rule %} data-rule="{{ r.rule.id }}" data-rule-title="{{ r.rule.title }}"{% endif %}{% if r.checked %} checked{% endif %} disabled><label for="role-{{ r.code }}">{% if art.role_crest(r.code) %}<span class="art art-{{ art.role_crest(r.code) }}" aria-hidden="true"></span>{% endif %}{{ r.label }}</label></span>
+<span class="seg-item"><input type="radio" name="role" id="role-{{ r.code }}" value="{{ r.code }}" data-label="{{ r.label }}" data-hint="{{ r.hint }}" data-setups="{{ r.setups|join(' ') }}"{% if r.stance %} data-stance="{{ r.stance }}"{% endif %}{% if r.nomelee %} data-nomelee{% endif %}{% if r.noagi %} data-noagi{% endif %}{% if r.rule %} data-rule="{{ r.rule.id }}" data-rule-title="{{ r.rule.title }}"{% endif %}{% if r.checked %} checked{% endif %} disabled><label for="role-{{ r.code }}">{% if art.role_crest(r.code) %}<span class="art art-{{ art.role_crest(r.code) }}" aria-hidden="true"></span>{% endif %}{{ r.label }}</label></span>
 {% endfor %}
 </div>
 </fieldset>
@@ -84,7 +84,8 @@
 </select>
 </div>
 <p class="hint"><span id="role-hint">{{ page.role_hint }}</span> <a href="/rules/#{{ page.roles_rule.id }}">How roles weigh stats</a> {{ rule_seal(page.roles_rule) }}</p>
-</section>
+{% if page.role_note %}<p class="hint" id="role-note">{{ page.role_note }}</p>
+{% endif %}</section>
 
 <details class="assumes" id="assumes">
 <summary><span data-f="a-lead">Assumptions</span>: <span data-f="s-assumes">{{ page.summary_assumes }}</span></summary>
@@ -99,6 +100,9 @@
 <span class="opt sub"><input type="checkbox" id="buffs-haste" data-phrase="with a haste spell"{% if page.haste_spells_json %} data-spells="{{ page.haste_spells_json }}" data-free="{{ page.haste_free }}" data-bonus="{{ page.haste_bonus }}"{% endif %} disabled><label for="buffs-haste">I have a haste spell</label></span>
 {% if page.haste_spells_json %}<p class="hint" id="haste-spell-note" data-rules="{{ page.haste_rules|map(attribute='id')|join(' ') }}"{% if not page.haste_box_note %} hidden{% endif %}>{{ page.haste_box_note }}</p>
 {% endif %}
+{% if page.reinc %}<div class="reinc"><label for="sw-reinc">Reincarnations</label> <select id="sw-reinc" name="reinc" aria-describedby="reinc-note" data-cap="{{ page.reinc.cap }}" data-step="{{ page.reinc.step }}" data-limit="{{ page.reinc.limit }}" disabled><option>0</option></select></div>
+<p class="hint" id="reinc-note">{{ page.reinc.hint }} <span data-f="reinc-cap" hidden></span></p>
+{% endif %}
 </fieldset>
 </details>
 <details class="assume" id="assume-weapons">
@@ -111,7 +115,9 @@
 {% for s in page.setups %}
 <span class="opt"{% if not s.visible %} hidden{% endif %}><input type="radio" name="setup" id="setup-{{ s.code }}" value="{{ s.code }}" data-label="{{ s.label }}" data-phrase="{{ s.phrase }}"{% if s.checked %} checked{% endif %} disabled{% if not s.visible %} hidden{% endif %}><label for="setup-{{ s.code }}"><span class="opt-text">{{ s.label }}<span class="best-flag"{% if not s.checked %} hidden{% endif %}> (best for this role)</span></span></label></span>
 {% endfor %}
-</fieldset>
+{% if page.stab %}<div class="stab"><label for="sw-stab">Backstab weapon</label> <select id="sw-stab" name="stab" aria-describedby="stab-note" data-nomain="{{ page.stab_nomain }}" disabled><option value="">No requirement</option></select></div>
+<p class="hint" id="stab-note">{{ page.stab }}</p>
+{% endif %}</fieldset>
 </details>
 <details class="assume" id="assume-weights">
 <summary><span class="sum">Weights: <span data-f="assume-weights">role's own</span> <span class="change">change</span></span></summary>

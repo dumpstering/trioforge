@@ -1011,7 +1011,7 @@ def test_a_farm_target_has_a_source_summary_and_a_hidden_item_has_none(table, ca
             continue
         sources = originals[key_of(record)]["sources"]
         summary = record.get("source", {})
-        assert set(summary) <= {"drops", "sold", "quests", "crafted", "forage", "more"}
+        assert set(summary) <= {"drops", "mobs", "sold", "quests", "crafted", "forage", "more"}  # (mobs: who drops it in each zone it keeps; test_drop_mobs.py holds it to the rule)
         zones = {d["zone"] for d in sources["drops"] if d["zone"]}
         if zones:
             assert summary["drops"] and set(summary["drops"]) <= zones and len(summary["drops"]) <= 3

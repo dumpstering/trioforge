@@ -40,16 +40,16 @@ export const COUNTER_META = "trioforge-counter";
 export const SITE_ANCHORS = Object.freeze(["search"]);
 
 /**
- * The query keys that the site's own pages write and read, in ONE place: the switches of a trio page (trio.js: race, role, tier, setup, buffs, haste for the haste of the spells, w for the sliders and p
- * for the priorities). A page is counted only with an empty query or a query that has these keys and no other; a test reads trio.js and holds this list to the keys it uses. (`ev`, which addresses
+ * The query keys that the site's own pages write and read, in ONE place: the switches of a trio page (trio.js: race, role, tier, setup, buffs, haste for the haste of the spells, reinc for the
+ * reincarnations, stab for the backstab weapon, w for the sliders and p for the priorities). A page is counted only with an empty query or a query that has these keys and no other; a test reads trio.js and holds this list to the keys it uses. (`ev`, which addresses
  * written before there was one evidence level carry, is read by nothing and is not here: such an address is not counted.)
  */
-export const SITE_QUERY_KEYS = Object.freeze(["race", "role", "tier", "setup", "buffs", "haste", "w", "p"]);
+export const SITE_QUERY_KEYS = Object.freeze(["race", "role", "tier", "setup", "buffs", "haste", "reinc", "stab", "w", "p"]);
 
 /**
  * The shape of the value of each of those keys, the one the page code takes for it (trio.js parseQuery: a race is the three capitals of a race code, a role and a weapon setup are words of lower-case letters,
- * digits and dashes, a tier is one or two digits, the buffs are a word or two (`group enchanter` is the older spelling with a plus read as a space), the haste is `1`, the sliders `w` are the characters
- * of POSITIONS and the priorities `p` the characters of the steps of priorities.js). A value of another shape is no value the site writes, whatever it holds: a kit code in `?w=` is one, so the page is not
+ * digits and dashes, a tier is one or two digits, the buffs are a word or two (`group enchanter` is the older spelling with a plus read as a space), the haste is `1`, the reincarnations are a whole number
+ * from 1 to 49, the backstab weapon is `any` or `main`, the sliders `w` are the characters of POSITIONS and the priorities `p` the characters of the steps of priorities.js). A value of another shape is no value the site writes, whatever it holds: a kit code in `?w=` is one, so the page is not
  * counted. A test holds this table to trio.js and the baked page. The keys of SITE_QUERY_KEYS are the keys of this table.
  */
 export const SITE_QUERY_SHAPES = Object.freeze({
@@ -59,6 +59,8 @@ export const SITE_QUERY_SHAPES = Object.freeze({
   setup: /^[a-z0-9]{1,8}(?:-[a-z0-9]{1,8})?$/,
   buffs: /^[a-z]{1,16}(?: [a-z]{1,16})?$/,
   haste: /^1$/,
+  reinc: /^(?:[1-9]|[1-4][0-9])$/,
+  stab: /^(?:any|main)$/,
   // (these two are built from text: written as literals, the minified script reads `w:/` and `p:/`, which the release check for a path of the maintainer's computer takes for a drive letter)
   w: new RegExp("^[h12]{1,32}$"),
   p: new RegExp("^[0lnht]{1,16}$"),

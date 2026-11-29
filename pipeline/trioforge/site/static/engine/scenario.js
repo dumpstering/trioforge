@@ -73,10 +73,10 @@
 import { BestKitError, bestKit as solveBestKit, viewProfile, weightsKey } from "./bestkit.js";
 import { candidatesFor } from "./candidates.js";
 import { DATA_FILE, EngineFault, fetchBytes, sameOriginUrl, sha256Hex } from "./download.js";
-import { EvaluateError } from "./evaluate.js";
+import { CONSTANTS, EvaluateError, countedStat, profileOf } from "./evaluate.js";
 import { ItemError, atTier, checkTierRules, readItemTable } from "./items.js";
 import { ManifestError, ManifestReleaseError, fetchTextWithin, parseTrioManifest, trioManifestPath } from "./manifest.js";
-import { ModelError, NoBowError, ident } from "./model.js";
+import { ModelError, NoBowError, NoPiercerError, ident } from "./model.js";
 import { PathError, bestSets, createFarmPath, equipNow, everySlot } from "./path.js";
 import { procsOf } from "./procs.js";
 import { BundleError, buffsetOf, readBundle } from "./profile.js";
@@ -285,7 +285,7 @@ export function createScenarioEngine({ highs, fetchImpl = (...args) => fetch(...
    * rules the engine cannot use, a profile the bundle cannot give) is a fault of the bundle, which is dropped.
    */
   function sessionFor(request) {
-    const { race, role, buffs, evidence, setup, deity } = request.scenario;
+    const { race, role, buffs, evidence, setup, deity, reincarnations } = request.scenario;
     const document = bundle.document;
     let profile;
     try {
@@ -296,7 +296,7 @@ export function createScenarioEngine({ highs, fetchImpl = (...args) => fetch(...
       dropBundle(); // what is wrong is not the visitor's choice: it is the bundle's own
       throw fault("The trio's bundle is not what the site writes.");
     }
-    const key = JSON.stringify([request.trio, request.level, bundle.sha256, race, role, buffs, evidence, setup, deity ?? null, weightsKey(request.weights)]);
+    const key = JSON.stringify([request.trio, request.level, bundle.sha256, race, role, buffs, evidence, setup, deity ?? null, reincarnations ?? 0, weightsKey(request.weights)]);
     if (kept !== null && kept.key === key) return kept.session;
     closeKept();
     let session;
@@ -389,6 +389,7 @@ export function createScenarioEngine({ highs, fetchImpl = (...args) => fetch(...
    * in: what making the session took comes off it). `stage` is the stage of the progress reports from the moment the data is in.
    */
   async function prepare(request, { manifest, now: requestClock, onProgress, stage }) {
+    if (request.scenario.backstab !== undefined) throw new EngineFault("bad-request", "Only the best kit can ask for a backstab weapon."); // (the requirement is the best kit's: the protocol refuses it in the other modes, and so does this, for a request that came another way)
     clock = requestClock ?? now;
     await loadData(manifest, request, onProgress);
     const dataIn = clock();
@@ -437,6 +438,17 @@ export function createScenarioEngine({ highs, fetchImpl = (...args) => fetch(...
       buffs: [...answer.buffs],
       hasteAssumed: answer.hasteAssumed,
     };
+  }
+
+  /**
+   * What the best kit of a player who has reincarnated says of its stats, for the page to say: `{stats: {cap, totals, counted}}`, the cap of every stat and, for each attribute in the order of the evaluator's, its total and
+   * what it counts as (the whole number the game counts: the cap and the whole of a fifth of what is past it). A player who has not reincarnated has no such field: the answer is what it always was.
+   */
+  function statsBody({ answer, profile }) {
+    if (!profile.reincarnations || answer.breakdown === null) return {};
+    const p = profileOf(profile);
+    const totals = CONSTANTS.attributes.map((name) => answer.breakdown.totals.attributes[name]);
+    return { stats: { cap: p.statCap.toNumber(), totals: totals.map((total) => total.toNumber()), counted: totals.map((total) => Number(countedStat(p, total).floor())) } };
   }
 
   /** A step of the path as its message carries it (a step that was not found has none of the fields of a step, and the label of a solve that ran out of time with nothing). */
@@ -596,7 +608,7 @@ export function createScenarioEngine({ highs, fetchImpl = (...args) => fetch(...
           now: () => clock(),
         });
       } catch (error) {
-        if (error instanceof BestKitError || error instanceof NoBowError) throw new EngineFault("bad-request", error.message); // (a NoBowError is a ModelError: a pool with no bow is the visitor's choice, not a fault of the data)
+        if (error instanceof BestKitError || error instanceof NoBowError || error instanceof NoPiercerError) throw new EngineFault("bad-request", error.message); // (a NoBowError and a NoPiercerError are ModelErrors: a pool with no bow, or with no piercer where the requirement counts one, is the visitor's choice, not a fault of the data)
         if (error instanceof SolverFault || error instanceof ExactnessError || error instanceof PlacementError) throw error; // (the worker tells them; the session was closed)
         if (!isEngineError(error)) throw error;
         // the request was checked, and what it chose exists: it is what the data holds that is wrong (a record, or the rules of the bundle)
@@ -608,7 +620,7 @@ export function createScenarioEngine({ highs, fetchImpl = (...args) => fetch(...
         throw fault("The trio's bundle is not what the site writes.");
       }
       counts.bestKits += 1;
-      return answerBody(found.answer);
+      return { ...answerBody(found.answer), ...statsBody(found) };
     },
 
     /** How many item tables, manifests of trios, bundles, sessions and lists of candidates were made, sessions closed and best kits solved, since the engine began (for the tests). */

@@ -904,6 +904,21 @@ html[data-prio-off] .controls:not([data-prio])::after {
   margin-left: 1rem;
 }
 
+/* the select of the reincarnations, and the one of the backstab weapon: its label beside it, wrapping under it on a narrow phone, and the line of the rule under both */
+.reinc,
+.stab {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  margin: 0.4rem 0 0.2rem 1rem;
+}
+
+/* a fieldset is as wide as the widest thing in it, and the longest choice of the backstab weapon is wider than a phone's window: the Weapons fieldset may be narrower, and the select (whose width is at most its container's) takes the room there is */
+#assume-weapons fieldset {
+  min-width: 0;
+}
+
 /* the Weights assumption: a segmented control for each slider group of the bundle (the Role control's own classes), and the words for what the group weighs under its name; the groups are
    side by side and wrap, and are not sections of their own (the rule that the assumptions' fieldset has is not drawn for them) */
 .weights-sets {
@@ -2178,6 +2193,20 @@ main h2:not(.sr-only) {
 /* (as specific as the rule of the bars, and later: it must win, or the bar runs out of the panel) */
 main .shared > h2:not(.sr-only) {
   margin-inline: 0;
+}
+
+/* the changelog: a bar for each day with room above it, and bullets that run no longer than the paragraphs of the other pages */
+[data-page="changelog"] h2:not(.sr-only) {
+  margin-top: 2.2rem;
+}
+
+[data-page="changelog"] ul {
+  max-width: 80ch;
+  padding-left: 1.25rem;
+}
+
+[data-page="changelog"] li {
+  margin-bottom: 0.4rem;
 }
 
 /* the gear tables are an item window of the game: dark slate, light text, gold column heads */

@@ -5,7 +5,7 @@
 // custom weights of a request, is worked out by the chunk of the weights (ui/priority-weights.js), which this file does not share code with (a module that both used would be loaded with the
 // page). The numbers there are held to the characters here by tests-js/priority-weights.test.mjs.
 //
-//   drawPriorities(doc, controls, {onChange, onReset, onPreset, onRates, onWarm}) -> {read(), sync(priorities), focus(), setCounted(counted), setPreset(shown), rearm()}
+//   drawPriorities(doc, controls, {onChange, onReset, onPreset, onRates, onWarm}) -> {read(), sync(priorities), focus(), setCounted(counted), setPreset(shown), setAgility(counts), rearm()}
 //
 // A select for each stat, with a visible label (the page's own choices, Race and Tier, are selects too); an option is the step and the multiplier it makes of the role's own weight ("High (x2)"). `onChange(priorities)` is given the whole choice as the string of the address after
 // any change of a select; `onPreset(priorities)` when the button "Resists first" is pressed (it is a choice of the steps like any other, so the page asks for the view it makes; `setPreset(shown)` shows or hides it:
@@ -15,6 +15,10 @@
 // `rearm()` has the next focus after the next change of a step call it again, after a failure: a focus alone never asks twice, so a code that does not come is asked for once per action of the visitor). `sync` puts the controls in the state the page shows, and moves nothing else; `focus()` puts the focus on the first of the steps that can take it (a stat the build does not weigh
 // is disabled), else on the button of the rates: where it goes when Reset, which is off then, had it. `setCounted(counted)` says, for each stat, whether the build weighs it (null: not known yet, and every stat is offered): the select of a stat that it does not is
 // disabled at Normal, with a visible note that says why, and is never a choice.
+//
+// Armor class counts the evasion that agility gives, so an item with negative agility can lose even when armor class is Top: a note under the grid (`#prio-ac-agility`) says so while armor class is High or Top, and the
+// select of armor class is described by it then (and by the note of "not counted in this build" while the build does not weigh it). The note is for a build in which agility counts: the page says where it does not (the
+// Berserker stance, `setAgility(false)`), and the note is then out of sight whatever armor class is set to. It is not a live region, as the notes of the other stats are not.
 //
 // Everything is text (textContent, never markup).
 
@@ -47,6 +51,8 @@ const SHAPE = new RegExp(`^[${STEPS.map(([character]) => character).join("")}]{$
 const LEGEND = "Your priorities: how much each stat counts for you";
 const SHOW_RATES = "What is a point worth on this kit?";
 const NOT_COUNTED = "not counted in this build";
+/** The note under the grid while armor class is raised (High or Top): the weight of armor class also values the evasion that agility gives, so an item with negative agility can still lose. */
+const AC_AGILITY = "Armor class also counts the evasion that agility gives, so an item with negative agility can lose here even at Top.";
 
 /** A value of the address's `p` as it is when it is one the page can take (a character for each stat), else null: a value that is not is ignored whole. */
 export function parsePriorities(text) {
@@ -89,7 +95,9 @@ export function drawPriorities(doc, controls, { onChange, onReset, onPreset, onR
   const reset = el("button", { type: "button", id: "prio-reset", class: "btn-quiet", text: "Reset priorities", disabled: true });
   const show = el("button", { type: "button", id: "prio-rates-show", class: "btn-quiet", text: SHOW_RATES, "aria-expanded": "false", "aria-controls": "prio-rates-text" });
   const line = el("span", { id: "prio-rates-text", hidden: true });
-  const box = el("fieldset", { class: "control prio", id: "prio" }, el("legend", { text: LEGEND }), grid, el("div", { class: "prio-foot" }, preset, reset, show, line));
+  const acAt = STATS.findIndex(([id]) => id === "ac");
+  const agility = el("p", { class: "prio-note", id: "prio-ac-agility", text: AC_AGILITY, hidden: true });
+  const box = el("fieldset", { class: "control prio", id: "prio" }, el("legend", { text: LEGEND }), grid, agility, el("div", { class: "prio-foot" }, preset, reset, show, line));
 
   let counted = null; // for each stat, whether the build weighs it; null while that is not known
   const read = () => selects.map((select) => select.value).join("");
@@ -100,6 +108,15 @@ export function drawPriorities(doc, controls, { onChange, onReset, onPreset, onR
     warmed = true;
     onWarm();
   });
+  let agilityCounts = true; // whether agility counts for the build shown (the page says so with `setAgility`): where it does not, the note about agility would be untrue
+  /** The note about agility shows while armor class is High or Top and agility counts for the build shown, and the select of armor class is described by the notes that show (its own "not counted" note, and this one). */
+  function describeArmorClass() {
+    const select = selects[acAt];
+    agility.hidden = !agilityCounts || (select.value !== "h" && select.value !== "t");
+    const shown = [notes[acAt], agility].filter((note) => !note.hidden).map((note) => note.id);
+    if (shown.length > 0) select.setAttribute("aria-describedby", shown.join(" "));
+    else select.removeAttribute("aria-describedby");
+  }
   box.addEventListener("change", (event) => {
     if (!selects.includes(event.target)) return;
     if (failed) {
@@ -107,6 +124,7 @@ export function drawPriorities(doc, controls, { onChange, onReset, onPreset, onR
       warmed = false;
     }
     reset.disabled = read() === OWN_PRIORITIES;
+    describeArmorClass();
     onChange(read());
   });
   preset.addEventListener("click", () => onPreset(RESISTS_FIRST));
@@ -122,6 +140,7 @@ export function drawPriorities(doc, controls, { onChange, onReset, onPreset, onR
       else if (STEPS.some(([character]) => character === priorities[index])) select.value = priorities[index];
     });
     reset.disabled = read() === OWN_PRIORITIES;
+    describeArmorClass();
   }
 
   /** Which stats the build weighs: the select of one that it does not is disabled at Normal, and the note beside it says why. */
@@ -137,6 +156,12 @@ export function drawPriorities(doc, controls, { onChange, onReset, onPreset, onR
       } else select.removeAttribute("aria-describedby");
     });
     reset.disabled = read() === OWN_PRIORITIES;
+    describeArmorClass();
   }
-  return { read, sync, focus: () => (selects.find((select) => !select.disabled) ?? show).focus(), setCounted, setPreset: (shown) => (preset.hidden = !shown), rearm: () => (failed = true) };
+  /** Whether agility counts for the build shown (it does not in the Berserker stance: the build's radio says so); the note about armor class and agility is for a build in which it does. */
+  function setAgility(counts) {
+    agilityCounts = counts;
+    describeArmorClass();
+  }
+  return { read, sync, focus: () => (selects.find((select) => !select.disabled) ?? show).focus(), setCounted, setPreset: (shown) => (preset.hidden = !shown), setAgility, rearm: () => (failed = true) };
 }

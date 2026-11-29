@@ -1398,8 +1398,8 @@ def test_contributing_documents_the_browser_tests_the_preview_and_every_variable
     assert "playwright test" in scripts["e2e"] and "scripts/preview.mjs" in scripts["preview"]  # the commands the text names exist
     # every TRIOFORGE_ variable that the e2e configuration or the preview script reads is explained, so a new one cannot go unmentioned
     variables = set()
-    for name in ("playwright.config.mjs", "scripts/preview.mjs"):
-        variables |= set(re.findall(r"process\.env\.(TRIOFORGE_[A-Z_]+)", _read(name)))
+    for name in ("playwright.config.mjs", "scripts/preview.mjs", "scripts/preview-plan.mjs"):  # (the functions of the preview plan read the variables of the env they are given: `env.TRIOFORGE_RESULTS`)
+        variables |= set(re.findall(r"\benv\.(TRIOFORGE_[A-Z_]+)", _read(name)))
     assert {"TRIOFORGE_RESULTS", "TRIOFORGE_PREVIEW_PORT"} <= variables
     for variable in sorted(variables):
         assert f"`{variable}`" in text, variable

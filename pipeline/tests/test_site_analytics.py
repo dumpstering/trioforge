@@ -791,10 +791,10 @@ def test_the_about_page_of_the_counting_build_says_the_counter_script_runs_in_th
 def test_the_changelog_says_what_a_visitor_can_see_of_the_changes_of_parts_q_and_r():
     """The About page lists four things the site keeps, and a counting build counts fewer pages than it did (a link with a campaign parameter is not counted): a reader of the changelog is told, in the words of the page."""
     root = Path(__file__).resolve().parents[2]
-    entries = [line for line in (root / "docs" / "CHANGELOG.md").read_text(encoding="utf-8").splitlines() if line.startswith("- 2026-11-21 ")]
-    found = [line for line in entries if "four things" in line]
-    assert len(found) == 1, "one entry says it"
-    text = " ".join(found[0].lower().split())
+    bullets = changelog_sections((root / "docs" / "CHANGELOG.md").read_text(encoding="utf-8")).get("2026-11-21", [])  # (the entry was one long bullet that began with the date: it is the bullets under the 2026-11-21 heading now)
+    assert bullets, "the day has a section"
+    assert len([line for line in bullets if "four things" in line]) == 1, "one bullet says it"
+    text = " ".join(" ".join(bullets).lower().split())
     for words in ("light or dark choice", "remember", "optimizer", "browser session", "shared link", "history entry", "none of it is sent anywhere by the site", "campaign", "is not counted", "4,096 characters"):
         assert words in text, words
     for promise in ("never holds it", "keeps nothing in your browser", "only thing"):
@@ -827,15 +827,57 @@ def test_the_first_deploy_check_confirms_that_the_script_ran_and_that_one_report
     assert "changes with it, which is what makes the change a decision" in decisions
 
 
-def dated_entries_in_order(text: str) -> bool:
-    """Whether the lines of a changelog that start with a date (``- YYYY-MM-DD ``) are in date order, oldest first."""
-    dates = re.findall(r"^- (\d{4}-\d{2}-\d{2}) ", text, flags=re.MULTILINE)
-    return dates == sorted(dates)
+def changelog_sections(text: str) -> dict[str, list[str]]:
+    """The bullets under each ``## YYYY-MM-DD: title`` heading of a changelog, by date (a bullet that wraps onto indented lines is one bullet; a ``###`` heading is not a section)."""
+    sections: dict[str, list[str]] = {}
+    current = None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            found = re.match(r"## (\d{4}-\d{2}-\d{2}): \S", line)
+            current = found.group(1) if found else None
+            if current:
+                sections.setdefault(current, [])
+        elif current and line.startswith("- "):
+            sections[current].append(line[2:].strip())
+        elif current and sections[current] and line.startswith((" ", "\t")) and line.strip():
+            sections[current][-1] += " " + line.strip()
+    return sections
 
 
-def test_the_changelog_lists_its_dated_entries_in_date_order():
-    """S5: the 2026-11-21 entry sat before the last of 2026-11-20."""
+def headings_are_dated_newest_first(text: str) -> bool:
+    """Whether every ``## `` heading of a changelog is ``YYYY-MM-DD: a title`` and the dates are in date order, newest first, one section for each date (this was ``dated_entries_in_order``: the lines
+    that began with a date, oldest first, under one ``## Unreleased``)."""
+    headings = [line[3:] for line in text.splitlines() if line.startswith("## ")]
+    found = [re.match(r"(\d{4}-\d{2}-\d{2}): \S", heading) for heading in headings]
+    if not headings or not all(found):
+        return False
+    dates = [match.group(1) for match in found]
+    return dates == sorted(set(dates), reverse=True)
+
+
+def test_the_changelog_has_one_dated_section_for_each_day_newest_first_and_none_says_unreleased():
+    """S5: the 2026-11-21 entry sat before the last of 2026-11-20 (the entries were dated lines, oldest first, under one "Unreleased" heading; a reader met the oldest first). Now each day is a heading, newest first."""
     root = Path(__file__).resolve().parents[2]
-    assert dated_entries_in_order((root / "docs" / "CHANGELOG.md").read_text(encoding="utf-8"))
-    assert not dated_entries_in_order("- 2026-11-21 a\n- 2026-11-20 b\n"), "the check can fail"
-    assert dated_entries_in_order("- 2026-11-20 a\n- 2026-11-20 b\n- 2026-11-21 c\n")
+    text = (root / "docs" / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert text.startswith("# Changelog\n")
+    assert headings_are_dated_newest_first(text)
+    assert not any("unreleased" in line.lower() for line in text.splitlines() if line.startswith("#"))
+    assert len(changelog_sections(text)) == len([line for line in text.splitlines() if line.startswith("## ")]), "every heading has a date"
+    assert not headings_are_dated_newest_first("## 2026-11-20: a\n\n## 2026-11-21: b\n"), "the check can fail: oldest first"
+    assert not headings_are_dated_newest_first("## Unreleased\n\n## 2026-11-21: b\n"), "an Unreleased heading"
+    assert not headings_are_dated_newest_first("## 2026-11-21 b\n"), "a heading that is not a date, a colon and a title"
+    assert not headings_are_dated_newest_first("## 2026-11-21: a\n\n## 2026-11-21: b\n"), "one section a date"
+    assert headings_are_dated_newest_first("## 2026-11-21: c\n\n## 2026-11-20: a\n\n## 2026-10-30: b\n")
+
+
+def test_the_changelog_is_written_for_a_visitor_short_bullets_and_no_developer_detail():
+    """The page is read by players: a bullet is one change in a few plain words, with no branch, no Part letter, no file name, no command-line switch, and no long dash."""
+    root = Path(__file__).resolve().parents[2]
+    text = (root / "docs" / "CHANGELOG.md").read_text(encoding="utf-8")
+    bullets = [bullet for section in changelog_sections(text).values() for bullet in section]
+    assert len(bullets) >= 40
+    for bullet in bullets:
+        assert len(bullet.split()) <= 45, bullet
+    for bullet in bullets:
+        assert not re.search(r"\bbranch\b|\bPart [A-Z]\b|\.py\b|\.json\b|\.js\b|\.j2\b|--[a-z]|\$[A-Z]|\bpipeline/|\btest_", bullet), bullet
+    assert not re.search("[" + "".join(map(chr, range(0x2012, 0x2016))) + "]", text), "a plain colon and plain hyphens, no long dashes"

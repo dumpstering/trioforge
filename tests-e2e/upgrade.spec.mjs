@@ -238,6 +238,9 @@ test("when the code of the section cannot be fetched, the section says so near i
 
 test("the picker is used with the keyboard alone: type, the arrows, Enter, the tier, Add, and Remove @once", async ({ page, watch }) => {
   test.skip(Boolean(process.env.TRIOFORGE_RESULTS), REAL_RESULTS);
+  // The page asks its question of the optimizer 600 ms after the gear changes, and the question takes the focus when it comes (the client's panel.focus()). A machine that is busy takes longer
+  // than that over the keys below, so the question came in the middle of them and the focus left the text box. This test is about the picker: the code of the optimizer's client is never answered.
+  await page.route("**/assets/engine/client-*.js", () => {});
   await open(page, TRIO);
   await tabTo(page, "#upgrade-pick", 160); // (the section is reached by Tab from the top of the page, through the file input)
   await expect(page.locator("#upgrade-add")).toBeEnabled();
@@ -287,6 +290,7 @@ test("the picker is used with the keyboard alone: type, the arrows, Enter, the t
   expect(await readRows(page)).toEqual([]);
   expect(await page.evaluate(() => document.activeElement.id), "no row is left: the focus is on the heading of the list").toBe("upgrade-owned-h");
   await expect(page.locator("#upgrade-empty")).toBeVisible();
+  await expect(question(page), "the client's code was held back, so the optimizer's question never came: if it comes, the route above no longer matches the client's file").toHaveCount(0);
   expect(watch.problems()).toEqual([]);
 });
 
@@ -482,12 +486,17 @@ const ITEMS = new Map(
   JSON.parse(readFileSync(resolve(ROOT, process.env.TRIOFORGE_RESULTS ?? "fixtures/site/results", "items.json"), "utf8")).items.map((record) => [record.key ?? `w${record.id}`, record]),
 );
 
-/** Where an item comes from, in the words of the Source line of a step (the table's first kind that has any: drops, quests, vendor, crafted, foraged). */
+/**
+ * Where an item comes from, in the words of the Source line of a step (the table's first kind that has any: drops, quests, vendor, crafted, foraged). A zone that drops it is followed by who
+ * drops it there, as the table says in `source.mobs` (one entry for each zone: the names, 1 for various, 0 or no entry for none): "Nagafen's Lair (a keeper)", "The Hole (various)".
+ */
 function sourceLine(record) {
   const source = record.source ?? {};
   const more = source.more ?? {};
-  const list = (kind, lead) => (source[kind] === undefined ? "" : lead + source[kind].join(", ") + (more[kind] ? ` and ${more[kind]} more` : ""));
-  return list("drops", "") || list("quests", "quest: ") || list("sold", "vendor: ") || (source.crafted ? "crafted" : "") || list("forage", "Foraged in ");
+  const mobs = Array.isArray(source.mobs) ? source.mobs : [];
+  const zone = (name, n) => name + (Array.isArray(mobs[n]) ? ` (${mobs[n].join(", ")})` : mobs[n] === 1 ? " (various)" : "");
+  const list = (kind, lead, said = (place) => place) => (source[kind] === undefined ? "" : lead + source[kind].map(said).join(", ") + (more[kind] ? ` and ${more[kind]} more` : ""));
+  return list("drops", "", zone) || list("quests", "quest: ") || list("sold", "vendor: ") || (source.crafted ? "crafted" : "") || list("forage", "Foraged in ");
 }
 
 /** What the page must say of a step the optimizer sent: the line of what to do, the gain (rounded half up, thousands separated; a gain that rounds to nothing is "+<1"), and the source. */
@@ -612,12 +621,12 @@ test("a gear list is answered by the optimizer in the browser: the question come
     expect(only(sent[0], ["F", "value", "kit", "buffs", "hasteAssumed"])).toEqual(REFERENCE_VIEW.equipNow);
     const STEP = ["ident", "kind", "sourceTier", "F", "value", "gain", "gainValue", "kit", "buffs", "hasteAssumed"];
     expect(sent.slice(1, 1 + REFERENCE_VIEW.path.length).map((step) => only(step, STEP))).toEqual(REFERENCE_VIEW.path);
-    expect(REFERENCE_VIEW.path[0].ident, "the reference's Next step is the Gold Hoop of Haste at +4 (a vendor item of Freeport)").toBe("w90008@4");
-    await expect(page.locator("#upgrade-next .step-what")).toHaveText("Get Gold Hoop of Haste +4");
-    await expect(page.locator("#upgrade-next .step-gain")).toHaveText("Gain +597 kit value");
-    await expect(page.locator("#upgrade-next .step-source")).toHaveText("Source: vendor: Freeport");
-    expect(REFERENCE_VIEW.path[1], "the reference's first step under Then is an upgrade of the +0 Tinker's Awl to +4").toMatchObject({ ident: "w80923@4", kind: "upgrade", sourceTier: 0 });
-    await expect(page.locator("#upgrade-then-list > li").first().locator(".step-what")).toHaveText("Upgrade your Tinker's Awl +0 to +4");
+    expect(REFERENCE_VIEW.path[0], "the reference's Next step is a second Breastplate of Warding at +4, worn in an Any slot (a drop of Nagafen's Lair, from a keeper)").toMatchObject({ ident: "w90029@4", kind: "copy", sourceTier: null });
+    await expect(page.locator("#upgrade-next .step-what")).toHaveText("Get another Breastplate of Warding +4");
+    await expect(page.locator("#upgrade-next .step-gain")).toHaveText("Gain +459 kit value");
+    await expect(page.locator("#upgrade-next .step-source")).toHaveText("Source: Nagafen's Lair (a keeper)");
+    expect(REFERENCE_VIEW.path[1], "the reference's first step under Then is the Greaves of the Stoneward at +4, for the empty Legs place").toMatchObject({ ident: "w90030@4", kind: "new", sourceTier: null });
+    await expect(page.locator("#upgrade-then-list > li").first().locator(".step-what")).toHaveText("Get Greaves of the Stoneward +4");
   }
   expect(sent.map((step) => step.index), "the worker sent Equip now, the Next step and at least the first step under Then").toEqual(expect.arrayContaining([0, 1, 2]));
   const [next, first] = [1, 2].map((index) => sent.find((step) => step.index === index));
@@ -845,8 +854,15 @@ test("Stop on the sliders takes back their own request and leaves the path of th
   const steps = () => page.locator("#upgrade-then-list > li").count();
   await expect.poll(steps, { timeout: 60_000 }).toBeGreaterThan(0);
   const drawn = await steps();
-  await page.selectOption("#sw-tier", "10");
+  // The tier is one the page shows the same weapons at: the section's request names the weapons the page shows (the best setup of the view, unless the visitor chose one), so a tier
+  // at which another setup is the best (the fixture's Ogre tank has the dual wield at +0 and +4, and the one-hand-and-shield at +10) would send the path again, clear its steps
+  // and put it behind the sliders' request, which is not the case this test is about. The weapons are looked at before and after, so that a fixture that changes them says so here.
+  const weapons = () => page.evaluate(() => [...document.querySelectorAll('input[name="setup"]')].filter((radio) => radio.checked).map((radio) => radio.value));
+  const before = await weapons();
+  expect(before, "one weapon setup is shown").toHaveLength(1);
+  await page.selectOption("#sw-tier", "0");
   await expect(page.locator("#solve")).toContainText("Working out the kit for these settings", { timeout: 20_000 });
+  expect(await weapons(), "the page shows the same weapons at +0 as at +4: the tier does not change the section's request").toEqual(before);
   await expect.poll(steps, { timeout: 60_000 }).toBeGreaterThan(drawn); // (a step came, a second and a half apart, after the change: the sliders' request, sent after 300 ms, is queued behind the path)
   await page.locator("#solve").getByRole("button", { name: "Stop" }).click();
   await expect(page.locator("#solve")).toContainText("Stopped.");

@@ -50,6 +50,11 @@ const FOR_GEAR = "your gear (the kit Equip now wears)";
 const NO_GEAR = "There is no kit from Equip now yet. Add your gear above: the order is worked out for the kit Equip now finds.";
 const WAITING_GEAR = "Waiting for Equip now's kit for your gear…";
 const NO_PUBLISHED = "The kit shown here is the optimizer's answer for these buffs or weights, not a published one. Choose your gear, or the own or group buffs with the role's own weights.";
+/** The same for a view with a count of reincarnations or a backstab requirement: the own buffs and the role's own weights are no way out of it, so the words name what is: no reincarnations, no backstab requirement, or both. */
+const noPublishedFor = (reincarnations, backstab) => {
+  const parts = ["the role's own weights", ...(reincarnations ? ["no reincarnations"] : []), ...(backstab ? ["no backstab requirement"] : [])]; // (listed as the page's other notes list what to change back: "a, b and c", as `andList` of trio.js does)
+  return `The kit shown here is the optimizer's answer for these settings, not a published one. Choose your gear, or the own or group buffs with ${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}.`;
+};
 const NO_READ = "The kit shown on this page could not be read here.";
 const NO_EVALUATOR = "The order of motes could not be worked out here.";
 const NO_EVALUATOR_RELOAD = "The order of motes could not be worked out here. Reload the page to try again.";
@@ -223,6 +228,7 @@ export function createMotes(root, env) {
       };
     }
     const shown = view();
+    if (shown.reincarnations || shown.backstab) return { words: noPublishedFor(shown.reincarnations, shown.backstab) };
     if (shown.weights || (shown.buffs !== "own" && shown.buffs !== "group")) return { words: NO_PUBLISHED };
     const places = shownKit();
     if (places === null) return { words: NO_READ };
@@ -437,7 +443,7 @@ export function createMotes(root, env) {
         await tick(); // (the data and the script came in: the page gets a turn before the work begins, and again before each stage of it)
         if (mine.id !== generation) return;
         const { scenario, weights, places } = target;
-        const shared = { bundle, records, race: scenario.race, role: scenario.role, buffs: scenario.buffs, evidence: scenario.evidence, deity: null, weights, setup: scenario.setup, places };
+        const shared = { bundle, records, race: scenario.race, role: scenario.role, buffs: scenario.buffs, evidence: scenario.evidence, deity: null, weights, setup: scenario.setup, places, ...(scenario.reincarnations ? { reincarnations: scenario.reincarnations } : {}) };
         let chosen = target.chosen;
         if (chosen === null) {
           const found = engine.bestBuffsOfKit(shared);

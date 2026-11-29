@@ -395,23 +395,41 @@ function amounts(value, where, name, allowed) {
 /** How many places of each kind the summary of the source of an item names (the exporter's _SOURCE_ZONES and _SOURCE_QUESTS in browser.py); the rest are counted in `more`. */
 const SOURCE_PLACES = Object.freeze({ drops: 3, sold: 3, forage: 2, quests: 2 });
 const MAX_SOURCE_TEXT = RECORD_LIMITS.sourceText;
+/** What the exporter's rule of who drops an item lets a `mobs` entry name (browser.py SOURCE_MOB_NAME and SOURCE_MOB_WORDS; a test holds them equal): the longest name, and the longest words of the names together, counted in UTF-16 units as a string's `length` is (the build's reader and the exporter count them the same way). */
+const MOB_NAME_MOST = 40;
+const MOB_WORDS_MOST = 44;
 
 /**
  * The source of an item as the exporter writes it: lists of zones it drops in (`drops`), is sold in (`sold`) and is foraged in (`forage`) and of the quests it is
  * a reward of (`quests`), each of one to the most the exporter keeps and none twice, texts of at most 200 characters with no control or separator character;
- * `crafted`, how many ways it is crafted, a whole number of at least 1; and `more`, for each full list, how many places did not fit, a whole number of at least 1.
+ * `crafted`, how many ways it is crafted, a whole number of at least 1; `more`, for each full list, how many places did not fit, a whole number of at least 1; and, with `drops`, `mobs`: one entry
+ * for each of its zones, what the exporter's rule decided (the page draws it as it is): the list of the one or two creature names (each of at most 40 UTF-16 units, not only spaces, with no comma and space in it,
+ * none twice, 44 units together), 1 for "various" or 0 for the zone alone; the field is left out when no entry names anyone or says various.
  */
 function checkSource(source, where) {
   if (!isPlain(source)) throw tableFail(`${where}: the source must be an object`);
   const keys = Object.keys(source);
   if (keys.length === 0) throw tableFail(`${where}: the source has nothing in it`);
   for (const key of keys) {
-    if (!(has(SOURCE_PLACES, key) || key === "crafted" || key === "more")) throw tableFail(`${where}: the source has a part that is not allowed`);
+    if (!(has(SOURCE_PLACES, key) || key === "crafted" || key === "more" || key === "mobs")) throw tableFail(`${where}: the source has a part that is not allowed`);
   }
   for (const [kind, most] of Object.entries(SOURCE_PLACES)) {
     if (!has(source, kind)) continue;
     listOf(source[kind], where, `the source ${kind}`, { min: 1, max: most, test: (text) => isText(text, MAX_SOURCE_TEXT) });
     if (new Set(source[kind]).size !== source[kind].length) throw tableFail(`${where}: the source ${kind} names a place twice`);
+  }
+  if (has(source, "mobs")) {
+    const { mobs, drops } = source;
+    if (!Array.isArray(mobs) || !Array.isArray(drops) || mobs.length !== drops.length) throw tableFail(`${where}: the source's mobs must have an entry for each zone it drops in`);
+    if (!mobs.some((entry) => entry !== 0)) throw tableFail(`${where}: the source's mobs name no one and say no various: they are left out then`);
+    for (const entry of mobs) {
+      if (!Array.isArray(entry)) {
+        if (entry !== 0 && entry !== 1) throw tableFail(`${where}: the source's mobs must be one or two creatures, 0 or 1`);
+        continue;
+      }
+      listOf(entry, where, "the source mobs", { min: 1, max: 2, test: (text) => isText(text, MOB_NAME_MOST) && text.trim() !== "" && !text.includes(", ") });
+      if (new Set(entry).size !== entry.length || entry.join(", ").length > MOB_WORDS_MOST) throw tableFail(`${where}: the source's mobs name a creature twice, or take too many characters`);
+    }
   }
   const count = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= MAX_VALUE;
   if (has(source, "crafted") && !count(source.crafted)) throw tableFail(`${where}: the source's crafted must be a whole number of at least 1`);

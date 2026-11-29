@@ -23,6 +23,11 @@
    "source": {
     "drops": [
      "Test Zone"
+    ],
+    "mobs": [
+     [
+      "a Prop Dagger of the Plateau keeper"
+     ]
     ]
    }
   },
@@ -43,6 +48,11 @@
    "source": {
     "drops": [
      "Test Zone"
+    ],
+    "mobs": [
+     [
+      "a Prop Earloop of the Overtake keeper"
+     ]
     ]
    }
   },
@@ -63,6 +73,11 @@
    "source": {
     "drops": [
      "Test Zone"
+    ],
+    "mobs": [
+     [
+      "a Prop Neckchain of the Overtake keeper"
+     ]
     ]
    }
   }

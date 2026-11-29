@@ -15,6 +15,9 @@
 //   TRIOFORGE_PREVIEW_DIST        the folder the site is built into (default site/dist-preview), so that two previews can run side by side
 //   TRIOFORGE_PREVIEW_ANALYTICS_TOKEN   a token (32 lower-case hex characters) makes the preview a build with page counts, as `--analytics-token` does (the browser tests' third server, with an invented one; the
 //                                 beacon is then answered by the test, never fetched). The build settings of a release ($TRIOFORGE_ANALYTICS_TOKEN, $TRIOFORGE_GOOGLE_VERIFICATION) are never passed on to a preview.
+//   TRIOFORGE_PREVIEW_CATALOG=1   for the page of an item that names who drops it, which is made from the catalog the results were made from: the fixture results, which were not made from derived/catalog.json,
+//                                 are copied under build/ with a small catalog of their own and built with it (pipeline/tests/preview_catalog.py makes both; the fourth server of the browser tests). It is always that
+//                                 fixture: $TRIOFORGE_RESULTS is not used, and a results folder given on the command line is refused (scripts/preview-plan.mjs: resultsChoice)
 //   TRIOFORGE_PREVIEW_EXALT=1     for the section Effects to exalt of a trio page, which needs the two files of the effects layer (effects.json and the exalt.json of each trio):
 //                                 results that have them (a release's do) are built as they are; the fixture results, made before the layer, are copied under build/ and given
 //                                 the files by the code that makes them for a release (scripts/preview-plan.mjs says which); other results without them are refused
@@ -25,7 +28,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, rmSync } from "node:fs";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildSettings, distFolder, exaltResults } from "./preview-plan.mjs";
+import { buildSettings, distFolder, exaltResults, resultsChoice } from "./preview-plan.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FIXTURE = join(ROOT, "fixtures", "site");
@@ -55,12 +58,19 @@ if (args.length > 1) fail("expected at most one argument: the results folder");
 const port = Number(process.env.TRIOFORGE_PREVIEW_PORT ?? 8788);
 if (!Number.isInteger(port) || port < 1 || port > 65535) fail("TRIOFORGE_PREVIEW_PORT must be a port number");
 
-const given = args[0] ?? process.env.TRIOFORGE_RESULTS;
+let choice;
+try {
+  choice = resultsChoice({ args, env: process.env });
+} catch (error) {
+  fail(error.message);
+}
+if (choice.catalog && process.env.TRIOFORGE_PREVIEW_EXALT === "1") fail("TRIOFORGE_PREVIEW_CATALOG and TRIOFORGE_PREVIEW_EXALT are two previews: set one");
+const given = choice.given;
 const chosen = given ? resolve(given) : join(FIXTURE, "results");
 const usingFixture = relative(join(FIXTURE, "results"), chosen) === ""; // (relative() ignores the case of a Windows path)
 const manifest = process.env.TRIOFORGE_SOURCES_MANIFEST
   ? resolve(process.env.TRIOFORGE_SOURCES_MANIFEST)
-  : usingFixture
+  : usingFixture || choice.catalog
     ? join(FIXTURE, "sources-manifest.json")
     : null;
 if (!existsSync(chosen)) fail(`the results folder ${chosen} does not exist`);
@@ -90,7 +100,17 @@ function exaltPreviewResults() {
   return plan.use === "given" ? chosen : withEffects(chosen);
 }
 
-const results = process.env.TRIOFORGE_PREVIEW_EXALT === "1" ? exaltPreviewResults() : chosen;
+/** A copy of the fixture results (in build/, which git ignores) made from a small catalog of its own, and that catalog, for a preview whose pages name who drops an item. */
+function withCatalog() {
+  const copy = join(ROOT, "build", "preview-catalog");
+  rmSync(copy, { recursive: true, force: true });
+  const made = spawnSync(pythonCommand(), [join(ROOT, "pipeline", "tests", "preview_catalog.py"), copy], { cwd: ROOT, stdio: "inherit", env: pythonEnv });
+  if (made.error || made.status !== 0) fail("could not make the results and the catalog of the preview");
+  return { results: join(copy, "results"), catalog: join(copy, "catalog.json") };
+}
+
+const catalogPreview = choice.catalog ? withCatalog() : null;
+const results = catalogPreview ? catalogPreview.results : process.env.TRIOFORGE_PREVIEW_EXALT === "1" ? exaltPreviewResults() : chosen;
 
 let settings;
 try {
@@ -113,7 +133,7 @@ const build = spawnSync(
     ...(manifest ? ["--sources-manifest", manifest] : []),
     // the pictures of the armor and the instruments are made from the catalog the results were made from, and the build stops when derived/catalog.json is not it: the synthetic fixture was not made
     // from it, so its previews are built without (and say so); real results are built as a release is, with the catalog
-    ...(usingFixture || process.env.TRIOFORGE_NO_ITEM_CATALOG === "1" ? ["--no-item-catalog"] : []),
+    ...(catalogPreview ? ["--catalog", catalogPreview.catalog] : usingFixture || process.env.TRIOFORGE_NO_ITEM_CATALOG === "1" ? ["--no-item-catalog"] : []),
     ...settings.args,
   ],
   {

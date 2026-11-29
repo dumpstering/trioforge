@@ -203,6 +203,7 @@ describe("the limits of a record", () => {
 });
 
 describe("the source of an item", () => {
+  const EMOJI = String.fromCodePoint(0x1f600); // (one code point, two UTF-16 units: the reader counts units, as the build's reader does)
   const SHAPES = {
     "a zone it drops in": { drops: ["The Hole"] },
     "zones it drops in, with the ones that did not fit counted": { drops: ["A", "B", "C"], more: { drops: 4 } },
@@ -212,6 +213,10 @@ describe("the source of an item", () => {
     "crafted": { crafted: 5 },
     "several of them": { drops: ["A"], sold: ["B", "C", "D"], forage: ["E"], quests: ["Q"], crafted: 1, more: { sold: 2 } },
     "a quest of a sentence": { quests: ["x".repeat(200)] },
+    "the creatures that drop it in each zone: one, two, more than two, none named": { drops: ["A", "B", "C"], mobs: [["Innoruuk"], ["a ghoul lord", "the frenzied ghoul"], 1], more: { drops: 2 } },
+    "no creature named for a zone (0)": { drops: ["A", "B"], mobs: [0, ["x"]] },
+    "creatures of emoji, two units each, at the limits": { drops: ["A", "B"], mobs: [[EMOJI.repeat(20)], [EMOJI.repeat(11), EMOJI.repeat(10)]] },
+    "a creature of the longest name, and two that make the longest words": { drops: ["A", "B"], mobs: [["x".repeat(40)], ["a".repeat(22), "b".repeat(20)]] },
   };
   for (const [name, source] of Object.entries(SHAPES)) {
     it(`is taken as the exporter writes it: ${name}`, () => {
@@ -248,6 +253,35 @@ describe("the source of an item", () => {
     ],
     "more of a kind that is not full (the exporter counts only what did not fit)": [{ drops: ["A"], more: { drops: 2 } }, { more: { drops: 2 } }, { drops: ["A", "B", "C"], more: { sold: 1 } }],
     "more alone": [{ more: { quests: 1 } }],
+    "creatures with no zones, or for the zones of another list": [{ mobs: [0] }, { sold: ["A"], mobs: [["x"]] }, { quests: ["Q"], mobs: [0] }],
+    "creatures that name no one and say no various (the field is then left out)": [{ drops: ["A"], mobs: [0] }, { drops: ["A", "B"], mobs: [0, 0] }],
+    "creatures that are not one entry for each zone": [{ drops: ["A", "B"], mobs: [0] }, { drops: ["A"], mobs: [0, 0] }, { drops: ["A"], mobs: [] }, { drops: ["A"], mobs: {} }, { drops: ["A"], mobs: "x" }, { drops: ["A"], mobs: null }],
+    "an entry that is not a list of one or two creatures, 0 or 1": [
+      { drops: ["A"], mobs: [2] },
+      { drops: ["A"], mobs: [-1] },
+      { drops: ["A"], mobs: [true] },
+      { drops: ["A"], mobs: [null] },
+      { drops: ["A"], mobs: ["x"] },
+      { drops: ["A"], mobs: [[]] },
+      { drops: ["A"], mobs: [["x", "y", "z"]] },
+      { drops: ["A"], mobs: [{ name: "x" }] },
+    ],
+    "creatures that are no texts, or a creature twice, or a text with a control or a separator": [
+      { drops: ["A"], mobs: [[5]] },
+      { drops: ["A"], mobs: [[null]] },
+      { drops: ["A"], mobs: [[""]] },
+      { drops: ["A"], mobs: [["x".repeat(201)]] },
+      { drops: ["A"], mobs: [["x".repeat(41)]] },
+      { drops: ["A"], mobs: [[EMOJI.repeat(21)]] },
+      { drops: ["A"], mobs: [[EMOJI.repeat(11), EMOJI.repeat(12)]] },
+      { drops: ["A"], mobs: [["   "]] },
+      { drops: ["A"], mobs: [["a, b"]] },
+      { drops: ["A"], mobs: [["a".repeat(22), "b".repeat(21)]] },
+      { drops: ["A"], mobs: [["x", "x"]] },
+      { drops: ["A"], mobs: [["a\u2028b"]] },
+      { drops: ["A"], mobs: [["a\nb"]] },
+      { drops: ["A"], mobs: [["a\u0085b"]] },
+    ],
   };
   for (const [name, sources] of Object.entries(BAD_SOURCES)) {
     it(`is refused: ${name}`, () => {

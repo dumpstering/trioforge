@@ -190,6 +190,28 @@ test("nothing on the page of an item reaches past the window except the table in
   }
 });
 
+// ---- who drops an item (the pages that name the creatures are in item-creatures.spec.mjs) --------------------------------------------------------------
+
+test("a long line of creatures in the sources of an item wraps and does not reach past the window, even with a name that has no space in it", async ({ page, request }) => {
+  const { withPage } = await itemTable(request);
+  const { key } = withPage.find(({ record }) => record.source?.drops);
+  await open(page, `/item/${key}/`);
+  const item = page.locator("#sources li", { hasText: "Drops in" });
+  await item.evaluate((node) => {
+    const names = ["Dropped twice 2015/07/04: called a Wobbly Teapot which identifies as a Sentinel Doorstop", "Need confirmation this is a random drop from most level 34 mobs", "x".repeat(120)];
+    node.lastChild.textContent = ` Plane of Fear (various), Lower Guk (${names[0]}, ${names[1]}), The Overthere (${names[2]}) and 4 more`;
+  });
+  const found = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const widest = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth);
+    const li = document.querySelector("#sources li");
+    return { page: Math.max(0, widest - width), right: Math.round(li.getBoundingClientRect().right), width, lines: Math.round(li.getBoundingClientRect().height / parseFloat(getComputedStyle(li).lineHeight)) };
+  });
+  expect(found.page, `the page is ${found.page}px wider than the ${found.width}px window`).toBe(0);
+  expect(found.right).toBeLessThanOrEqual(found.width);
+  expect(found.lines, "the line wraps").toBeGreaterThan(1);
+});
+
 test("the theme button works on the page of an item", async ({ page, request, watch }) => {
   const [{ key }] = await samples(request);
   await open(page, `/item/${key}/`);

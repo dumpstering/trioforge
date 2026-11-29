@@ -103,6 +103,7 @@ from typing import Any, NamedTuple
 
 from trioforge.classes import CLASS_CODES
 from trioforge.model import procs as procs_module
+from trioforge.model import reincarnation as reincarnation_module
 from trioforge.model.items import SLOT_INSTANCES, ItemVec, WeaponVec
 from trioforge.model.tables import Tables
 
@@ -134,21 +135,26 @@ __all__ = [
     "conv_end",
     "conv_mana",
     "counted_pools",
+    "counted_stat",
     "effective_sta",
+    "effective_stat",
     "end_total",
     "evaluate",
     "evaluate_truthful",
     "fr",
     "haste_cap_at",
     "hp_total",
+    "lift_curve",
     "mana_total",
     "monk_bonus",
     "monk_curve",
     "naked",
+    "past_cap_share_at",
     "pools_for",
     "pwl",
     "sheet_ac",
     "sheet_ac_parts",
+    "stat_cap_at",
     "stat_window",
     "fallback_bonus",
     "weapon_index",
@@ -231,9 +237,76 @@ def pwl(x: Any, breaks: Sequence[Any], slopes: Sequence[Any]) -> Fraction:
     return total + fr(slopes[-1]) * (x - low) if x > low else total
 
 
-def effective_sta(sta: Any) -> Fraction:
-    """STA as the HP pools see it: STA to 255, half a point per point to 510, nothing after."""
-    return pwl(sta, *STA_CURVE)
+# ---- the stat cap of a player who has reincarnated (trioforge.model.reincarnation) -------------------------------------------
+
+
+def stat_cap_at(reincarnations: int = 0) -> int:
+    """The cap of every attribute after ``reincarnations`` reincarnations: ``min(510 + 10 n, 1000)``, and 510 (the hard cap, ``stats.hard_cap``) for none."""
+    return reincarnation_module.stat_cap(reincarnations, STAT_CAP)
+
+
+def past_cap_share_at(reincarnations: int = 0) -> Fraction:
+    """The share of a point past the cap that counts: nothing for no reincarnation (the cap is hard), a fifth from the first one."""
+    return reincarnation_module.past_cap_share(reincarnations)
+
+
+def counted_stat(total: Any, reincarnations: int = 0) -> Any:
+    """What an attribute total counts as, with no integer floor (the evaluator's, which has none): the total up to the cap, and ``cap + share x (total - cap)`` past it, with the
+    share of :func:`past_cap_share_at` (0 for no reincarnation, so the total stops at 510 exactly as it always did)."""
+    cap = stat_cap_at(reincarnations)
+    value = fr(total)
+    if value <= cap:
+        return value
+    return cap + past_cap_share_at(reincarnations) * (value - cap)
+
+
+def effective_stat(total: Any, reincarnations: int = 0) -> int:
+    """What the game counts an attribute total as, a whole number: the total up to the cap, and ``cap + floor((total - cap) / 5)`` past it (nothing past it for no
+    reincarnation). 560 is 528 at one reincarnation and 510 at none. The floor is the game's and lives here and in :func:`stat_window`; the evaluator counts the share
+    exactly (:func:`counted_stat`). A total at or below the cap is what it is, and so is one below zero."""
+    cap = stat_cap_at(reincarnations)
+    value = fr(total)
+    if value <= cap:
+        return math.floor(value)
+    return cap + math.floor(past_cap_share_at(reincarnations) * (value - cap))
+
+
+def _stops_at_the_cap(breaks: Sequence[Any], slopes: Sequence[Any]) -> bool:
+    return len(slopes) >= 2 and len(slopes) == len(breaks) + 1 and fr(breaks[-1]) == STAT_CAP and fr(slopes[-1]) == 0
+
+
+def lift_curve(breaks: Sequence[Any], slopes: Sequence[Any], reincarnations: int = 0) -> tuple[Sequence[Any], Sequence[Any]]:
+    """The curve of an attribute TOTAL that stops at the hard cap (its last break is 510 and its last slope 0), for a player with ``reincarnations``: the stop moves to the raised cap, and
+    past it the curve goes on at the share of the slope before. This is the curve in totals, the one the builder lays out; the evaluator takes the open curve of
+    :func:`counted_stat` (:func:`_open_curve`), the same value, which a test holds. For no reincarnation the curve is returned as it is. Raises ``ValueError`` for a curve
+    that does not stop at the cap, which a reincarnation cannot be put on."""
+    if reincarnations == 0:
+        return breaks, slopes
+    if not _stops_at_the_cap(breaks, slopes):
+        raise ValueError("a curve that does not stop at the stat cap cannot be raised with it (its last break is the cap and its last slope 0)")
+    return (*breaks[:-1], stat_cap_at(reincarnations)), (*slopes[:-1], past_cap_share_at(reincarnations) * fr(slopes[-2]))
+
+
+def _open_curve(breaks: Sequence[Any], slopes: Sequence[Any], reincarnations: int) -> tuple[Sequence[Any], Sequence[Any]]:
+    """The curve of what an attribute COUNTS as (:func:`counted_stat`), for a player with ``reincarnations``: the curve with its stop at the cap taken off, so that it goes on at its last slope.
+    For no reincarnation it is the curve itself (what counts stops at 510 of itself)."""
+    if reincarnations == 0:
+        return breaks, slopes
+    if not _stops_at_the_cap(breaks, slopes):
+        raise ValueError("a curve that does not stop at the stat cap cannot be raised with it (its last break is the cap and its last slope 0)")
+    return breaks[:-1], slopes[:-1]
+
+
+def _stat_pwl(total: Any, breaks: Sequence[Any], slopes: Sequence[Any], reincarnations: int) -> Fraction:
+    """The value of a curve of an attribute that stops at the cap, at the total of it: the curve of the total itself for no reincarnation (it stops by itself), else the open curve of what the total counts as."""
+    if reincarnations == 0:
+        return pwl(total, breaks, slopes)
+    return pwl(counted_stat(total, reincarnations), *_open_curve(breaks, slopes, reincarnations))
+
+
+def effective_sta(sta: Any, reincarnations: int = 0) -> Fraction:
+    """STA as the HP pools see it: STA to 255, half a point per point to the cap (510, or the raised cap), nothing after it for no reincarnation, a fifth of a half a point after it for one or more."""
+    return _stat_pwl(sta, *STA_CURVE, reincarnations)
 
 
 def conv_end(average: Any) -> Fraction:
@@ -251,9 +324,9 @@ def _bands(bands: Any) -> tuple[Sequence[Any], Sequence[Any]]:
     return breaks, slopes
 
 
-def conv_mana(stat: Any, bands: Any = None) -> Fraction:
+def conv_mana(stat: Any, bands: Any = None, reincarnations: int = 0) -> Fraction:
     """WIS or INT as the mana pools see it, through ``bands`` (``{"breaks", "slopes"}``; the rule default when None)."""
-    return pwl(stat, *_bands(bands))
+    return _stat_pwl(stat, *_bands(bands), reincarnations)
 
 
 # ---- naked stats and pools -----------------------------------------------------------------
@@ -325,26 +398,26 @@ def _best(values: Sequence[Fraction], n: int = POOLS_COUNTED) -> list[int]:
     return sorted(range(len(values)), key=lambda i: -values[i])[:n]
 
 
-def _hp(pools: Sequence[PoolSpec], sta: Any, item_hp: Any, buff_hp: Any, nd_pct: Any = 0) -> _Pool:
+def _hp(pools: Sequence[PoolSpec], sta: Any, item_hp: Any, buff_hp: Any, nd_pct: Any = 0, reincarnations: int = 0) -> _Pool:
     """The HP pools: ``5 + base + fac x STA'`` with the percent of Natural Durability on the ``fac x STA'`` part, and the flat points after."""
-    effective = effective_sta(sta)
+    effective = effective_sta(sta, reincarnations)
     scale = 1 + fr(nd_pct) / 100
     values = [HP_POOL_CONSTANT + p.base + p.fac * effective * scale for p in pools]
     top = _best(values)
     return _Pool(sum((values[i] for i in top), _ZERO) + fr(item_hp) + fr(buff_hp), tuple(pools[i].cls for i in top))
 
 
-def _mana(pools: Sequence[PoolSpec], wis: Any, int_: Any, item_mana: Any, buff_mana: Any, bands: Any) -> _Pool:
+def _mana(pools: Sequence[PoolSpec], wis: Any, int_: Any, item_mana: Any, buff_mana: Any, bands: Any, reincarnations: int = 0) -> _Pool:
     if not pools:
         return _Pool(_ZERO, ())
-    converted = {"WIS": conv_mana(wis, bands), "INT": conv_mana(int_, bands)}
+    converted = {"WIS": conv_mana(wis, bands, reincarnations), "INT": conv_mana(int_, bands, reincarnations)}
     values = [p.base + p.fac * converted[p.stat] for p in pools]
     top = _best(values)
     return _Pool(sum((values[i] for i in top), _ZERO) + fr(item_mana) + fr(buff_mana), tuple(pools[i].cls for i in top))
 
 
-def _end(pools: Sequence[PoolSpec], stats: Sequence[Any], item_end: Any, buff_end: Any) -> _Pool:
-    average = sum((min(fr(v), STAT_CAP) for v in stats), _ZERO) / 4
+def _end(pools: Sequence[PoolSpec], stats: Sequence[Any], item_end: Any, buff_end: Any, reincarnations: int = 0) -> _Pool:
+    average = sum((min(fr(v), STAT_CAP) if reincarnations == 0 else counted_stat(v, reincarnations) for v in stats), _ZERO) / 4
     converted = conv_end(average)
     values = [p.base + p.fac * converted for p in pools]
     top = _best(values)
@@ -353,38 +426,38 @@ def _end(pools: Sequence[PoolSpec], stats: Sequence[Any], item_end: Any, buff_en
 
 
 def hp_total(
-    trio: Sequence[str], level: int, sta_total: Any, item_hp: Any, buff_hp: Any, tables: Tables, *, nd_pct: Any = 0
+    trio: Sequence[str], level: int, sta_total: Any, item_hp: Any, buff_hp: Any, tables: Tables, *, nd_pct: Any = 0, reincarnations: int = 0
 ) -> Fraction:
     """Max HP: the two largest of ``5 + base_hp + hp_fac x STA'``, plus item and buff HP.
 
     ``nd_pct`` is the percent of Natural Durability (0 for none): it multiplies the ``hp_fac x STA'`` part of each pool and not the
     constant, the base or the flat points.
     """
-    return _hp(pools_for(trio, level, tables)["HP"], sta_total, item_hp, buff_hp, nd_pct).total
+    return _hp(pools_for(trio, level, tables)["HP"], sta_total, item_hp, buff_hp, nd_pct, reincarnations).total
 
 
 def mana_total(
     trio: Sequence[str], level: int, wis: Any, int_: Any, item_mana: Any, buff_mana: Any, tables: Tables,
-    bands: Any = None,
+    bands: Any = None, *, reincarnations: int = 0,
 ) -> Fraction:
     """Max mana: the two largest class pools ``base_mana + mana_fac x conv(WIS or INT)`` plus item and buff mana.
 
     A trio with no mana class has no mana, whatever its items give. ``bands`` is the WIS/INT band curve.
     """
-    return _mana(pools_for(trio, level, tables)["MANA"], wis, int_, item_mana, buff_mana, bands).total
+    return _mana(pools_for(trio, level, tables)["MANA"], wis, int_, item_mana, buff_mana, bands, reincarnations).total
 
 
 def end_total(
     trio: Sequence[str], level: int, str_: Any, sta: Any, dex: Any, agi: Any, item_end: Any, buff_end: Any,
-    tables: Tables,
+    tables: Tables, *, reincarnations: int = 0,
 ) -> Fraction:
     """Max endurance: the two largest ``base_end + end_fac x conv(A)``, A the average of STR, STA, DEX and AGI
     (each counted to 510), plus item and buff END."""
-    return _end(pools_for(trio, level, tables)["END"], (str_, sta, dex, agi), item_end, buff_end).total
+    return _end(pools_for(trio, level, tables)["END"], (str_, sta, dex, agi), item_end, buff_end, reincarnations).total
 
 
 def counted_pools(
-    trio: Sequence[str], level: int, attrs: Mapping[str, Any], tables: Tables, bands: Any = None, *, nd_pct: Any = 0
+    trio: Sequence[str], level: int, attrs: Mapping[str, Any], tables: Tables, bands: Any = None, *, nd_pct: Any = 0, reincarnations: int = 0
 ) -> dict[str, tuple[str, ...]]:
     """Which classes' pools count: ``{"HP": ..., "MANA": ..., "END": ...}``.
 
@@ -393,15 +466,15 @@ def counted_pools(
     """
     pools = pools_for(trio, level, tables)
     return {
-        "HP": _hp(pools["HP"], attrs["STA"], 0, 0, nd_pct).counted,
-        "MANA": _mana(pools["MANA"], attrs["WIS"], attrs["INT"], 0, 0, bands).counted,
-        "END": _end(pools["END"], (attrs["STR"], attrs["STA"], attrs["DEX"], attrs["AGI"]), 0, 0).counted,
+        "HP": _hp(pools["HP"], attrs["STA"], 0, 0, nd_pct, reincarnations).counted,
+        "MANA": _mana(pools["MANA"], attrs["WIS"], attrs["INT"], 0, 0, bands, reincarnations).counted,
+        "END": _end(pools["END"], (attrs["STR"], attrs["STA"], attrs["DEX"], attrs["AGI"]), 0, 0, reincarnations).counted,
     }
 
 
 def stat_window(
     trio: Sequence[str], level: int, attrs: Mapping[str, Any], item: Mapping[str, Any], buff: Mapping[str, Any],
-    tables: Tables, bands: Any = None, *, nd_pct: Any = 0,
+    tables: Tables, bands: Any = None, *, nd_pct: Any = 0, reincarnations: int = 0,
 ) -> dict[str, Any]:
     """What the game's stat window prints: the pools of :func:`hp_total` and the others with the integer floors.
 
@@ -411,7 +484,8 @@ def stat_window(
     largest pools by those whole numbers count (ties in trio order) and the flat points are added whole. A trio
     without a mana class prints 0 mana. A negative converted value counts as 0.
 
-    ``nd_pct`` is the percent of Natural Durability (0 for none). It applies to the HP that comes from STA: the whole number
+    ``reincarnations`` is the number of reincarnations of the player (0 for none): each attribute total counts as :func:`effective_stat` of it, a whole number (560 is 528 at one and 510 at
+    none), before the curves of the pools read it. ``nd_pct`` is the percent of Natural Durability (0 for none). It applies to the HP that comes from STA: the whole number
     ``floor(hp_fac x STA')`` of each HP pool is multiplied by ``(100 + nd_pct) / 100`` and floored again (245 becomes 274 at 12
     percent), and the 5, the class base and the flat item and buff points are left as they are.
 
@@ -432,11 +506,14 @@ def stat_window(
         total = math.floor(sum((rows[i][2] for i in top), _ZERO) + points) if rows else 0
         return total, tuple(rows[i][0] for i in top), {row[0]: row[1] for row in rows}
 
-    sta_floor = math.floor(effective_sta(attrs["STA"]))
+    if reincarnations:  # (the game counts each total as a whole number first, which the curves below read: they go on past 510 at their last slope, the stop being what the count already made)
+        attrs = {k: effective_stat(v, reincarnations) for k, v in attrs.items()}
+    sta_floor = math.floor(pwl(attrs["STA"], *_open_curve(*STA_CURVE, reincarnations)))
     hp = family(pools["HP"], [sta_floor] * len(pools["HP"]), HP_POOL_CONSTANT, flat["HP"], nd_pct)
-    stat_floor = {"WIS": math.floor(conv_mana(attrs["WIS"], bands)), "INT": math.floor(conv_mana(attrs["INT"], bands))}
+    open_bands = _open_curve(*_bands(bands), reincarnations)
+    stat_floor = {"WIS": math.floor(pwl(attrs["WIS"], *open_bands)), "INT": math.floor(pwl(attrs["INT"], *open_bands))}
     mana = family(pools["MANA"], [stat_floor[p.stat] for p in pools["MANA"]], 0, flat["MANA"])
-    average = sum((min(fr(attrs[k]), STAT_CAP) for k in ("STR", "STA", "DEX", "AGI")), _ZERO) / 4
+    average = sum((min(fr(attrs[k]), STAT_CAP) if not reincarnations else fr(attrs[k]) for k in ("STR", "STA", "DEX", "AGI")), _ZERO) / 4
     end_floor = math.floor(conv_end(average))
     end = family(pools["END"], [end_floor] * len(pools["END"]), 0, flat["END"])
     return {
@@ -664,7 +741,8 @@ class EvalProfile:
     None for the rule default), ``dw_factor`` (the multiplier of the second hand under dual wield), ``ranged_factor`` (the
     multiplier of a bow in the range place under the ``ranged`` setup; 1 by default),
     ``haste_bonus`` (the flat haste of Unbound Alacrity, added to the buff haste; 0 by default) and ``stance`` (None, or ``{"swing_factor", "agi_share"}``: the Berserker stance,
-    whose factor multiplies the swing of the two hands after the haste cap, and whose share of AGI is what counts of it in the sheet armor class and the evasion).
+    whose factor multiplies the swing of the two hands after the haste cap, and whose share of AGI is what counts of it in the sheet armor class and the evasion) and ``reincarnations`` (how many
+    times the player has reincarnated a full trio at level 50: 0 by default, the hard stat cap of 510; see :mod:`trioforge.model.reincarnation`, and :func:`stat_cap_at` for what it does to the cap).
     """
 
     level: int
@@ -688,6 +766,7 @@ class EvalProfile:
     haste_bonus: Any = 0
     ranged_factor: Any = 1
     stance: Mapping[str, Any] | None = None
+    reincarnations: int = 0
 
     def __post_init__(self) -> None:
         def put(name: str, value: Any) -> None:
@@ -725,6 +804,7 @@ class EvalProfile:
             if not swing > 0 or not 0 <= share <= 1:
                 raise ValueError(f"stance is a swing_factor above 0 and an agi_share from 0 to 1, not {dict(stance)!r}")
             put("stance", {"swing_factor": swing, "agi_share": share})
+        put("reincarnations", reincarnation_module.check_count(self.reincarnations))
         if self.monk is not None and not {"softcap_stones", "hardcap_stones"} <= set(self.monk):
             raise ValueError("a monk curve names softcap_stones and hardcap_stones")
         if set(self.placement) != {"monk", "iksar"} or any(v not in PLACEMENTS for v in self.placement.values()):
@@ -849,6 +929,8 @@ def check_legacy(p: EvalProfile, legacy: LegacyTerms) -> None:
         raise TypeError(f"legacy must be a LegacyTerms, not {type(legacy).__name__}")
     if p.monk is not None or p.iksar_ac:
         raise ValueError("the legacy terms carry no Monk or Iksar armor class bonus: the profile must have none")
+    if p.reincarnations:
+        raise ValueError("the legacy terms have explicit stat curves of their own: the profile must have no reincarnations")
 
 
 # ---- evaluate ------------------------------------------------------------------------------
@@ -928,11 +1010,12 @@ def evaluate(
     total = {stat: p.naked[stat] + b.get(stat, 0) + gear.get(stat, 0) for stat in ATTRIBUTES}
     parts = dict.fromkeys(PART_NAMES, _ZERO)
 
+    n = p.reincarnations
     if legacy is None:
-        hp = _hp(p.pools["HP"], total["STA"], gear.get("HP", 0), b.get("HP", 0))
-        mana = _mana(p.pools["MANA"], total["WIS"], total["INT"], gear.get("MANA", 0), b.get("MANA", 0), p.bands)
+        hp = _hp(p.pools["HP"], total["STA"], gear.get("HP", 0), b.get("HP", 0), 0, n)
+        mana = _mana(p.pools["MANA"], total["WIS"], total["INT"], gear.get("MANA", 0), b.get("MANA", 0), p.bands, n)
         four = (total["STR"], total["STA"], total["DEX"], total["AGI"])
-        end = _end(p.pools["END"], four, gear.get("END", 0), b.get("END", 0))
+        end = _end(p.pools["END"], four, gear.get("END", 0), b.get("END", 0), n)
     else:  # flat pools: the old profile has the class pools in its curves
         flat = {name: gear.get(name, 0) + b.get(name, 0) for name in ("HP", "MANA", "END")}
         hp, mana, end = (_Pool(flat[name], ()) for name in ("HP", "MANA", "END"))
@@ -951,7 +1034,7 @@ def evaluate(
     cap, rate = p.softcap
     if legacy is None:
         sheet = sheet_ac_parts(
-            worn_ac, shield_ac, p.defense_cap, b.get("AC", 0), min(total["AGI"], STAT_CAP) * agi_share, cap, rate, p.cs_pct,
+            worn_ac, shield_ac, p.defense_cap, b.get("AC", 0), (min(total["AGI"], STAT_CAP) if n == 0 else counted_stat(total["AGI"], n)) * agi_share, cap, rate, p.cs_pct,
             p.pe_pct, inside=inside,
         )
         per_sheet_point = w.get("AC", 0) / SHEET_ITEM_MULT
@@ -971,10 +1054,10 @@ def evaluate(
     parts["IKSAR"] = per_sheet_point * on_top_iksar
 
     if legacy is None:
-        parts["EVASION"] = w.get("AC", 0) * AGI_TO_AC * pwl(total["AGI"], (STAT_CAP,), (1, 0)) * agi_share
-        atk = STR_TO_ATK * pwl(total["STR"], (STAT_CAP,), (1, 0)) + gear.get("ATK", 0) + b.get("ATK", 0)
-        parts["DEX"] = w.get("DEX", 0) * pwl(total["DEX"], (STAT_KNEE, STAT_CAP), (1, DEX_PAST_KNEE, 0))
-        parts["CHA"] = w.get("CHA", 0) * pwl(total["CHA"], (STAT_CAP,), (1, 0))
+        parts["EVASION"] = w.get("AC", 0) * AGI_TO_AC * _stat_pwl(total["AGI"], (STAT_CAP,), (1, 0), n) * agi_share
+        atk = STR_TO_ATK * _stat_pwl(total["STR"], (STAT_CAP,), (1, 0), n) + gear.get("ATK", 0) + b.get("ATK", 0)
+        parts["DEX"] = w.get("DEX", 0) * _stat_pwl(total["DEX"], (STAT_KNEE, STAT_CAP), (1, DEX_PAST_KNEE, 0), n)
+        parts["CHA"] = w.get("CHA", 0) * _stat_pwl(total["CHA"], (STAT_CAP,), (1, 0), n)
     else:  # the attributes are worth what the explicit curves say (charisma too), not the model's terms
         atk = gear.get("ATK", 0) + b.get("ATK", 0)
         parts["CURVES"] = sum((c.factor * pwl(total[c.attr], c.breaks, c.slopes) for c in legacy.curves), _ZERO)

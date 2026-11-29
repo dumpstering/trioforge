@@ -85,6 +85,14 @@ export class Shard {
     this.buffs = document.buffs;
     const statTiers = statTiersOf(document);
     this.items = items.map((entry) => itemOf(entry, statTiers));
+    // the piercing weapons, where the file says them (the file of a trio with a Rogue: `piercing`, the places in `items` of the items whose weapon skill is a piercing one): every item then has `pierce`, true or false, and an item of
+    // a file that says nothing has none (the page says nothing of the backstab for it)
+    const { piercing } = document;
+    if (piercing !== undefined) {
+      if (!Array.isArray(piercing) || !piercing.every((at) => isIndex(at, items.length)) || new Set(piercing).size !== piercing.length) fail("bad piercing");
+      for (const item of this.items) item.pierce = false;
+      for (const at of piercing) this.items[at].pierce = true;
+    }
     // the pictures of the items and of the places of a kit, where the file has them: a row draws an item's own picture (`icon`), else the picture of its place (the pouch in a held place)
     const pictures = parseIcons(document, items.length);
     this.places = pictures === null ? null : pictures.places;

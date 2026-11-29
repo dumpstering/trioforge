@@ -20,6 +20,7 @@ from typing import Any
 
 from trioforge.classes import CLASS_CODES, CLASS_NAMES
 from trioforge.data import races as races_module
+from trioforge.model import weapons as weapons_module
 from trioforge.site import art, data
 from trioforge.site import content
 from trioforge.site.content import EQLT_NAME, SEALS, RuleBook, RuleView, eqlt_item_url, wiki_url
@@ -33,6 +34,10 @@ __all__ = [
     "HASTE_NOTE",
     "ITEM_BASE",
     "ITEM_NOTES",
+    "NO_MELEE_LEAD",
+    "REINCARNATION_HINT",
+    "ReincarnationBox",
+    "STAB_HINT",
     "ItemPage",
     "KitRow",
     "RACIALS_LICENCE_NAME",
@@ -43,6 +48,7 @@ __all__ = [
     "RaceOption",
     "RacialRow",
     "SCORED_RACIALS",
+    "BACKSTAB_PLACES",
     "SLOT_LABELS",
     "STAT_LABELS",
     "SourceLine",
@@ -70,9 +76,13 @@ __all__ = [
     "item_href",
     "item_page",
     "item_stat_text",
+    "no_agility",
+    "no_melee_roles",
+    "piercing_places",
     "race_options",
     "reach_text",
     "robust_note",
+    "role_note",
     "rule_ref",
     "tier_label",
     "tier_vecs",
@@ -93,6 +103,10 @@ SLOT_LABELS: tuple[str, ...] = (
     "Finger 2", "Chest", "Legs", "Feet", "Waist", "Range", "Any slot 1", "Any slot 2", "Main hand", "Off hand",
 )  # fmt: skip
 assert len(SLOT_LABELS) == data.KIT_SIZE
+#: the places of a kit where a piercing weapon makes a backstab (the game asks for one in the primary hand, the secondary hand or an Any slot): the index of the place and how the line about the backstab
+#: names it, in the order that line names them (the page code, trio.js, has the same table; a test holds the two equal)
+BACKSTAB_PLACES = ((20, "main hand"), (21, "off hand"), (18, "Any slot 1"), (19, "Any slot 2"))
+assert all(SLOT_LABELS[index].lower() == label.lower() for index, label in BACKSTAB_PLACES)
 
 ROLE_LABELS = {
     "tank": "Tank", "shield": "Shield caster", "melee": "Melee damage", "ranged": "Archer", "castertank": "Caster tank", "caster": "Caster",
@@ -105,6 +119,12 @@ ROLE_HINTS = {
     "castertank": "No tank class: armour class and a shield, mana as a second health bar.",
     "caster": "Mana first, for healing or nuking, with something else in front.",
 }
+#: what the page says by the build choice when the build shown scores no weapon damage and no haste (:func:`no_melee_roles`) and the trio is offered Melee damage, which does: the label of
+#: that build and a full stop follow. It is in the markup of a page that opens on such a build (``role_note``), and the page code (trio.js has the same words) says it for any build the
+#: visitor chooses, so that a page pays for it only where it opens on such a build
+NO_MELEE_LEAD = "This build scores no weapon damage or haste. For that, choose "
+#: the build the line points to: the one that scores weapon damage and haste in full (the page code names the same build)
+WEAPON_ROLE = "melee"
 #: what the page says of the bow setup, beside the range line: it is in the markup of a page whose first answer is the bow's and is made by the page code (trio.js has the
 #: same words) when the bow setup is first shown, so that the markup of a trio page pays for the controls of the setup and for nothing else
 BOW_NOTE = "In the Bow setup the range place holds a bow, scored on its own damage per delay, with no main-hand bonus; arrow damage is not counted."
@@ -176,6 +196,64 @@ def stance_sentence(stance: Mapping[str, Any], *, bow: bool = False) -> str:
     if bow:  # (the factor is the swing of the hands: the model does not apply it to a bow's shot, so the sentence of the bow says so; it has no figure of its own, which the note of the hands carries with the link of its rule)
         return f"The Berserker stance speeds up the swing of the hands, not a bow's shot{agility}."
     return f"The Berserker stance is on: the weapons swing {factor} times as fast, applied after the haste cap and on top of whatever haste counts{agility}."
+
+
+#: the one line under the select of the backstab weapon (a trio with a Rogue): what the game asks for (in the places the line about the backstab under the kit names), and that a choice is worked out in the browser
+STAB_HINT = "Backstab needs a piercing weapon that a Rogue can use, in the main hand, the off hand or an Any slot. Choosing one works the kit out in your browser."
+
+#: the one line under the select of the reincarnations (the browser code says the cap of a count where this has none: a count above 0 has its own words there, ``reincNote`` of ``trio.js``)
+#: The numbers are in words: a figure written in digits on the trio page names a rule of ``rules.json`` that the page links with its seal (a test holds that), and the rule of the reincarnations is not in that file yet.
+REINCARNATION_HINT = "Each reincarnation of a full trio at level fifty raises the cap of every attribute (STR, STA, AGI, DEX, WIS, INT, CHA) by ten; past the cap an attribute counts for a fifth."
+
+
+def reincarnation_box() -> ReincarnationBox:
+    """The select of the reincarnations, from the rule of the model (``trioforge.model.reincarnation`` and the hard cap of ``formulas``). It links no rule of ``rules.json``: the rule of the
+    reincarnations enters that file with the next data release (a change of the file under the released version is not allowed, and another version refuses the released results)."""
+    from trioforge.model import formulas, reincarnation
+
+    return ReincarnationBox(
+        cap=formulas.STAT_CAP,
+        step=reincarnation.CAP_PER_REINCARNATION,
+        limit=reincarnation.CAP_LIMIT,
+        hint=REINCARNATION_HINT,
+    )
+
+
+def no_melee_roles(rules: Any) -> frozenset[str]:
+    """The builds that score no weapon damage and no haste: a weapon factor of 0 (``roles.weapon_factor``) and a haste weight of 0 in the build's template (``roles.templates``; the Archer's
+    is the Melee template's, with factors on two other stats). The rules say which; the page has no list of its own. ``rules`` is the rules the model reads (``trioforge.rules.load``)."""
+    from trioforge.model import roles
+
+    templates = rules.get("roles.templates")
+    return frozenset(
+        role for role in ROLE_LABELS
+        if roles.weapon_factor(rules, role) == 0 and templates["melee" if role == "ranged" else role]["HASTE"] == 0
+    )  # fmt: skip
+
+
+def no_agility(stance: Mapping[str, Any] | None) -> bool:
+    """Whether a stance (the bundle's ``stance`` of a build: None, or ``{"swing_factor", "agi_share"}``) gives agility no share in the armor class and the evasion, as the Berserker stance does
+    (``stance.berserker``): then the page's note that armor class also counts the evasion that agility gives is untrue for the build, and its radio is marked ``data-noagi``."""
+    return stance is not None and float(stance["agi_share"]) <= 0
+
+
+def role_note(role: str, offered: Sequence[str], no_melee: Collection[str]) -> str:
+    """What the page says by the build choice for the build it opens on: where that build scores no weapon damage and no haste and the trio is offered Melee damage, a line that
+    points to it (:data:`NO_MELEE_LEAD` and the label of the build); else nothing."""
+    if role not in no_melee or WEAPON_ROLE not in offered or WEAPON_ROLE in no_melee:
+        return ""
+    return NO_MELEE_LEAD + ROLE_LABELS[WEAPON_ROLE] + "."
+
+
+def piercing_places(scenario: data.Scenario, piercer: Callable[[str], bool]) -> tuple[int, ...]:
+    """The places of :data:`BACKSTAB_PLACES` of the kit of ``scenario`` that hold a piercing weapon that a Rogue can use (:func:`trioforge.site.data.is_rogue_piercer`), in the order of that table. ``piercer``
+    says whether the item of a key is one (the build reads it from the item table)."""
+    held = []
+    for index, _ in BACKSTAB_PLACES:
+        item = scenario.kit[index]
+        if item is not None and piercer(item.key):
+            held.append(index)
+    return tuple(held)
 
 
 def haste_text(percent: int) -> str:
@@ -463,6 +541,8 @@ class RoleOption:
     checked: bool
     rule: RuleRef | None = None  # the rule of the weights of the role besides the templates (the Ranged role's: the factors on the Melee template), for the page code to cite with them
     stance: str = ""  # the phrase of the stance the build plays (:data:`STANCE_PHRASE`), or nothing: the page code says it in the Assumptions when the role is chosen (``data-stance``)
+    nomelee: bool = False  # whether the build scores no weapon damage and no haste (:func:`no_melee_roles`): the radio is marked (``data-nomelee``), and the page points such a build to Melee damage
+    noagi: bool = False  # whether the build's stance gives agility no share in the armor class and the evasion (:func:`no_agility`): the radio is marked (``data-noagi``), and the note about armor class and agility is not shown for it
 
 
 @dataclass(frozen=True)
@@ -564,6 +644,18 @@ class Caps:
 
 
 @dataclass(frozen=True)
+class ReincarnationBox:
+    """The select "Reincarnations" of the Buffs assumption: made with the count 0 alone (the page has no room for the others), the numbers the page code works the cap of a count out from (``cap``, the hard cap of a
+    player who has none, ``step``, what a reincarnation adds to it, and ``limit``, the most it reaches: the rule is in ``trioforge.model.reincarnation``, and the page code holds no copy of it) and the one line under it.
+    The page code makes the counts 1 to the one at which the cap reaches its limit (``MOST_ON_THE_PAGE``, 49: ``ceil((limit - cap) / step)``)."""
+
+    cap: int
+    step: int
+    limit: int
+    hint: str
+
+
+@dataclass(frozen=True)
 class TrioPage:
     slug: str
     name: str
@@ -641,11 +733,16 @@ class TrioPage:
     assume_stance: str = ""  # the stance of the build the page opens on (:data:`STANCE_PHRASE`), or nothing
     race_rules: tuple[RuleRef, ...] = ()  # the rules the figures of the section follow (the value and the gap, the totals of a kit, the starting stats): the section names them, and the page links each with its seal
     naked_rule: RuleRef | None = None  # the rule the starting stats follow, linked with its seal under the cards
+    reinc: ReincarnationBox | None = None  # the select of the reincarnations under Buffs, or None for a page that has none (the shards answer a player who has not reincarnated; any other count is worked out in the visitor's browser)
     racials_site: str = RACIALS_SITE  # the credit under the section: the wiki, its licence and the part of the sources page that lists the pages (the template has no context but the page)
     racials_licence_name: str = RACIALS_LICENCE_NAME
     racials_licence_url: str = RACIALS_LICENCE_URL
     racials_pages: str = RACIALS_PAGES
     no_alternatives: str = NO_ALTERNATIVES  # (the template has no context but the page)
+    role_note: str = ""  # the line by the build choice for the build the page opens on (:func:`role_note`), or nothing
+    piercing: tuple[int, ...] | None = None  # for a trio with a Rogue: the places of the default kit that hold a piercing weapon (:data:`BACKSTAB_PLACES`), written as ``data-piercing`` for the line about the backstab; None for any other trio
+    stab_nomain: str = ""  # for a trio with a Rogue: the weapon setups whose main hand no piercing weapon can stand in, with spaces between (``data-nomain`` of the select: the requirement "main" can never be met under them)
+    stab: str | None = None  # for a trio with a Rogue: the line under the select of the backstab weapon (:data:`STAB_HINT`) in the Weapons assumption, and the select is there; None for any other trio (a requirement for a piercer is the Rogue's)
 
 
 def rule_ref(book: RuleBook, rule_id: str) -> RuleRef:
@@ -1031,6 +1128,8 @@ def trio_page(
     exalt: data.Exalt | None = None,
     racials: content.Racials | None = None,
     icons: Mapping[str, str] | None = None,
+    no_melee: Collection[str] = (),
+    piercer: Callable[[str], bool] | None = None,
 ) -> TrioPage:
     """The trio page with its default answer baked in. The answer is the view ``defaults.json`` names: its role, tier,
     evidence level (the wiki level: no item is strict in a release) and buffs, the best race there and that race's best setup. The page words no evidence level and offers no
@@ -1123,7 +1222,7 @@ def trio_page(
         flips_more=flips_more(defaults.flips),
         races=tuple(race_opts),
         roles=tuple(
-            RoleOption(r, ROLE_LABELS[r], ROLE_HINTS[r], role_setups[r], r == role, ROLE_RULES.get(r) and rule_ref(book, ROLE_RULES[r]), STANCE_PHRASE if stances[r] else "")
+            RoleOption(r, ROLE_LABELS[r], ROLE_HINTS[r], role_setups[r], r == role, ROLE_RULES.get(r) and rule_ref(book, ROLE_RULES[r]), STANCE_PHRASE if stances[r] else "", r in no_melee, no_agility(stances[r]))
             for r in shard.roles
         ),
         tiers=tuple(
@@ -1193,6 +1292,11 @@ def trio_page(
         assume_stance=STANCE_PHRASE if stances[role] else "",
         race_rules=race_rules if cards else (),
         naked_rule=naked if cards else None,
+        reinc=reincarnation_box(),
+        role_note=role_note(role, shard.roles, no_melee),
+        piercing=piercing_places(scenario, piercer) if piercer is not None and "ROG" in meta.trio else None,
+        stab=STAB_HINT if "ROG" in meta.trio else None,
+        stab_nomain=" ".join(weapons_module.TWO_HANDER_MAIN_SETUPS) if "ROG" in meta.trio else "",
     )
 
 
@@ -1421,9 +1525,12 @@ def _facts(record: Mapping[str, Any], original: Mapping[str, Any], vec: Any) -> 
     return tuple(facts)
 
 
-def _sources(source: Mapping[str, Any] | None) -> tuple[SourceLine, ...]:
+def _sources(source: Mapping[str, Any] | None, mobs: Mapping[str, Sequence[str]] | None = None) -> tuple[SourceLine, ...]:
     """The lines of the sources the table holds: the zones it drops in, the quests, the zones that sell it, the recipes and the zones it is foraged in, each with the number of places
-    that did not fit in the table (``more``)."""
+    that did not fit in the table (``more``). ``mobs`` is what the catalog says of the creatures that drop the item, by zone (the build reads it, :func:`trioforge.site.build.drop_mobs`): each zone of
+    the drops is followed by them by the one rule of every place that says who drops an item (:func:`trioforge.precompute.shards.zone_text`: one or two named, ``various`` for more, none for none)."""
+    from trioforge.precompute import shards  # (here and not at the top: the module pulls in the model, which a page of the site does not otherwise need)
+
     if not source:
         return ()
     more = source.get("more") or {}
@@ -1434,7 +1541,8 @@ def _sources(source: Mapping[str, Any] | None) -> tuple[SourceLine, ...]:
                 count = source["crafted"]
                 lines.append(SourceLine(label, f"{fmt_int(count)} recipe{'' if count == 1 else 's'}"))
         elif source.get(kind):
-            lines.append(SourceLine(label, _list_text(source[kind], more.get(kind, 0))))
+            names = [shards.zone_text(zone, (mobs or {}).get(zone, ())) for zone in source[kind]] if kind == "drops" else source[kind]
+            lines.append(SourceLine(label, _list_text(names, more.get(kind, 0))))
     return tuple(lines)
 
 
@@ -1477,9 +1585,10 @@ def item_page(
     wearers: Sequence[tuple[str, str]] = (),
     origin: str | None = None,
     own_icon: str | None = None,
+    mobs: Mapping[str, Sequence[str]] | None = None,
 ) -> ItemPage:
     """The page of one item, from its record in the item table of the results (``defaults`` is the table's own; ``rules`` the rules object ``at_tier`` reads, ``book`` the rules as the
-    pages show them). ``wiki`` is the title and the revision of the wiki page the item was read from, ``wearers`` the ``(slug, name)`` of every trio whose default answer wears it.
+    pages show them). ``wiki`` is the title and the revision of the wiki page the item was read from, ``wearers`` the ``(slug, name)`` of every trio whose default answer wears it. ``mobs`` is what the catalog says of the creatures that drop it, by zone (:func:`_sources`; none for a build without the catalog: the page then names the zones alone).
 
     The page credits the wiki page it was read from, and an item that has no wiki page (:func:`has_wiki_page`) has none to credit: ``wiki`` is None for it, and its page has no credit. The two
     go together, and a record and a ``wiki`` that do not are a ``ValueError`` that names the item: an item from the wiki must not lose its credit, and a credit must not name a page that is not there.
@@ -1512,7 +1621,7 @@ def item_page(
         rows=rows,
         rules=_rules_of(rows, book),
         weapon=_weapon(vecs, book),
-        sources=_sources(record.get("source")),
+        sources=_sources(record.get("source"), mobs),
         notes=_notes(key, record["evidence"].get("codes", ())),
         best_for=tuple(TrioLink(slug, trio) for slug, trio in ordered[:BEST_FOR_MAX]),
         best_more=max(0, len(ordered) - BEST_FOR_MAX),

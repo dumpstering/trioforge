@@ -96,6 +96,16 @@ Preconditions are those of the builder: non-negative weights and non-negative po
 ``ValueError`` for a negative factor, which the builder would model wrongly). ``_MUTATION`` is a test hook that breaks one
 rule on purpose, so that the tests can show they see the error; it is ``None`` in production.
 
+The backstab requirement
+========================
+
+With ``options.backstab`` set (``"any"`` or ``"main"``: the kit must hold a piercing weapon a Rogue can use where the requirement counts one, see :mod:`trioforge.solver.model`) the pool may not lose the piercers the requirement
+needs, so one more dimension is compared, ``STAB``: 1 for an item that :func:`trioforge.model.weapons.is_piercer` calls a piercer and that has a column in a group where the requirement counts it (the primary hand, the
+secondary hand and the Any places for ``"any"``; the primary hand for ``"main"``), else 0. A replaces B only if A is at least B in it too: a piercer is replaced only by a piercer, and A fits every group B fits. It stays exact:
+take a legal kit that meets the requirement, and a dropped item B in it; if B is the piercer that counts, its replacement A is a piercer that fits the group where B stood, so it counts there; if B is not, A can only add to the
+count. The kit stays legal and no worse, and still meets the requirement, so the best kit of the pruned pool that meets it is worth what the full pool's is. A pool with no piercer that can count is refused by the builder
+(``NoPiercerError``) whether or not it is pruned, and the pruning never makes one that the full pool does not have. With no requirement there is no such dimension and nothing changes.
+
 Owned items and mixed tiers
 ===========================
 
@@ -334,7 +344,7 @@ def _proc_columns(
 
 def _matrix(
     placed: Sequence[tuple[ItemVec, frozenset[str]]], p: fm.EvalProfile, setup: str | None, scored: Sequence[str],
-    weight_rule: str | None, haste_assumed: int, procs: ProcTable | None = None,
+    weight_rule: str | None, haste_assumed: int, procs: ProcTable | None = None, backstab: str | None = None,
 ) -> np.ndarray:
     """One row per item: a vector in which "A can replace B" is "every entry of A is at least that of B"."""
     columns: dict[str, list[int]] = {}
@@ -372,6 +382,9 @@ def _matrix(
             columns[f"DMG:{hand}"] = _ranks(index)
         if procs is not None and setup in ("1h-shield", "2h", "dw"):
             _proc_columns(columns, placed, setup, procs)
+    if backstab is not None:  # a piercer that counts for the requirement is replaced only by one (see the module docstring)
+        counting = set(wp.backstab_groups(backstab))
+        columns["STAB"] = [int(wp.is_piercer(item) and bool(fits & counting)) for item, fits in placed]
     if weight_rule is not None:
         columns["WEIGHT:light"] = [-item.weight10 for item, _ in placed]
         if weight_rule == "eq":
@@ -559,7 +572,7 @@ def prune_report(
     if _MUTATION == "ineligible_dominates":
         pool += [(item, fits) for item in outsiders if (fits := fit_groups(item, setup, options.any_rule))]
     procs = options.procs if "DMG" in scored and setup in ("1h-shield", "2h", "dw") else None
-    matrix = _matrix(pool, p, setup, scored, weight_rule, haste_assumed, procs)
+    matrix = _matrix(pool, p, setup, scored, weight_rule, haste_assumed, procs, options.backstab)
     roles = _roles(pool, options, protected_idents)
     kept_at, replaced_by = _sweep([item for item, _ in pool], [fits for _, fits in pool], matrix, roles)
     outsider_idents = {(item.key, item.tier) for item in outsiders}
@@ -571,7 +584,7 @@ def prune_report(
         [pool[i][0] for i in kept_at if (pool[i][0].key, pool[i][0].tier) not in outsider_idents] + strangers,
         key=lambda item: (item.key, item.tier),
     )
-    compared = (*scored, *(("PROC",) if procs is not None else ()), *(("WEIGHT",) if weight_rule is not None else ()))
+    compared = (*scored, *(("PROC",) if procs is not None else ()), *(("STAB",) if options.backstab is not None else ()), *(("WEIGHT",) if weight_rule is not None else ()))
     return PruneReport(tuple(kept), dropped, haste_assumed, compared, weight_rule)
 
 

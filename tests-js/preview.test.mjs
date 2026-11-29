@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import config from "../playwright.config.mjs";
 import { ANALYTICS_TOKEN } from "../playwright.config.mjs";
-import { BUILD_SETTING_VARIABLES, DEFAULT_DIST, PREVIEW_ANALYTICS_VARIABLE, RELEASE_DIST, buildSettings, distFolder, exaltResults } from "../scripts/preview-plan.mjs";
+import { BUILD_SETTING_VARIABLES, DEFAULT_DIST, PREVIEW_ANALYTICS_VARIABLE, RELEASE_DIST, buildSettings, distFolder, exaltResults, resultsChoice } from "../scripts/preview-plan.mjs";
 
 const ROOT = resolve("/the/repository");
 const inRoot = (folder) => resolve(ROOT, folder);
@@ -34,7 +34,7 @@ describe("where a preview is built", () => {
     const folders = config.webServer.map((server) => distFolder(ROOT, server.env));
     expect(new Set(folders).size, "two servers must not build into one folder").toBe(folders.length);
     expect(folders).not.toContain(inRoot(RELEASE_DIST));
-    expect(config.webServer.map((server) => server.env.TRIOFORGE_PREVIEW_DIST)).toEqual(["site/dist-e2e", "site/dist-exalt", "site/dist-analytics"]);
+    expect(config.webServer.map((server) => server.env.TRIOFORGE_PREVIEW_DIST)).toEqual(["site/dist-e2e", "site/dist-exalt", "site/dist-analytics", "site/dist-catalog"]);
   });
 });
 
@@ -53,7 +53,7 @@ describe("the settings a preview gives the site build", () => {
 
   it("are the token of $TRIOFORGE_PREVIEW_ANALYTICS_TOKEN, which only the third server of the browser tests sets", () => {
     expect(buildSettings({ [PREVIEW_ANALYTICS_VARIABLE]: token }).args).toEqual(["--analytics-token", token]);
-    expect(config.webServer.map((server) => server.env[PREVIEW_ANALYTICS_VARIABLE])).toEqual([undefined, undefined, token]);
+    expect(config.webServer.map((server) => server.env[PREVIEW_ANALYTICS_VARIABLE])).toEqual([undefined, undefined, token, undefined]);
     expect(ANALYTICS_TOKEN).toBe(token);
   });
 
@@ -84,5 +84,27 @@ describe("the results of the exalt preview", () => {
     expect(plan.use).toBe("refuse");
     expect(plan.message).toMatch(/effects\.json/);
     expect(plan.message).toMatch(/precompute|release/);
+  });
+});
+
+describe("which results a preview is built from", () => {
+  it("are the folder given, else $TRIOFORGE_RESULTS, else the synthetic fixture", () => {
+    expect(resultsChoice({ args: ["build/results"], env: { TRIOFORGE_RESULTS: "other" } })).toEqual({ catalog: false, given: "build/results" });
+    expect(resultsChoice({ args: [], env: { TRIOFORGE_RESULTS: "other" } })).toEqual({ catalog: false, given: "other" });
+    expect(resultsChoice({ args: [], env: {} })).toEqual({ catalog: false, given: undefined });
+  });
+
+  it("are, for the catalog preview (TRIOFORGE_PREVIEW_CATALOG=1), always the small fixture the generator makes: never $TRIOFORGE_RESULTS, and a folder given is refused", () => {
+    expect(resultsChoice({ args: [], env: { TRIOFORGE_PREVIEW_CATALOG: "1" } })).toEqual({ catalog: true, given: undefined });
+    expect(resultsChoice({ args: [], env: { TRIOFORGE_PREVIEW_CATALOG: "1", TRIOFORGE_RESULTS: "build/results" } })).toEqual({ catalog: true, given: undefined });
+    expect(() => resultsChoice({ args: ["build/results"], env: { TRIOFORGE_PREVIEW_CATALOG: "1" } })).toThrow(/preview_catalog/);
+    expect(resultsChoice({ args: [], env: { TRIOFORGE_PREVIEW_CATALOG: "0" } }).catalog).toBe(false); // (only 1 makes it)
+  });
+
+  it("are, for the fourth server of the browser tests, the catalog preview, whatever the results of the run", () => {
+    const fourth = config.webServer[3];
+    expect(fourth.env.TRIOFORGE_PREVIEW_CATALOG).toBe("1");
+    expect(fourth.env.TRIOFORGE_PREVIEW_DIST).toBe("site/dist-catalog");
+    expect(config.webServer.filter((server) => server.env.TRIOFORGE_PREVIEW_CATALOG === "1")).toHaveLength(1);
   });
 });

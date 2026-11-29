@@ -13,7 +13,7 @@
 //   weightsAreOwn(weights)                        -> whether the weights of a request are the role's own (none, or all sliders at x1, no custom weight and no window)
 //   BestKitError                                  -> the visitor's choices that the bundle does not have (a race, a role, a buff set, a setup, a weight, a weapon tier rate): not a fault of the data
 //
-// What a view is. `scenario` is {race, role, buffs, evidence, setup, deity?}, `tier` the tier every item of the pool is at (0 to 10), `records` the item table (`readItemTable`:
+// What a view is. `scenario` is {race, role, buffs, evidence, setup, deity?, reincarnations?, backstab?}, `tier` the tier every item of the pool is at (0 to 10), `records` the item table (`readItemTable`:
 // a Map from the key of an item to its record) and `bundle` the trio's bundle (`readBundle`). The pool is what the precompute solves (`select_items` and `Context.pool` in
 // pipeline/trioforge/precompute/grid.py):
 //   * the records of the evidence level: the strict ones for the strict level, the strict and the wiki ones for any other;
@@ -31,6 +31,10 @@
 // is not is a BestKitError at x1 as at x2. The weapons are paid the haste the kit counts, as the precompute pays them (the truthful solve of
 // solve.js: one program for each haste a kit can count, the best value over them), unless `options.haste_assumed` fixes one (the parity test passes the options a shard records);
 // the weights do not move the levels.
+//
+// The backstab requirement. `scenario.backstab` ("any" or "main"; none for no requirement) asks that the kit hold a piercing weapon a Rogue can use in the main hand, the off hand or an Any place, or in the main hand: a
+// constraint of the builder (`options.backstab`, model.js) and of the pruning (which then keeps the piercers it needs), with no weight, so that the value of a kit is what it always was. A pool with no piercer that can count has
+// no model (a NoPiercerError); a word that is neither is a BestKitError.
 //
 // The weapon tier rate. `weaponTierRate` is the percent of damage a weapon grows a tier, 5 or 10: the rule `tier.weapon_damage_pct` (10) is the default, and `at_tier(weapon_pct=)` is
 // Python's reference. The items of the pool are made with it (`atTier` with `weaponPct`), so the pruning, which compares the damage the items carry, and the evaluator, which values the
@@ -52,7 +56,7 @@ import { isBow, readItem } from "./model.js";
 import { usableBy } from "./path.js";
 import { procsOf } from "./procs.js";
 import { buffsetOf } from "./profile.js";
-import { WEAPON_TIER_RATES } from "./protocol.js";
+import { BACKSTAB_MODES, WEAPON_TIER_RATES } from "./protocol.js";
 import { prune } from "./prune.js";
 import { closeSession, createSession, solveScenario } from "./solve.js";
 import { MAX_TIER } from "./tiers.js";
@@ -111,6 +115,13 @@ function weaponOptions(rate) {
   return { weaponPct: rate };
 }
 
+/** The builder's options of a view with the requirement of its scenario (`scenario.backstab`); the options as they are for a scenario that has none. */
+function withBackstab(options, scenario) {
+  if (scenario.backstab === undefined) return options;
+  if (!BACKSTAB_MODES.includes(scenario.backstab)) throw new BestKitError(`The backstab requirement is ${BACKSTAB_MODES.join(" or ")}.`);
+  return { ...options, backstab: scenario.backstab };
+}
+
 /** The tier of the pool: a whole number from 0 to the highest tier. */
 function checkTier(tier) {
   if (!Number.isInteger(tier) || tier < 0 || tier > MAX_TIER) throw new BestKitError(`The tier is a whole number from 0 to ${MAX_TIER}.`);
@@ -135,8 +146,9 @@ function poolOf(records, bundle, profile, evidence, tier, weapon) {
  * precompute's. Returns `{profile, buffset, monkBins, pool, pruned, pruneOptions, pooledAt, prunedAt}`: `pruneOptions` the options the pruning was given (the builder's
  * `options` and the Monk bins of the bundle) and `pooledAt` and `prunedAt` the clock `now` read when the pool and the pruning were done (two reads, and no other).
  */
-export function viewPool({ records, bundle, scenario, tier, weights, weaponTierRate, options = {}, now = defaultNow }) {
+export function viewPool({ records, bundle, scenario, tier, weights, weaponTierRate, options: given = {}, now = defaultNow }) {
   checkTier(tier);
+  const options = withBackstab(given, scenario);
   const weapon = weaponOptions(weaponTierRate);
   const profile = viewProfile(bundle, scenario, weights);
   const buffset = buffsetOf(bundle, scenario.buffs);
@@ -159,13 +171,14 @@ export function bestKit({ highs, records, bundle, scenario, tier, weights, weapo
   checkTier(tier);
   const began = now();
   const { profile, buffset, monkBins, procs, pool, pruned, pooledAt, prunedAt } = viewPool({ records, bundle, scenario, tier, weights, weaponTierRate, options, now });
+  const built = withBackstab(options, scenario); // (the options of the model: the session itself takes the Any rule and the assumed haste alone)
   // the bow setup puts a bow in the range place (the row range.bow of the model): a pool with no bow the view can wear has no model (`weapons.bow_available` of the page checks the class only), and is
   // refused here, before one is made, as a bad request of the view, as a list without a bow is (`requireBow` in path.js). (`viewPool` leaves it: the pruning of any pool is held to the precompute's.)
   if (scenario.setup === "ranged" && !pruned.some((item, at) => isBow(readItem(item, at)))) throw new BestKitError(NO_BOW_IN_VIEW);
   const session = createSession({ highs, profile, setup: scenario.setup, buffset, monkBins, procs, options, now });
   try {
     // the truthful solve: the weapons are paid the haste the kit counts (one program for each haste a kit can count, solve.js), unless the options fix one
-    const answer = solveScenario(session, { name: SCENARIO, items: pruned, options, budgetMs: Math.max(0, began + budgetMs - prunedAt), canonical });
+    const answer = solveScenario(session, { name: SCENARIO, items: pruned, options: built, budgetMs: Math.max(0, began + budgetMs - prunedAt), canonical });
     const done = now();
     const buildMs = answer.build.buildMs + answer.build.syncMs;
     return { answer, profile, pool, pruned, timings: { poolMs: pooledAt - began, pruneMs: prunedAt - pooledAt, buildMs, solveMs: done - prunedAt - buildMs } };

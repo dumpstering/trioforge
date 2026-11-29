@@ -16,6 +16,9 @@
 // it the same setup, buffset and options as the builder: the groups an item fits depend on the setup and on the Any rule, and the weapon index on the
 // setup. (The ranking of the weapons of a hand does not depend on the haste, so the pruned pool is the same for every haste the truthful solve assumes.) The input is not changed and the items that come back are the very objects that went in.
 //
+// With `options.backstab` ("any" or "main": the kit must hold a piercing weapon a Rogue can use where the requirement counts one, see model.js) one more dimension is compared, `STAB`: 1 for an item that `isPiercer`
+// calls a piercer and that has a column in a group where the requirement counts it, else 0, so that a piercer is replaced only by a piercer (the reason it stays exact is in the module docstring of prune.py).
+//
 // The rule in short: an item B goes only if a kept, plain (non-Lore) item A fits every group B fits, is at least as good in every dimension that the
 // objective scores (and no heavier, where a Monk's weight is scored), and is not a two-hander where B is not and B fits the primary hand. Of two
 // equal items the smaller (key, tier) stays. With owned items: an owned item is never dropped, a candidate is dropped only by a candidate of its own
@@ -28,7 +31,7 @@
 
 import { CONSTANTS, RANGE_GROUP, UNITS, monkTable, profileOf } from "./evaluate.js";
 import { CLASS_CODES } from "./items.js";
-import { ANY_RULES, allowedInHand, compareText, damageIndex, exact, readBuffset, readItem, readOptions } from "./model.js";
+import { ANY_RULES, allowedInHand, backstabGroups, compareText, damageIndex, exact, isPiercer, readBuffset, readItem, readOptions } from "./model.js";
 import { Rational, ZERO } from "./rational.js";
 
 /** An input that is not what the pruning reads: the message says which. */
@@ -77,6 +80,8 @@ const SHOWN_CHARS = 40;
 const WEIGHT_LE = "le";
 const WEIGHT_EQ = "eq";
 const WEIGHT_DIMENSION = "WEIGHT";
+/** The dimension of the backstab requirement (`STAB` in prune.py). */
+const STAB_DIMENSION = "STAB";
 
 const smaller = (a, b) => (a.compare(b) <= 0 ? a : b);
 const larger = (a, b) => (a.compare(b) >= 0 ? a : b);
@@ -273,7 +278,7 @@ function procColumns(column, placed, setup, procs) {
 }
 
 /** One row per item: a vector in which "A can replace B" is "every entry of A is at least that of B" (`_matrix` in prune.py). */
-function matrixOf(placed, p, setup, scored, weightRule, hasteAssumed, procs) {
+function matrixOf(placed, p, setup, scored, weightRule, hasteAssumed, procs, backstab) {
   const columns = [];
   const column = (values) => columns.push(values);
   for (const group of GROUPS) column(placed.map(({ fits }) => (fits.has(group) ? 1 : 0)));
@@ -297,6 +302,11 @@ function matrixOf(placed, p, setup, scored, weightRule, hasteAssumed, procs) {
       column(ranksOf(index));
     }
     if (procs !== null && ["1h-shield", "2h", "dw"].includes(setup)) procColumns(column, placed, setup, procs);
+  }
+  if (backstab !== null) {
+    // a piercer that counts for the requirement is replaced only by one
+    const counting = backstabGroups(backstab);
+    column(placed.map(({ item, fits }) => (isPiercer(item) && counting.some((group) => fits.has(group)) ? 1 : 0)));
   }
   if (weightRule !== null) {
     column(placed.map(({ item }) => -item.weight10));
@@ -465,7 +475,7 @@ export function pruneReport(items, profile, tier, setup, buffset = null, options
   const hasteAssumed = assumedHaste(profile, placed, buffs, opts);
   const scored = scoredOf(p, hands);
   const weightRule = weightRuleOf(p, scored, placed, opts.monkBins);
-  const rows = matrixOf(placed, p, hands, scored, weightRule, hasteAssumed, opts.procs);
+  const rows = matrixOf(placed, p, hands, scored, weightRule, hasteAssumed, opts.procs, opts.backstab);
   const roles = rolesOf(placed, opts, protectedIdents);
   const { kept, replacedBy } = sweep(placed, rows, roles);
   for (const [at, by] of replacedBy) dropped.set(placed[at].item.ident, ["dominated", placed[by].item.ident]);
@@ -475,7 +485,7 @@ export function pruneReport(items, profile, tier, setup, buffset = null, options
     kept: survivors,
     dropped,
     hasteAssumed,
-    compared: weightRule === null ? scored : [...scored, WEIGHT_DIMENSION],
+    compared: [...scored, ...(opts.backstab === null ? [] : [STAB_DIMENSION]), ...(weightRule === null ? [] : [WEIGHT_DIMENSION])],
     weightRule,
   };
 }

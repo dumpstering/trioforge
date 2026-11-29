@@ -408,7 +408,7 @@ def test_the_solve_pool_has_no_deity_locked_item_but_the_runner_up_candidates_do
 
 def test_source_summary_is_a_short_text_and_arrival_is_the_highest_tier_a_copy_exists_without_merging():
     drop = make_item("w9040", "Test A", ["HEAD"], sources={"drops": [{"zone": "Elsewhere", "npcs": []}, {"zone": ZONE, "npcs": ["a test keeper", "another"]}], "sold_by": [], "quests": [], "crafted": []})
-    assert shards.source_summary(drop, {ZONE}) == f"{ZONE} (a test keeper)"
+    assert shards.source_summary(drop, {ZONE}) == f"{ZONE} (a test keeper, another)"  # (two creatures: both are named, by the rule of test_drop_mobs.py; it named the first of them alone before)
     assert shards.source_summary(drop, set()) == "Elsewhere"  # no live zone known: the first drop
     quest = make_item("w9041", "Test B", ["HEAD"], sources={"drops": [], "sold_by": [], "quests": ["The Test Quest"], "crafted": []})
     assert shards.source_summary(quest, set()) == "quest: The Test Quest"

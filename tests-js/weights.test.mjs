@@ -455,9 +455,9 @@ describe("the answer for settings that have no precomputed answer", () => {
     // the rows are the shard's rows: a name that is a link where the page links its items, the deity badge and the seal of the item's level
     const row = $$("#kit-body tr")[0];
     expect(row.querySelector('[data-f="arrival"]').textContent).toBe("+4");
-    expect(row.querySelector('[data-f="source"]').textContent).toBe("Plane of Fear");
+    expect(row.querySelector('[data-f="source"]').textContent).toBe("Plane of Fear (a keeper)"); // (the item table's drops name the creature that drops it: ui/source-text.js)
     expect($$("#kit-body tr")[7].querySelector('[data-f="arrival"]').textContent).toBe("+0"); // (a crafted item arrives at +0)
-    expect($$("#kit-body tr")[16].querySelector('[data-f="source"]').textContent).toBe("The Hole");
+    expect($$("#kit-body tr")[16].querySelector('[data-f="source"]').textContent).toBe("The Hole (a keeper)");
     expect($$("#kit-body tr")[3].querySelector('[data-f="name"]').textContent).toBe("Stud of the Fallen");
     // the figures that describe the shard's kit (the totals, the weapons block) are not shown for the answer, whose totals the page does not work out: the stylesheet hides them by this class
     expect($("#main").classList.contains("solved")).toBe(true);

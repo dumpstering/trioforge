@@ -46,11 +46,54 @@ def test_markup_and_unsafe_links_stay_plain_text():
     assert "<script>alert(1)</script>" in text and "[x](javascript:alert(1))" in text and "[y](//evil.example)" in text
 
 
-def test_a_missing_changelog_is_none_and_the_repositorys_has_an_unreleased_section():
+CHANGELOG_WITH_LINKS = (
+    "# Changelog\n\n## 2026-11-25: Data release\n\n"
+    "- **Data release.** [data-2026-11-24](https://github.com/maintainer/trioforge/releases/tag/data-2026-11-24) is live; the [rules](https://example.org/rules) say more.\n"
+    "- **What changed.** Read the [report](https://github.com/maintainer/trioforge/blob/main/reports/results-diff-data-2026-11-24.md) of changed picks.\n"
+)
+
+
+def links_of(blocks):
+    return [segment.href for block in blocks for segment in (*block.segments, *(s for item in block.items for s in item)) if segment.kind == "link"]
+
+
+def test_the_changelogs_links_to_the_repository_are_no_links_in_a_build_with_no_owner():
+    """A build with no owner (a preview) renders no link to a repository, since no account owns it yet: the words of those links stay, as text, and the links to other sites stay links."""
+    blocks = content.parse_markdown(CHANGELOG_WITH_LINKS)
+    assert len(links_of(blocks)) == 3
+    plain = content.repository_links(blocks, None, "trioforge")
+    assert links_of(plain) == ["https://example.org/rules"]
+    words = [segment.text for block in plain for item in block.items for segment in item if segment.kind != "link"]
+    assert any("data-2026-11-24" in word for word in words) and any(word == "report" for word in words)  # (the text of a link that went is kept, as text)
+
+
+def test_the_changelogs_links_to_the_repository_follow_the_owner_of_the_build():
+    """With an owner the download and report links stay links, to that owner's repository (the markdown names the maintainer's account; a build for another account points at its own)."""
+    blocks = content.parse_markdown(CHANGELOG_WITH_LINKS)
+    owned = content.repository_links(blocks, "example-owner", "trioforge")
+    assert links_of(owned) == [
+        "https://github.com/example-owner/trioforge/releases/tag/data-2026-11-24",
+        "https://example.org/rules",
+        "https://github.com/example-owner/trioforge/blob/main/reports/results-diff-data-2026-11-24.md",
+    ]
+    again = content.repository_links(blocks, "maintainer", "trioforge")
+    assert links_of(again) == links_of(blocks)  # (the owner of the markdown's own account: nothing changes)
+    assert links_of(blocks)[0].startswith("https://github.com/maintainer/")  # (the blocks given are not changed)
+
+
+def test_a_link_that_only_looks_like_the_repository_is_left_alone():
+    blocks = content.parse_markdown("- [a](https://github.com/maintainer/other/releases) [b](https://github.com.evil.example/maintainer/trioforge/x) [c](https://example.org/github.com/maintainer/trioforge)\n")
+    for owner in (None, "example-owner"):
+        assert links_of(content.repository_links(blocks, owner, "trioforge")) == links_of(blocks)
+
+
+def test_a_missing_changelog_is_none_and_the_repositorys_opens_on_its_newest_dated_section():
     assert content.load_changelog(REPO / "docs" / "no-such-file.md") is None
     blocks = content.load_changelog(REPO / "docs" / "CHANGELOG.md")
     assert blocks is not None
-    assert [b.kind for b in blocks][0] == "h2" and blocks[0].segments[0].text == "Unreleased"
+    first = blocks[0].segments[0].text if blocks[0].kind == "h2" else ""
+    assert re.match(r"\d{4}-\d{2}-\d{2}: \S", first) and "unreleased" not in first.lower()  # (it was an "Unreleased" heading over every entry: now one dated heading per day, newest first)
+    assert blocks[1].kind == "ul" and blocks[1].items
     assert any(b.kind == "ul" and b.items for b in blocks)
 
 
@@ -245,7 +288,7 @@ def test_every_hook_the_browser_code_writes_is_in_the_generated_page():
     table = json.loads((REPO / "fixtures" / "site" / "results" / "items.json").read_text(encoding="utf-8"))
     records = {r.get("key") or f"w{r['id']}": r for r in table["items"]}  # (the page has the panels of the rows only when it is given the stats of the items)
     page = view.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, rules_module.load()), None, view.tier_vecs(records, table["defaults"], rules_module.load()))
-    page = dataclasses.replace(page, exalt_files=("/data/effects.json", "/data/pal-mnk-ber/exalt.json"))  # (a page of results that have the effects layer: the hooks of its section are looked up too)
+    page = dataclasses.replace(page, exalt_files=("/data/effects.json", "/data/pal-mnk-ber/exalt.json"), stab=view.STAB_HINT)  # (a page of results that have the effects layer: the hooks of its section are looked up too; and the page of a trio with a Rogue, which has the select of the backstab weapon that the code looks up)
     html = render_trio(page, book)
     root = parse(html)
     source = (STATIC / "trio.js").read_text(encoding="utf-8")

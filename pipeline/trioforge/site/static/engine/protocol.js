@@ -29,7 +29,7 @@
 // worker makes the candidates from the tier mode, and the pool of a view from the tier). Every mode has the scenario `{race, role, buffs, evidence, setup, deity?}`, and
 // every mode but the best kit has the owned set `[[ident, count], ...]`: an ident is `<key>@<tier>` (the key has the form of the item table's keys, the tier is 0 to 10),
 // a count is a whole number from 1 to 99, there are at most 1,000 entries and none has an ident twice. The values of the scenario are short names (checked again in the
-// worker against the bundle), and the deity is a short name or null. Every mode also takes `weights` (optional), the same in all five (below). The other fields of each mode:
+// worker against the bundle), and the deity is a short name or null; `reincarnations` (optional) is a whole number from 0 to 49, the stat cap of a player who has reincarnated that many times; `backstab` (optional, and the best kit's alone: any other mode refuses it) is "any" or "main", the requirement that the kit hold a piercing weapon a Rogue can use in the main hand, the off hand or an Any place, or in the main hand (the model's row, `stab.any` or `stab.main`; no weight is behind it). Every mode also takes `weights` (optional), the same in all five (below). The other fields of each mode:
 //
 //   equip-now    nothing: the best kit from the owned items alone
 //   farm-path    tierMode, steps (a whole number from 1 to 8): the best addition, and then the best one after that, ...
@@ -528,8 +528,15 @@ const MODE_FIELDS = new Map([
 const MAX_DIFFICULTY = 4;
 const BEST_SET_SIZES = [2, 3];
 const DEFAULT_SWAPS = 3;
-/** The choices of a scenario, in the order they are copied, and the one that is optional. */
-const SCENARIO_FIELDS = ["race", "role", "buffs", "evidence", "setup", "deity"];
+/** The most reincarnations the trio page offers (`MOST_ON_THE_PAGE` of model/reincarnation.py: the first count that makes the cap 1000): a request for more is a bad request. The model takes any whole number from 0. */
+export const MOST_REINCARNATIONS = 49;
+/** The words of the backstab requirement of a kit (`BACKSTAB_MODES` of model/weapons.py): a piercing weapon in the main hand, the off hand or an Any place, or in the main hand. */
+// (not frozen: a call at the top of this file would stay in the evaluator of a shared kit, which has no room for it)
+export const BACKSTAB_MODES = ["any", "main"];
+/** How the sentence of a refusal for want of a piercer begins (the worker says it, the page knows it by this and says what to change after it). */
+export const NO_PIERCER_WORDS = "No piercing weapon that a Rogue can use fits";
+/** The choices of a scenario, in the order they are copied, and the three that are optional: the deity, the number of reincarnations (a player who has none leaves it out) and the backstab requirement (the best kit's alone). */
+const SCENARIO_FIELDS = ["race", "role", "buffs", "evidence", "setup", "deity", "reincarnations", "backstab"];
 /** A short name: race codes, role names, the buff sets (with a plus sign), evidence levels, the weapon setups (with a hyphen), deities (with a space). */
 const SHORT_NAME = /^[A-Za-z0-9][A-Za-z0-9 +._-]*$/;
 /** The key of an item of the table (the pattern of the catalog's schema and of site/data.py), and an ident: the key, @, and a tier from 0 to 10. */
@@ -567,7 +574,7 @@ function shortName(value, what) {
   return value;
 }
 
-/** The scenario of a request: exactly the five choices and, if given, the deity (a short name, or null). A fresh object. */
+/** The scenario of a request: exactly the five choices and, if given, the deity (a short name, or null), the number of reincarnations (a whole number from 0 to MOST_REINCARNATIONS) and the backstab requirement (one of BACKSTAB_MODES). A fresh object. */
 function checkScenario(raw) {
   const given = new Map(plainEntries(raw, (detail) => badRequest(`the scenario ${detail}`)));
   for (const key of given.keys()) {
@@ -576,10 +583,20 @@ function checkScenario(raw) {
   const scenario = {};
   for (const field of SCENARIO_FIELDS) {
     if (!given.has(field)) {
-      if (field === "deity") continue;
+      if (field === "deity" || field === "reincarnations" || field === "backstab") continue;
       throw badRequest(`the scenario has no ${field}`);
     }
     const value = given.get(field);
+    if (field === "reincarnations") {
+      if (!isWholeNumber(value, 0, MOST_REINCARNATIONS)) throw badRequest(`the scenario's reincarnations is a whole number from 0 to ${MOST_REINCARNATIONS}`);
+      scenario[field] = value;
+      continue;
+    }
+    if (field === "backstab") {
+      if (!BACKSTAB_MODES.includes(value)) throw badRequest(`the scenario's backstab is ${BACKSTAB_MODES.join(" or ")}`);
+      scenario[field] = value;
+      continue;
+    }
     scenario[field] = field === "deity" && value === null ? null : shortName(value, `the scenario's ${field}`);
   }
   return scenario;
@@ -797,6 +814,8 @@ export function validateRequest(raw, manifest) {
     request.level = level;
     request.mode = mode;
     request.scenario = checkScenario(given.get("scenario"));
+    if (mode !== BEST_KIT && request.scenario.backstab !== undefined) throw badRequest(`a ${mode} request cannot ask for a backstab weapon: only the best kit can`); // (a requirement that the mode could not keep is refused, not left out)
+    if (request.scenario.backstab !== undefined && !trio.split("-").includes("rog")) throw badRequest("a backstab weapon can only be asked for a trio with a Rogue: the piercing weapon counts for the Rogue's backstab"); // (the predicate is about the items a Rogue can use)
     if (given.has("weights")) request.weights = checkWeights(given.get("weights")); // (the same for every mode: only the fields that the mode allows got this far)
     if (mode === BEST_KIT) {
       request.tier = checkTier(given.get("tier"));
@@ -1127,6 +1146,25 @@ const KIT_WEAR_MESSAGE = "the kit wears an item that was neither owned nor acqui
 // ---- Equip now: the answer ---------------------------------------------------------------------------------------------------
 
 const EQUIP_NOW_RESULT_KEYS = ["v", "type", "id", "kind", "mode", "status", "proven", "label", "F", "value", "kit", "buffs", "hasteAssumed", "elapsedMs"];
+/** The attributes the stats of a best kit have a total and a count for (STR, STA, AGI, DEX, WIS, INT, CHA), and the largest number of a total (the totals of the kits of the site are a few hundred). */
+const STAT_COUNT = 7;
+const MOST_STAT = 1_000_000;
+/** The highest cap of a stat (`CAP_LIMIT` of model/reincarnation.py). */
+const MOST_CAP = 1000;
+
+/** The stats of the best kit of a player who has reincarnated, `{cap, totals, counted}`: the cap (a whole number up to 1,000), and a total and a count for each of the seven attributes. A fresh object. */
+function readStats(raw) {
+  const given = exactFields(raw, ["cap", "totals", "counted"], "the stats");
+  const cap = given.get("cap");
+  if (!isWholeNumber(cap, 0, MOST_CAP)) throw badReply("the cap of the stats is not a whole number up to 1,000");
+  const lists = {};
+  for (const name of ["totals", "counted"]) {
+    const list = plainList(given.get(name), `the ${name} of the stats`, STAT_COUNT);
+    if (list.length !== STAT_COUNT || !list.every((value) => isWholeNumber(value, -MOST_STAT, MOST_STAT))) throw badReply(`the ${name} of the stats are not seven whole numbers`);
+    lists[name] = list;
+  }
+  return { cap, ...lists };
+}
 
 /** The answer to an Equip now request (see the head of this file); returns a fresh copy. `expect` says what is in flight: the id, the kind, the mode and the owned set. */
 function checkEquipNowReply(given, expect, idOf) {
@@ -1405,13 +1443,14 @@ function checkOneTier(kit, tier) {
  * the assumed haste, the time). No owned set bounds the kit, and the items are those of the pool of the view, all at one tier (`checkOneTier`).
  */
 function checkBestKitReply(given, expect, idOf) {
-  checkKeys(given, new Set(EQUIP_NOW_RESULT_KEYS), EQUIP_NOW_RESULT_KEYS, "the result");
+  checkKeys(given, new Set([...EQUIP_NOW_RESULT_KEYS, "stats"]), EQUIP_NOW_RESULT_KEYS, "the result"); // (the answer to a best kit may say more than Equip now: the stats of a player who has reincarnated, and nothing else)
   const id = idOf();
   if (given.get("mode") !== BEST_KIT || expect.kind !== "scenario" || expect.mode !== BEST_KIT) throw badReply("the result is not for a best kit request");
   const answer = readAnswer(given, undefined, "");
   checkOneTier(answer.kit, expect.tier);
+  const stats = given.has("stats") ? readStats(given.get("stats")) : null;
   const elapsedMs = readElapsed(given);
-  return { v: PROTOCOL_VERSION, type: "result", id, kind: "scenario", mode: BEST_KIT, ...answerFields(answer), elapsedMs };
+  return { v: PROTOCOL_VERSION, type: "result", id, kind: "scenario", mode: BEST_KIT, ...answerFields(answer), ...(stats === null ? {} : { stats }), elapsedMs };
 }
 
 /** The final result of a scenario request, by its mode: the mode must be the one in flight. */

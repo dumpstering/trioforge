@@ -52,3 +52,16 @@ export function exaltResults({ usingFixture, hasEffects }) {
       "Use results of a precompute run that wrote the effects layer (a release's), or the fixture.",
   };
 }
+
+/**
+ * Which results a preview is built from: the folder given on the command line, else $TRIOFORGE_RESULTS, else the synthetic fixture (`given` undefined). The catalog preview (TRIOFORGE_PREVIEW_CATALOG=1, the
+ * fourth server of the browser tests) is the exception: it is always the small fixture that pipeline/tests/preview_catalog.py makes, whatever $TRIOFORGE_RESULTS says (its tests hold the pages to the creatures
+ * that generator gives), and a folder given to it is refused.
+ */
+export function resultsChoice({ args, env }) {
+  if (env.TRIOFORGE_PREVIEW_CATALOG === "1") {
+    if (args.length > 0) throw new Error("TRIOFORGE_PREVIEW_CATALOG=1 builds the fixture that pipeline/tests/preview_catalog.py makes: it takes no results folder");
+    return { catalog: true, given: undefined };
+  }
+  return { catalog: false, given: args[0] ?? env.TRIOFORGE_RESULTS };
+}

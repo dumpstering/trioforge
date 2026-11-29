@@ -12,6 +12,9 @@
 // view; `announce(text)`, `setStatus(...)`, `dataUpdated()`, `reload()`). `words` is `fmtInt` and `displayInt`: this file is not allowed to import format.js, which the page script imports, or the
 // build would load a chunk with the page. `settle(view, kind)` is given the view of the page (the page's `resolve`) and the switch that was changed.
 //
+// The items of an answer are in the shape the page draws a shard's items in, and each has `pierce`, whether it is a piercing weapon (the weapon skill of its record in the item table is "Piercing" or "1H Piercing"), for the
+// line about the backstab that the page draws under the kit of a trio with a Rogue; an item the table does not know has none, and the page then says nothing of the backstab.
+//
 // The sliders. One segmented control for each weight group of the bundle, a fieldset with a legend, the words for what the group weighs, and the three positions x0.5, x1 and x2
 // (a position is a character of the address's `w`: h, 1 or 2). They are drawn once, when this code starts, and only their state changes after that (a control that is drawn again loses
 // the focus). A change is the page's to apply, as any other switch is; `sync(positions)` puts the controls in the state the page shows. `text(positions)` says the sliders in words,
@@ -33,6 +36,10 @@
 // has is taken back by Stop only (a worker costs a start), and otherwise left to end, its answer dropped. A request that comes back cancelled when this code did not take it back (another
 // part of the page cancelled it) is asked for again, once, unless the visitor cancelled it with the Cancel button of the loading panel.
 //
+// The backstab weapon. A requirement that the kit hold a piercing weapon a Rogue can use (the select of the Weapons assumption of a trio with a Rogue: `stab` of the view, `any` or `main`) is another thing no shard answers: it is a
+// constraint of the optimizer's model, with no weight, so this code asks for it in the scenario of the request (`backstab`) as it does the reincarnations. While the answer is on its way, and after a Stop or a fault, the table
+// holds the shard's kit, which was made with no requirement, and the line says so. A pool that has no piercer where the requirement counts one is refused as a bad request, in the words of the engine.
+//
 // The priorities. A choice of priorities (priorities.js, the control the page script draws) is another thing a shard does not answer: the page applies it as any other switch (its `priorities`
 // are part of the view, as `weights` are) and this code works it out the same way, with the weights of the choice in the request: the role's own weight of each stat that is not Normal times its step,
 // as custom weights (priority-weights.js; the sliders' multipliers, if any, are in the request as well and the engine composes both). The role's own weights are in the bundle of the trio, which
@@ -50,12 +57,21 @@
 
 import { DATA_FILE, EngineFault, fetchBytes, importWithin, sameOriginUrl, sha256Hex } from "../engine/download.js";
 import { MANIFEST_PATH, ManifestReleaseError, fetchTextWithin, parseManifest, parseTrioManifest, trioManifestPath } from "../engine/manifest.js";
-import { BEST_KIT, LIMITS, PROTOCOL_VERSION, STARTUP_COMPILE_MS, STARTUP_STALL_MS } from "../engine/protocol.js";
+import { BEST_KIT, LIMITS, NO_PIERCER_WORDS, PROTOCOL_VERSION, STARTUP_COMPILE_MS, STARTUP_STALL_MS } from "../engine/protocol.js";
 import { MAX_DIFFICULTY, arrivalTier, wornHaste } from "../engine/tiers.js";
 import { allOff as everyStatOff, countedOf, customOf, normalizeOf, ratesText } from "./priority-weights.js";
+import { sourceText } from "./source-text.js";
 
 /** The list of the pictures of the items of the item table (site/data.py: ICONS_NAME), at a fixed address like the shared file of the effects. */
 const ICONS_PATH = "/data/item-icons.json";
+/** The weapon skills of a piercing weapon, for the line about the backstab (the same two labels as `PIERCING_SKILLS` of site/data.py, which a chunk cannot import; a test holds them equal): a two-hander ("2H Piercing") is not one. */
+const PIERCING = new Set(["Piercing", "1H Piercing"]);
+/**
+ * Whether a record of the item table is a piercing weapon for the backstab, as the model reads an item (`isPiercer` of engine/model.js, `is_piercer` of weapons.py): a weapon with a damage and a delay on its page, of one of
+ * those two skills, that a Rogue can use (the classes of a record that has none are every class, and so is `ALL`). The backstab is the Rogue's: a piercer that only another class of the trio can wield does not count.
+ */
+export const isRoguePiercer = (record) =>
+  PIERCING.has(record.weapon?.skill) && Number.isSafeInteger(record.weapon.dmg) && Number.isSafeInteger(record.weapon.delay) && (record.classes === undefined || record.classes.includes("ALL") || record.classes.includes("ROG"));
 /** The pause after the last change before a request is sent, and the time a solve may take (the phone gate's). */
 const PAUSE_MS = 300;
 const BUDGET_MS = 60_000;
@@ -63,6 +79,17 @@ const BUDGET_MS = 60_000;
 const LOOK_MS = 250;
 const OWN = "role's own";
 const WORKING = "Working out the kit for these settings…";
+/**
+ * For a count of reincarnations, or a backstab requirement, the table holds the kit of a player who has none (the shard's: no shard has another) until the answer comes, or for good if it does not: the line says so, in the
+ * words of what it lacks ("for no reincarnations", "with no requirement", or both).
+ */
+const standsIn = (settings) => [...(settings.reinc > 0 ? ["for no reincarnations"] : []), ...(settings.stab !== "" ? ["with no requirement"] : [])].join(" and ");
+const untilThen = (settings) => ` Until then the table shows the kit ${standsIn(settings)}.`;
+const kitForNone = (settings) => ` The table shows the kit ${standsIn(settings)}.`;
+/** What the line says of an answer that has no kit because none meets the settings (a proof of it, not a time that ran out). */
+const NO_KIT_MEETS = "No kit meets these settings.";
+/** What the page adds to the engine's sentence when no piercing weapon fits where the requirement counts one: the choices that can change it. */
+const CHOOSE_ANOTHER = "Choose another race, build or weapon setup, or no requirement.";
 const WAITING = "The optimizer is waiting for your answer to the question below.";
 const HEADING = "Solved for your settings";
 const BACK = "Back to the precomputed answer";
@@ -76,6 +103,8 @@ const RATES_WORKING = "Working out what a point is worth on this kit…";
 const RATES_COULD_NOT = "What a point is worth could not be worked out here.";
 const RATES_NONE = "There is no kit shown to work out what a point is worth on.";
 const RATES_NOT_YET = "No rate for these settings yet: the kit shown is not worked out for them.";
+/** The same once nothing works them out (a no, a Stop, a failure, a requirement no kit can meet): no "yet", for none is coming. */
+const RATES_NOT_WORKED_OUT = "No rate for these settings: the kit shown is not worked out for them.";
 const NO_OWN = "The data of this trio has no weights for this role.";
 const TRY_AGAIN = "Try again";
 /** How long after the line says something it is said to a screen reader: after the announcement of the change that made it (the page's one live region says that first). */
@@ -110,15 +139,6 @@ class Updated extends Error {
     super("The site was released again.");
     this.dataUpdated = true;
   }
-}
-
-/** Where an item comes from, as the Upgrade section words it: where it drops, the quest, the vendor, a recipe, foraging. */
-function sourceText(record) {
-  const source = record.source;
-  if (source === undefined || source === null || typeof source !== "object") return "";
-  const more = source.more ?? {};
-  const list = (kind, lead) => (Array.isArray(source[kind]) ? lead + source[kind].join(", ") + (more[kind] ? ` and ${more[kind]} more` : "") : "");
-  return list("drops", "") || list("quests", "quest: ") || list("sold", "vendor: ") || (source.crafted ? "crafted" : "") || list("forage", "Foraged in ");
 }
 
 export function initWeights(app, words) {
@@ -183,9 +203,9 @@ export function initWeights(app, words) {
     app.track(app.apply({ ...app.desired(app.wantedSetup), weights: positions }, { url: true, announce: "weights" }));
   }
 
-  /** The button of a solved answer: the settings that have a precomputed answer, the nearest to the visitor's (every slider at x1; the common group buffs for the raid and for the Enchanter's). */
+  /** The button of a solved answer: the settings that have a precomputed answer, the nearest to the visitor's (every slider at x1, no reincarnation, no backstab requirement; the common group buffs for the raid and for the Enchanter's). */
   function back() {
-    const desired = { ...app.desired(app.wantedSetup), weights: own, priorities: app.ownP };
+    const desired = { ...app.desired(app.wantedSetup), weights: own, priorities: app.ownP, reinc: 0, stab: "" };
     desired.buffs = desired.buffs.replace(/\+haste$/, "") === "own" ? "own" : "group"; // (the haste of a spell is not in a shard: the own buffs with it go back to the own buffs, as the page's own shard choice does)
     app.track(app.apply(desired, { url: true, announce: "back" }));
     wearing?.focus(); // (the button goes with the answer)
@@ -272,18 +292,21 @@ export function initWeights(app, words) {
   // ---- what is wanted --------------------------------------------------------------------------------------------------------------------
   let wanted = null; // {key, settings, kind, stopped, over, attempt, ask, resent, parked}: the latest settings that no shard answers, while there are any
   let timer = null;
+  let asking = false; // the question is asked again (Load the optimizer after a no) and not answered: a request made now would be refused, so one waits for the answer
   let looking = null; // the timer that looks at the answer to the question while the line says that it is awaited
   let client = null;
   let clientPromise = null;
   let manifestPromise = null;
   let recordsPromise = null;
 
-  const keyOf = (settings) => [settings.race, settings.role, settings.tier, settings.setup, settings.ev, settings.buffs, settings.weights, settings.priorities].join("|");
-  const nearest = (settings) => app.nearest(settings.buffs);
+  const keyOf = (settings) => [settings.race, settings.role, settings.tier, settings.setup, settings.ev, settings.buffs, settings.weights, settings.priorities, settings.reinc, settings.stab].join("|");
+  const nearest = (settings) => app.nearest(settings.buffs, settings.reinc, settings.stab);
+  /** What the line says while a request works (the stand-in kit is said to be the one for no reincarnations and with no requirement, for a view that has them). */
+  const working = (one) => (standsIn(one.settings) === "" ? WORKING : WORKING + untilThen(one.settings));
   /** What the chunk works the answer out for, from the view of the page: the view shown, whether a shard answers it, and the sliders. */
   const settingsOf = (view) => {
     const s = view.scenario;
-    return { race: s.race, role: s.role, tier: s.tier, setup: s.setup, ev: view.state.ev, buffs: view.state.buffs, weights: view.state.weights, priorities: view.state.priorities, exact: view.exact };
+    return { race: s.race, role: s.role, tier: s.tier, setup: s.setup, ev: view.state.ev, buffs: view.state.buffs, weights: view.state.weights, priorities: view.state.priorities, reinc: view.state.reinc, stab: view.state.stab, exact: view.exact };
   };
 
   function settle(view, kind) {
@@ -306,9 +329,19 @@ export function initWeights(app, words) {
     const one = { key: keyOf(settings), settings, kind, stopped: false, over: false, attempt: 0, ask: null, resent: false, parked: null };
     wanted = one;
     withdrawUnsent(before);
+    const declined = client?.consentState?.() === "declined";
+    if (declined && !asking) {
+      declinedAlready(one, true); // (the visitor has said no: no request is made to be refused, and no "Working out" is said for it)
+      return;
+    }
     root.classList.add("solving");
     setNote(settings.priorities !== app.ownP);
-    say(WORKING, { label: "Stop", action: () => stop(one) });
+    app.setExaltStandIn(true); // (the kit in the table stands in for the one this request works out: the lines and the plan wait for it, whichever way this was started)
+    if (declined) {
+      say(WAITING); // (the question is open: this request is made when it is answered yes, in `load`)
+      return;
+    }
+    say(working(one), { label: "Stop", action: () => stop(one) });
     timer = setTimeout(() => {
       timer = null;
       work(one);
@@ -427,6 +460,7 @@ export function initWeights(app, words) {
           deity: record.deity,
           source: record.source,
           haste: record.stats?.HASTE, // (the worn haste at +0, for the chip of a row: an item of an answer is in no shard that says it)
+          pierce: isRoguePiercer(record), // (a piercing weapon a Rogue can use, for the line about the backstab of a trio with a Rogue)
         });
       }
       return records;
@@ -456,6 +490,7 @@ export function initWeights(app, words) {
       deity,
       haste: wornHaste(base, tier, step),
       icon: typeof record.icon === "string" ? record.icon : null,
+      pierce: record.pierce === true,
     };
   }
 
@@ -467,7 +502,7 @@ export function initWeights(app, words) {
       trio,
       level,
       mode: BEST_KIT,
-      scenario: { race: settings.race, role: settings.role, buffs: settings.buffs, evidence: settings.ev, setup: settings.setup },
+      scenario: { race: settings.race, role: settings.role, buffs: settings.buffs, evidence: settings.ev, setup: settings.setup, ...(settings.reinc === 0 ? {} : { reincarnations: settings.reinc }), ...(settings.stab === "" ? {} : { backstab: settings.stab }) },
       tier: settings.tier,
       budgetMs: BUDGET_MS,
     };
@@ -494,7 +529,7 @@ export function initWeights(app, words) {
       if (!live()) return;
       // while the visitor's answer to the question is awaited nothing is being worked out: no Stop for a request that has not begun, and a line that says what is awaited
       if (engine.consentState?.() === "unknown") waiting(one, attempt);
-      else say(WORKING, { label: "Stop", action: () => stop(one) });
+      else say(working(one), { label: "Stop", action: () => stop(one) });
       const result = await engine.runScenario(requestFor(one.settings), {
         replaceWaiting: true,
         signal: ask.controller.signal,
@@ -502,11 +537,11 @@ export function initWeights(app, words) {
           ask.sent = true;
         },
         onProgress: () => {
-          if (live()) say(WORKING, { label: "Stop", action: () => stop(one) });
+          if (live()) say(working(one), { label: "Stop", action: () => stop(one) });
         },
       });
       if (!live()) return;
-      if (result.kit === null) throw new Failure(`The optimizer found no kit (${result.label ?? "not found in time"}).`);
+      if (result.kit === null) throw new Failure(result.status === "infeasible" && one.settings.stab !== "" ? NO_KIT_MEETS : `The optimizer found no kit (${result.label ?? "not found in time"}).`); // (for a view with a requirement the proof is that none meets it; the words of a view with none are what they were)
       const records = await track(getRecords());
       if (!live()) return;
       show(one, result, records);
@@ -529,7 +564,7 @@ export function initWeights(app, words) {
   /** The answer, in the rows of Wear this and in the answer area. When the page cannot draw it now (another view is on its way) it is kept for `release()`. */
   function show(one, result, records) {
     const items = result.kit.map((ident) => (ident === null ? null : itemOf(records, ident, one.settings.tier)));
-    if (app.drawSolved({ items, tier: one.settings.tier, hasteAssumed: result.hasteAssumed, value: result.value, kind: one.kind }) === false) {
+    if (app.drawSolved({ items, tier: one.settings.tier, hasteAssumed: result.hasteAssumed, value: result.value, kind: one.kind, stats: result.stats }) === false) {
       one.parked = () => show(one, result, records);
       return;
     }
@@ -582,7 +617,7 @@ export function initWeights(app, words) {
         return;
       }
       stopLooking();
-      if (mine && line.textContent === WAITING) say(WORKING, { label: "Stop", action: () => stop(one) });
+      if (mine && line.textContent === WAITING) say(working(one), { label: "Stop", action: () => stop(one) });
     }, LOOK_MS);
   }
 
@@ -606,6 +641,7 @@ export function initWeights(app, words) {
     one.ask?.controller.abort();
     root.classList.remove("solving");
     setNote(false); // (the table shows the precomputed answer, which is not the browser's)
+    app.setExaltStandIn(false); // (nothing works the settings out now: the lines and the plan are for the kit in the table)
     ratesNotYet();
     say(`Stopped. The table shows the precomputed answer for ${nearest(one.settings)}, not for your settings.`, { label: "Try again", action: () => again(one) });
   }
@@ -617,20 +653,53 @@ export function initWeights(app, words) {
     one.resent = false;
     root.classList.add("solving");
     setNote(one.settings.priorities !== app.ownP);
+    app.setExaltStandIn(true); // (the kit is being worked out again: the lines and the plan wait for it)
     ratesNotYet();
-    say(WORKING, { label: "Stop", action: () => stop(one) });
+    say(working(one), { label: "Stop", action: () => stop(one) });
     work(one);
   }
 
-  /** The visitor said no to the question: on a later yes the request is made again. */
+  /** What the line says when the visitor has said no to the question: the table holds the precomputed answer. */
+  const declinedSentence = (one) => `The optimizer was not loaded, so the table shows the precomputed answer for ${nearest(one.settings)}, not for your settings.`;
+
+  /**
+   * The visitor has said no already (to an earlier question): nothing is worked out for these settings, and no request is made only to be refused. The line says it, with Load the optimizer, as the fault of a no does,
+   * and the lines and the plan are for the kit in the table. The change is told aloud (`aloud`) once, naming the new view, for it has no answer to come; a no that answers the question of the view shown says nothing again.
+   */
+  function declinedAlready(one, aloud = false) {
+    one.over = true;
+    root.classList.remove("solving");
+    setNote(false);
+    app.setExaltStandIn(false);
+    ratesNotYet();
+    say(declinedSentence(one), { label: "Load the optimizer", action: () => load(one) });
+    if (aloud) app.sayStandIn(one.kind, declinedSentence(one));
+  }
+
+  /**
+   * Load the optimizer, after a no: the question is asked again, and the lines and the plan wait for its answer, as for the first. It is answered for the request that is wanted by then, which is another one when the view
+   * changed meanwhile: a yes makes that request (the kit of the settings shown now), a no shows the lines of the view shown.
+   */
   async function load(one) {
+    asking = true;
+    if (wanted === one) {
+      root.classList.add("solving");
+      setNote(one.settings.priorities !== app.ownP);
+      app.setExaltStandIn(true);
+      ratesNotYet();
+      say(WAITING);
+    }
     let yes = false;
     try {
       yes = (await client.askConsent()) === true;
     } catch {
       yes = false;
+    } finally {
+      asking = false;
     }
-    if (yes) again(one);
+    if (wanted === null) return;
+    if (yes) again(wanted);
+    else declinedAlready(wanted, wanted !== one);
   }
 
   function fault(one, error) {
@@ -643,8 +712,12 @@ export function initWeights(app, words) {
     if (error instanceof Updated || (code === "engine-load" && client?.stats?.().updated === true)) {
       [sentence, label, action, released] = [UPDATED, "Reload", () => app.reload(), true];
     } else if (code === "declined" || (code === "cancelled" && client?.consentState?.() !== "granted")) {
-      sentence = `The optimizer was not loaded, so the table shows the precomputed answer for ${nearest(one.settings)}, not for your settings.`;
+      sentence = declinedSentence(one);
       [label, action] = ["Load the optimizer", () => load(one)];
+    } else if (code === "bad-request" && one.settings.stab !== "" && detail.startsWith(NO_PIERCER_WORDS)) {
+      // no piercing weapon fits where the requirement counts one: not a crash, and no retry can change it, so the engine's own sentence and the choices that can
+      sentence = `${detail} ${CHOOSE_ANOTHER}`;
+      label = null;
     } else if (code === "bad-request") {
       sentence = `${COULD_NOT} The optimizer would not take them: ${detail.endsWith(".") ? detail.slice(0, -1) : detail}.`;
     } else if (code === "protocol") {
@@ -655,9 +728,11 @@ export function initWeights(app, words) {
       sentence = `${COULD_NOT} ${detail === "" ? "Something went wrong." : detail}`;
       if (code === "unsupported") label = null;
     }
+    if (standsIn(one.settings) !== "" && !released && !sentence.includes("precomputed answer")) sentence += kitForNone(one.settings); // (the sentences of a declined question and of a stop say it already, with what the answer is for)
     one.over = true;
     root.classList.remove("solving");
     setNote(false); // (the kit shown is the precomputed one, whatever the sentence says of it)
+    app.setExaltStandIn(false); // (whichever of the ways above it ended in: nothing works the settings out now, and the lines and the plan are for the kit in the table)
     ratesNotYet();
     say(sentence, { label, action });
     app.announce(sentence);
@@ -826,7 +901,7 @@ export function initWeights(app, words) {
       if (mine !== ratesRun) return;
       if (target === null) throw new Failure(RATES_NONE);
       if (target.pending) {
-        sayRates(RATES_NOT_YET); // (the kit drawn stands in for one the optimizer is working out: it is never valued under the weights of the choice)
+        sayRates(app.exaltWorking ? RATES_NOT_YET : RATES_NOT_WORKED_OUT); // (the kit drawn stands in for one the optimizer is working out, or did not: it is never valued under the weights of the choice)
         return;
       }
       const [bundle, engine, records] = await track(Promise.all([getBundle(), getEvaluator(), recordsFor(target.places)]));
@@ -867,11 +942,11 @@ export function initWeights(app, words) {
     app.track(workOutRates());
   }
 
-  /** The kit shown is not one that the settings were worked out for (a solve is on its way, or was stopped, or failed): there is no rate to say yet, and none is worked out for the stand-in. */
+  /** The kit shown is not one that the settings were worked out for (a solve is on its way or the question is open, or it was stopped, or failed, or was refused): there is no rate to say, and none is worked out for the stand-in; "yet" only while something works. */
   function ratesNotYet() {
     if (!ratesOn) return;
     ratesRun += 1;
-    sayRates(RATES_NOT_YET);
+    sayRates(app.exaltWorking ? RATES_NOT_YET : RATES_NOT_WORKED_OUT);
   }
 
   /** The page drew another kit (`exact`: the shard's, the kit the rates are for) or began to work one out: the line follows. */

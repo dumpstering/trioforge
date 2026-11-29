@@ -34,6 +34,11 @@ Two engines that choose the same items, with the same value, end with the same h
 the earliest group, in the fixed slot order of :data:`~trioforge.model.items.SLOT_GROUPS`, that it fits and that still
 leaves every item after it a place.
 
+*The backstab requirement.* A model with the requirement (``BuildOptions.backstab``, the ``info["backstab"]`` of the model) needs a piercing weapon where it counts one, and where an item stands is what
+decides that, so the rule only takes arrangements that meet it: for ``"main"`` the main hand holds a piercer; for ``"any"`` a hand holds one, or (when neither does) a piercer of the worn items stands in an
+Any place, the first by ``(key, tier)`` that can stand there with every other item still given a place (:func:`_pin`), before the others are placed. The arrangement of the solver meets the requirement, so the rule
+always finds one, and a kit that no longer meets it is a :class:`PlacementError`. With no requirement none of this applies.
+
 Only the arrangement may change. What is checked after the rule has run is the items (copies counted), always, and the
 exact value of the kit, whenever arrangements were compared; a :class:`PlacementError` says that they differ (a bug of the
 rule, never of the data). The tie stage cannot change either: its ranks belong to the items alone (:func:`tie_ranks`), not to
@@ -91,6 +96,7 @@ from typing import Any
 import numpy as np
 
 from trioforge.model import formulas as fm
+from trioforge.model import weapons as wp
 from trioforge.model.items import SLOT_GROUPS, SLOT_INSTANCES, ItemVec
 from trioforge.solver._highs import RawResult, run_arrays, solve_milp
 from trioforge.solver.model import Milp, eval_buff_totals
@@ -228,15 +234,33 @@ def _columns(milp: Milp) -> tuple[dict[tuple[str, int], list[str]], dict[str, se
     return outside, in_hand
 
 
+def _pin(items: Sequence[ItemVec], outside: Mapping[tuple[str, int], Sequence[str]], arranged: Sequence[str] = HAND_GROUPS) -> ItemVec | None:
+    """The piercing weapon (:func:`trioforge.model.weapons.is_piercer`) that stands in an Any place when no hand holds one (the requirement ``"any"``): the first of ``items`` by ``(key, tier)`` that the model has
+    a column for in the Any group and that can stand there with every other item still given a place outside the arranged ones; None if there is none."""
+    movable = sorted(items, key=_name)
+    room = {group: size for group, size in SLOT_GROUPS if group not in arranged}
+    if room.get("ANY", 0) == 0:
+        return None
+    room["ANY"] -= 1
+    for number, item in enumerate(movable):
+        if wp.is_piercer(item) and "ANY" in outside.get(_name(item), ()) and _all_placed([outside.get(_name(other), []) for other in movable[:number] + movable[number + 1 :]], room):
+            return item
+    return None
+
+
 def _place_outside(
-    items: Sequence[ItemVec], outside: Mapping[tuple[str, int], Sequence[str]], arranged: Sequence[str] = HAND_GROUPS
+    items: Sequence[ItemVec], outside: Mapping[tuple[str, int], Sequence[str]], arranged: Sequence[str] = HAND_GROUPS, pinned: ItemVec | None = None
 ) -> dict[str, list[ItemVec]]:
     """The items that are not in a hand (or in the range place of the bow setup), each in the earliest group of the slot order that the model has a column for it in and
-    that has a place left, provided every item after it can still be given a place; taken in the order of ``(key, tier)``."""
+    that has a place left, provided every item after it can still be given a place; taken in the order of ``(key, tier)``. ``pinned`` (one of the items, see :func:`_pin`) stands in an Any place first."""
     movable = sorted(items, key=_name)
-    options = [outside.get(_name(item), []) for item in movable]
     room = {group: size for group, size in SLOT_GROUPS if group not in arranged}
     placed: dict[str, list[ItemVec]] = {}
+    if pinned is not None:
+        movable.remove(next(item for item in movable if _name(item) == _name(pinned)))
+        room["ANY"] -= 1
+        placed["ANY"] = [pinned]
+    options = [outside.get(_name(item), []) for item in movable]
     for number, item in enumerate(movable):
         for group in options[number]:
             if room[group] == 0:
@@ -296,6 +320,8 @@ def _place(
     for hand in arranged:
         if len(groups.get(hand, ())) > 1:
             raise ValueError(f"{len(groups[hand])} items in {hand}, which has one place")
+    backstab = milp.info.get("backstab")  # the requirement of the model (None for none): an arrangement that does not meet it is not one
+    counting = wp.backstab_groups(backstab)[:2] if backstab is not None else ()  # (the hands where a piercer counts)
     outside, in_hand = _columns(milp)
     worn = [item for placed in groups.values() for item in placed]
     solver = tuple(next(iter(groups.get(place, ())), None) for place in arranged)
@@ -318,7 +344,15 @@ def _place(
         if main is not None and off is not None and main.weapon is not None and main.weapon.two_handed:
             return None
         rest = rest_without(*choice)
-        return rest if _all_placed([outside.get(_name(item), []) for item in rest], stand) else None
+        if not _all_placed([outside.get(_name(item), []) for item in rest], stand):
+            return None
+        if backstab is not None and not in_hands(choice) and (backstab == "main" or _pin(rest, outside, arranged) is None):
+            return None  # (no piercer where the requirement counts one)
+        return rest
+
+    def in_hands(choice: Sequence[ItemVec | None]) -> bool:
+        """Whether a piercer stands in a hand where the requirement counts it."""
+        return any(item is not None and wp.is_piercer(item) for place, item in zip(arranged, choice, strict=True) if place in counting)
 
     options = [[by_name[name] for name in sorted(by_name) if name in in_hand[place]] + [None] for place in arranged]
     here = tuple(_hand_order(item) for item in solver)
@@ -336,7 +370,9 @@ def _place(
         if value(_kit_of(rest, choice, arranged)).F == solver_value:
             chosen = choice
             break
-    placed = _place_outside(rest_without(*chosen), outside, arranged)
+    left = rest_without(*chosen)
+    pinned = _pin(left, outside, arranged) if backstab == "any" and not in_hands(chosen) else None
+    placed = _place_outside(left, outside, arranged, pinned)
     for place, item in zip(arranged, chosen, strict=True):
         if item is not None:
             placed[place] = [item]
@@ -370,6 +406,15 @@ def place_canonically(
             )
         buffs = ()
     return _place(milp, groups, buffs)[0]
+
+
+def _check_requirement(backstab: str | None, kit: Sequence[ItemVec | None]) -> None:
+    """The kit must still hold the piercing weapon the requirement asks for (a :class:`PlacementError` otherwise: a bug of the rule, never of the data). No requirement, nothing to check."""
+    if backstab is None:
+        return
+    places = wp.backstab_groups(backstab)
+    if not any(item is not None and group in places and wp.is_piercer(item) for group, item in zip(SLOT_INSTANCES, kit, strict=True)):
+        raise PlacementError(f"the canonical placement left no piercing weapon where the backstab requirement {backstab!r} counts one")
 
 
 def _check_rearranged(
@@ -410,6 +455,7 @@ def _solution(milp: Milp, raw: RawResult) -> Solution:
     kit = canonical_kit(groups)
     exact = _evaluator(milp, decoded.buffs)(kit)
     _check_rearranged(decoded.groups, groups, solver_value, exact.F)
+    _check_requirement(milp.info.get("backstab"), kit)
     value = float(exact.F)
     model_value = milp.const + float(np.dot(milp.c, raw.x))
     _check_exactness(model_value, value)

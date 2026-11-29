@@ -1013,14 +1013,14 @@ describe("the exchange rates under the control", () => {
     pick("ac", "h");
     await sent(t, 1);
     [...$$("#solve button")].find((button) => button.textContent === "Stop").click();
-    expect(line()).toMatch(/no rate for these settings yet/i);
-    await vi.waitFor(() => expect(said()).toMatch(/no rate for these settings yet/i), { timeout: 4000 });
+    expect(line()).toMatch(/^no rate for these settings: the kit shown is not worked out for them\.$/i);
+    await vi.waitFor(() => expect(said()).toMatch(/^no rate for these settings: the kit shown is not worked out for them\.$/i), { timeout: 4000 });
     [...$$("#solve button")].find((button) => button.textContent === "Try again").click();
     expect(line()).toMatch(/no rate for these settings yet|working/i);
     await vi.waitFor(() => expect(t.engine.runs.length).toBeGreaterThan(1), { timeout: 4000 });
     t.engine.runs.at(-1).fail(Object.assign(new Error("It broke."), { code: "something" }));
     await vi.waitFor(() => expect(text("#solve")).toContain("Couldn't work out the kit"));
-    expect(line()).toMatch(/no rate for these settings yet/i);
+    expect(line()).toMatch(/^no rate for these settings: the kit shown is not worked out for them\.$/i);
     [...$$("#solve button")].find((button) => button.textContent === "Try again").click();
     await vi.waitFor(() => expect(t.engine.runs.length).toBeGreaterThan(2), { timeout: 4000 });
     t.engine.runs.at(-1).finish(result());

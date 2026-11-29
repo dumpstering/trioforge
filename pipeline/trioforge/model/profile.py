@@ -462,6 +462,13 @@ class Profile:
         return self.buff_totals.get("AC", 0)
 
     @property
+    def reincarnations(self) -> int:
+        """The number of reincarnations the profile is for: always 0. The precomputed answers and the bundle are for a character that has not reincarnated, so a profile has no
+        field for it (its text and its hash are what they were); the evaluator's own record (:class:`~trioforge.model.formulas.EvalProfile`) has one, and the tests of the model
+        and the browser's engine put a count on a profile of their own."""
+        return 0
+
+    @property
     def effective_softcap(self) -> int:
         """The softcap the sheet uses: ``floor(cap x (100 + cs_pct + pe_pct) / 100)``, before any shield."""
         return math.floor(fr(self.softcap[0]) * (100 + fr(self.cs_pct) + fr(self.pe_pct)) / 100)

@@ -252,7 +252,8 @@ describe("which address may be counted", () => {
     ["a rule id with a percent-encoded character, as an address may be written", "", "#tier.void%5Fmote", ["tier.void_mote"]],
     ["#search, which the home page reads as a command and is no element id (SITE_ANCHORS)", "", "#search", []],
     ["a query that has a word with a k in it, and an anchor of the page", "?role=task", "#robust", ["robust"]],
-    ["every switch of a trio page at once", "?race=OGR&role=tank&tier=4&setup=dw&buffs=raid&haste=1&w=h1h2h2&p=nnnnnnnn", "", []],
+    ["every switch of a trio page at once", "?race=OGR&role=tank&tier=4&setup=dw&buffs=raid&haste=1&reinc=49&stab=main&w=h1h2h2&p=nnnnnnnn", "", []],
+    ["the reincarnations, with a count the page writes", "?reinc=1", "", []],
     ["an empty query (a question mark and nothing after it)", "?", "", []],
   ]) {
     it(`counts ${what}`, () => {
@@ -306,16 +307,18 @@ describe("which address may be counted", () => {
     const keys = new Set();
     for (const match of text.matchAll(/params\.(?:get|getAll|set)\("([A-Za-z]+)"/g)) keys.add(match[1]);
     if (/params\.(?:get|getAll|set)\(HASTE_PARAM\b/.test(text)) keys.add(text.match(/const HASTE_PARAM = "([a-z]+)";/)[1]);
+    if (/params\.(?:get|getAll|set)\(REINC_PARAM\b/.test(text)) keys.add(text.match(/const REINC_PARAM = "([a-z]+)";/)[1]);
+    if (/params\.(?:get|getAll|set)\(STAB_PARAM\b/.test(text)) keys.add(text.match(/const STAB_PARAM = "([a-z]+)";/)[1]);
     for (const match of text.matchAll(/new URLSearchParams\(\{([^}]*)\}\)/g)) for (const named of match[1].matchAll(/\b([a-z]+):/g)) keys.add(named[1]);
     expect([...keys].sort()).toEqual([...counter.SITE_QUERY_KEYS].sort());
-    expect(counter.SITE_QUERY_KEYS).toEqual(["race", "role", "tier", "setup", "buffs", "haste", "w", "p"]);
+    expect(counter.SITE_QUERY_KEYS).toEqual(["race", "role", "tier", "setup", "buffs", "haste", "reinc", "stab", "w", "p"]);
     expect(Object.isFrozen(counter.SITE_QUERY_KEYS)).toBe(true);
     // (the reports link is not one of the page's own addresses: its `page` parameter is in the link of the footer and never in the address that is counted)
   });
 
   // a value the page code takes for each switch (the shape of it: the table SITE_QUERY_SHAPES is held to trio.js below)
-  const VALID = { race: "OGR", role: "castertank", tier: "10", setup: "1h-shield", buffs: "group enchanter", haste: "1", w: "h1h2h2", p: "nnnnnnnn" };
-  for (const key of ["race", "role", "tier", "setup", "buffs", "haste", "w", "p"]) {
+  const VALID = { race: "OGR", role: "castertank", tier: "10", setup: "1h-shield", buffs: "group enchanter", haste: "1", reinc: "49", stab: "main", w: "h1h2h2", p: "nnnnnnnn" };
+  for (const key of ["race", "role", "tier", "setup", "buffs", "haste", "reinc", "stab", "w", "p"]) {
     it(`counts a page whose query is the switch ${key}, with a value the page takes`, () => {
       withElements("main");
       expect(counter.mayBeCounted(`${ORIGIN}${PAGE}?${key}=${encodeURIComponent(VALID[key])}`, document)).toBe(true);
@@ -326,7 +329,7 @@ describe("which address may be counted", () => {
 
   it("does not count a kit code, or anything that is not the shape the page takes, as the value of a switch (?w=<payload>, ?p=<payload>, ?race=<payload>, and the others)", () => {
     withElements("main");
-    for (const key of ["race", "role", "tier", "setup", "buffs", "haste", "w", "p"]) {
+    for (const key of ["race", "role", "tier", "setup", "buffs", "haste", "reinc", "stab", "w", "p"]) {
       for (const value of [PAYLOAD, `${PAYLOAD}${PAYLOAD}`, "x".repeat(100), "A=B", "", " ", "OGR OGR", "%4F%47%52", "<script>"]) {
         const address = `${ORIGIN}${PAGE}?${key}=${encodeURIComponent(value)}`;
         if (VALID[key] === value) continue;
@@ -362,6 +365,10 @@ describe("which address may be counted", () => {
       setup: [...values(/name="setup"[^>]*? value="([^"]+)"/g), ...known.setup],
       buffs: [...values(/name="buffs"[^>]*? value="([^"]+)"/g), "enchanter", "group enchanter"],
       haste: ["1"],
+      // the words the backstab select offers after "No requirement" (the page code makes the options: trio.js has the table, the baked page the choice of none)
+      stab: values(/\["([a-z]+)", "A piercer/g, trio),
+      // the counts the select offers once the page code has made them, but 0 (the page writes `reinc` only for a count above 0): 1 up to the count at which the cap reaches its limit, from the numbers of the baked select
+      reinc: Array.from({ length: Math.ceil((Number(baked.match(/<select id="sw-reinc"[^>]*data-limit="(\d+)"/)[1]) - Number(baked.match(/<select id="sw-reinc"[^>]*data-cap="(\d+)"/)[1])) / Number(baked.match(/<select id="sw-reinc"[^>]*data-step="(\d+)"/)[1])) }, (_, at) => String(at + 1)),
     };
     for (const [key, list] of Object.entries(accepted)) {
       expect(list.length, `the baked page has values for ${key}`).toBeGreaterThan(0);
@@ -375,6 +382,10 @@ describe("which address may be counted", () => {
     expect(stats, "the stats of the priorities, one character each").toBeGreaterThan(5);
     for (const length of [1, 3, 6, 12]) expect(shapes.w.test("h12".repeat(length).slice(0, length)), `w of ${length}`).toBe(true);
     expect(shapes.p.test("0lnht".repeat(3).slice(0, stats))).toBe(true);
+    expect(accepted.reinc.length, "the counts 1 to 49 of the select").toBe(49);
+    expect(accepted.stab, "the two words of the backstab select").toEqual(["any", "main"]);
+    for (const word of ["", "ANY", "Main", "off", "all", "any ", " main", "anyone", "main hand", "none", "0", "1"]) expect(shapes.stab.test(word), `stab=${JSON.stringify(word)} is no word the page writes`).toBe(false);
+    for (const count of ["0", "00", "01", "50", "99", "100", "-1", "1.5", "3 ", " 3", "1e1", "0x3", "", "３"]) expect(shapes.reinc.test(count), `reinc=${JSON.stringify(count)} is no count the page writes`).toBe(false);
     expect(shapes.w.test("h1x")).toBe(false);
     expect(shapes.p.test("0lnhtz")).toBe(false);
   });

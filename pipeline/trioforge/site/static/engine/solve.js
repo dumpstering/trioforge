@@ -78,7 +78,7 @@
 // stage need not sit at its best continuous values.
 
 import { CONSTANTS, RANGE_GROUP, evaluate, profileOf } from "./evaluate.js";
-import { buildMilpWithItems, compareText, ident, LevelPrograms, readOptions } from "./model.js";
+import { backstabGroups, buildMilpWithItems, compareText, ident, isPiercer, LevelPrograms, readItem, readOptions } from "./model.js";
 import { ProcTable } from "./procs.js";
 import { LABEL_NO_INCUMBENT, LABEL_TIME_LIMIT } from "./protocol.js";
 import { SOLVER_OPTIONS, toModelData } from "./highs-data.js";
@@ -298,6 +298,9 @@ function allPlaced(options, room) {
 
 const nameOf = (item) => ident(item.key, item.tier);
 
+/** Whether an item (as `atTier` gives it) is a piercing weapon for the backstab requirement (`isPiercer` of model.js, which reads the item as the builder does). */
+const piercing = (item) => isPiercer(readItem(item, 0));
+
 /** Whether an item is a two-hander. An item with no `weapon` field is one with no weapon, as the builder reads it (the evaluator has its own word for it). */
 const isTwoHander = (item) => item.weapon !== null && item.weapon !== undefined && item.weapon.two_handed === true;
 
@@ -325,14 +328,37 @@ function columnsOf(model, arranged) {
 }
 
 /**
- * The items that are not in a hand as a Map {group: [items]}, each in the earliest group of the slot order that the model has a column for it in and that has a
- * place left, provided every item after it can still be given a place; taken in the order of (key, tier) (`_place_outside` in solve.py).
+ * The piercing weapon that stands in an Any place when no hand holds one (the requirement "any"): the first of `items` by (key, tier) that the model has a column for in the Any group and that can stand
+ * there with every other item still given a place outside the arranged ones; null if there is none (`_pin` in solve.py).
  */
-function placeOutside(items, outside, arranged) {
+function pinOf(items, outside, arranged) {
   const movable = [...items].sort(byKeyThenTier);
-  const options = movable.map((item) => outside.get(nameOf(item)) ?? []);
+  const room = new Map(SLOT_GROUPS.filter(([group]) => !arranged.includes(group)));
+  if ((room.get("ANY") ?? 0) === 0) return null;
+  room.set("ANY", room.get("ANY") - 1);
+  for (let number = 0; number < movable.length; number += 1) {
+    const item = movable[number];
+    if (!piercing(item) || !(outside.get(nameOf(item)) ?? []).includes("ANY")) continue;
+    const others = movable.filter((_, at) => at !== number);
+    if (allPlaced(others.map((other) => outside.get(nameOf(other)) ?? []), room)) return item;
+  }
+  return null;
+}
+
+/**
+ * The items that are not in a hand as a Map {group: [items]}, each in the earliest group of the slot order that the model has a column for it in and that has a
+ * place left, provided every item after it can still be given a place; taken in the order of (key, tier) (`_place_outside` in solve.py). `pinned` (one of the items, see `pinOf`) stands in an Any place first.
+ */
+function placeOutside(items, outside, arranged, pinned = null) {
+  const movable = [...items].sort(byKeyThenTier);
   const room = new Map(SLOT_GROUPS.filter(([group]) => !arranged.includes(group)));
   const placed = new Map();
+  if (pinned !== null) {
+    movable.splice(movable.findIndex((item) => nameOf(item) === nameOf(pinned)), 1);
+    room.set("ANY", room.get("ANY") - 1);
+    placed.set("ANY", [pinned]);
+  }
+  const options = movable.map((item) => outside.get(nameOf(item)) ?? []);
   movable.forEach((item, number) => {
     let done = false;
     for (const group of options[number]) {
@@ -367,6 +393,8 @@ function placeHands(model, groups, value, setup = null) {
     const held = groups.get(hand) ?? [];
     if (held.length > 1) throw fail(`${held.length} items in ${hand}, which has one place`);
   }
+  const backstab = model.info?.backstab ?? null; // the requirement of the model (null for none): an arrangement that does not meet it is not one
+  const counting = backstab === null ? [] : backstabGroups(backstab).slice(0, HANDS.length); // (the hands where a piercer counts)
   const { outside, inHand } = columnsOf(model, arranged);
   const worn = [...groups.values()].flat();
   const solver = arranged.map((hand) => (groups.get(hand) ?? [])[0] ?? null);
@@ -392,8 +420,12 @@ function placeHands(model, groups, value, setup = null) {
     for (const [name, count] of used) if (count > copies.get(name)) return null; // an item stands in two places only if it is worn twice
     if (choice[0] !== null && choice[1] !== null && isTwoHander(choice[0])) return null; // a two-hander leaves the off hand empty
     const rest = restWithout(...choice);
-    return allPlaced(rest.map((item) => outside.get(nameOf(item)) ?? []), stand) ? rest : null;
+    if (!allPlaced(rest.map((item) => outside.get(nameOf(item)) ?? []), stand)) return null;
+    if (backstab !== null && !inHands(choice) && (backstab !== "any" || pinOf(rest, outside, arranged) === null)) return null; // (no piercer where the requirement counts one)
+    return rest;
   };
+  /** Whether a piercer stands in a hand where the requirement counts it. */
+  const inHands = (choice) => choice.some((item, at) => item !== null && counting.includes(arranged[at]) && piercing(item));
 
   const options = arranged.map((hand) => [...names.filter((item) => inHand.get(hand).has(nameOf(item))), null]);
   const before = (choice) => {
@@ -423,7 +455,9 @@ function placeHands(model, groups, value, setup = null) {
     return "go on";
   };
   walk(0, []);
-  const placed = placeOutside(restWithout(...chosen), outside, arranged);
+  const left = restWithout(...chosen);
+  const pinned = backstab === "any" && !inHands(chosen) ? pinOf(left, outside, arranged) : null;
+  const placed = placeOutside(left, outside, arranged, pinned);
   arranged.forEach((hand, at) => {
     if (chosen[at] !== null) placed.set(hand, [chosen[at]]);
   });
@@ -442,6 +476,15 @@ function placeHands(model, groups, value, setup = null) {
 export function placeCanonically(model, groups, value, setup = null) {
   if (typeof value !== "function") throw fail("placeCanonically needs the function that values a kit exactly: placeCanonically(model, groups, value, setup)");
   return placeHands(model, groups, value, setup).placed;
+}
+
+/** The kit must still hold the piercing weapon the requirement asks for (`_check_requirement` in solve.py): a PlacementError otherwise. No requirement, nothing to check. */
+function checkRequirement(backstab, kit) {
+  if (backstab === null) return;
+  const places = backstabGroups(backstab);
+  if (!kit.some((item, at) => item !== null && places.includes(PLACE_GROUPS[at]) && piercing(item))) {
+    throw new PlacementError(`the canonical placement left no piercing weapon where the backstab requirement ${JSON.stringify(backstab)} counts one`);
+  }
 }
 
 /**
@@ -861,6 +904,7 @@ function valueOf(session, scenario, x) {
   const kit = canonicalKit(placed);
   const evaluated = evaluateKit(kit);
   checkRearranged(decoded.groups, placed, solverValue, evaluated.F);
+  checkRequirement(model.info?.backstab ?? null, kit);
   let modelValue = model.const;
   for (let column = 0; column < x.length; column += 1) modelValue += model.c[column] * x[column];
   checkExactness(modelValue, evaluated.F.toNumber());

@@ -11,12 +11,14 @@ import gzip
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 
 import pytest
 from test_site_build import PAGES, RESULTS, need_node, page, read, run_build
 
-from trioforge.site import build
+from trioforge.oldresults import stale
+from trioforge.site import build, data
 
 REPO = Path(__file__).resolve().parents[2]
 #: what the page may carry for the two controls, in bytes of HTML: the generator writes the choices and the empty assumption, the chunk draws the rest
@@ -212,11 +214,25 @@ def real_results() -> Path | None:
     return folder if (folder / "items.json").is_file() else None
 
 
+def old_results_reason(folder: Path) -> str | None:
+    """Why the site's reader would refuse the trios of ``folder`` as old (they hold the Balanced build of an earlier release, or were made with rules other than this checkout's), in its own
+    words, or None when it would read them. Real results are optional and local: after every change of the rules they stay old until the precompute is run again (hours), and the reader
+    refuses them whole, so a test that builds from them has nothing to measure then, as it has none when the folder is not there."""
+    for slug in data.list_trios(folder):
+        refused = stale(slug, folder / slug)
+        if refused:
+            return refused
+    return None
+
+
 def test_the_trio_page_of_the_real_results_stays_under_its_limit_with_the_weights_markup(tmp_path):
     need_node()
     folder = real_results()
     if folder is None:
         pytest.skip("there are no real results here ($TRIOFORGE_RESULTS, build/results)")
+    old = old_results_reason(folder)
+    if old is not None:
+        pytest.skip(f"the real results here ($TRIOFORGE_RESULTS, build/results) are old, so the build refuses them and there is no current trio page to measure: {old}")
     out = tmp_path / "dist"
     summary = build.build(results=folder, out=out, noindex=True)
     pages = sorted((out / "trio").glob("*/index.html"))
@@ -226,3 +242,23 @@ def test_the_trio_page_of_the_real_results_stays_under_its_limit_with_the_weight
     assert summary.sizes["first_load_js"] <= build.LIMITS["first_load_js"] and summary.sizes["first_load_js_gzip"] <= build.LIMITS["first_load_js_gzip"]
     assert summary.sizes["lazy_chunk_js"] <= build.LIMITS["lazy_chunk_js"] and summary.sizes["lazy_chunk_js_gzip"] <= build.LIMITS["lazy_chunk_js_gzip"]
     assert summary.sizes["lazy_js"] <= build.LIMITS["lazy_total_js"]
+
+
+def test_real_results_of_other_rules_are_told_apart_from_current_ones_in_the_site_readers_words(tmp_path):
+    """The check above skips old real results (and says why) instead of failing on the refusal of the build: the folder is told old exactly when the site's reader would refuse it, and the
+    reason is the reader's sentence, which names the remedy and no path. Results of the rules of this checkout are not old, and the build reads them."""
+    current = tmp_path / "current"
+    shutil.copytree(RESULTS, current)
+    assert old_results_reason(current) is None
+    run_build(tmp_path / "dist", tmp_path, results=current, noindex=True)  # (the reader takes them: a build is made)
+    old = tmp_path / "old"
+    shutil.copytree(RESULTS, old)
+    defaults = old / "pal-mnk-ber" / "defaults.json"
+    text = defaults.read_text(encoding="utf-8")
+    defaults.write_text(re.sub(r'("rules_version"\s*:\s*")[^"]*"', lambda m: m.group(1) + '1999-01-01"', text, count=1), encoding="utf-8")
+    reason = old_results_reason(old)
+    assert reason is not None and "other rules" in reason and "defaults.json records rules_version 1999-01-01" in reason and reason.endswith("run the precompute again into a new results folder")
+    assert str(tmp_path) not in reason
+    with pytest.raises(data.ResultsError, match="other rules"):
+        run_build(tmp_path / "dist-old", tmp_path, results=old, noindex=True)
+    assert old_results_reason(tmp_path / "no-such-folder") is None

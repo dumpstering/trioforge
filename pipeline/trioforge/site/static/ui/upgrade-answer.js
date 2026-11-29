@@ -4,7 +4,7 @@
 //   createUpgradeAnswer(root, {gear, records, trio, level, view, onView, words, clientPath, loadEngine, announce, onUpdated, reload, doc, win, pauseMs}) -> {send, halt} | null
 //
 // `gear` is the gear input (createGearInput), `records` the item table's records (a Map from key to record), `trio` the trio's code ("pal-mnk-ber") and `level` the page's level.
-// `view()` gives the view the page shows, `{race, role, buffs, evidence, setup, weights}` (the setup is the one shown, never none; `weights` is the table of slider positions that
+// `view()` gives the view the page shows, `{race, role, buffs, evidence, setup, weights, reincarnations?, backstab?}` (`reincarnations` is the count of a player who has reincarnated, left out for none; `backstab` is the requirement of a piercing weapon that the page's own kit was worked out for, left out for none: it is for the motes panel, which says it cannot offer the page's kit then, and no request of this code carries it, since the section's answers do not apply it; the setup is the one shown, never none; `weights` is the table of slider positions that
 // a request carries, `{multipliers: {group: position}}`, or nothing for the role's own: every request of the section has it), and `onView(callback)` tells the answer when the page
 // shows another one. `words` are the page's own words, which the page code hands over (this file may not import format.js: the page script imports it, and the build would then
 // load a chunk that the page and the section share with the page): `tierLabel`, `arrivalText` (the words for the tier an item arrives at), `reachText`, `fmtInt`, `fmtSigned`,
@@ -58,6 +58,7 @@ import { sameOriginUrl } from "../engine/download.js";
 import { BEST_SETS, EVERY_SLOT, FARM_PATH, LIMITS, PROTOCOL_VERSION } from "../engine/protocol.js";
 import { MAX_DIFFICULTY, MAX_TIER, READY_TIER, costToReach } from "../engine/tiers.js";
 import { createShare, slotsOfIdents } from "./share.js";
+import { sourceText } from "./source-text.js";
 
 /** What the section says in its own place when the data is of another release than the page's (the page says a longer sentence in its status). */
 export const SECTION_UPDATED = "Data updated, reload the page to see this section.";
@@ -105,15 +106,6 @@ const split = (ident) => {
 const plural = (n, one, many) => (n === 1 ? one : many);
 /** A copy of the table of weights the page gave (a table of numbers: what the view holds is not the request's to change). */
 const copyOf = (weights) => JSON.parse(JSON.stringify(weights));
-
-/** What the item table says of where an item comes from, in the order and the words of the page's Source column: where it drops, the quest, the vendor, a recipe, foraging. */
-function sourceText(record) {
-  const source = record === undefined ? undefined : record.source;
-  if (source === undefined || source === null) return "";
-  const more = source.more ?? {};
-  const list = (kind, lead) => (source[kind] === undefined ? "" : lead + source[kind].join(", ") + (more[kind] ? ` and ${more[kind]} more` : ""));
-  return list("drops", "") || list("quests", "quest: ") || list("sold", "vendor: ") || (source.crafted ? "crafted" : "") || list("forage", "Foraged in ");
-}
 
 /** The note for each place of a kit, from the owned list as it was when the request was sent: where a copy that the kit wears but the file does not say is worn is. */
 function placeNotes(kit, owned) {
@@ -259,7 +251,11 @@ export function createUpgradeAnswer(root, env) {
   const expanders = []; // best sets, Every slot: the ones that ask the optimizer, in the order of the page
 
   const nameOf = (key) => records.get(key)?.name ?? key;
-  const viewKey = () => JSON.stringify(view());
+  // (the key of the view the section's answers were asked for: the backstab requirement of the page is not part of it, since the answers do not apply it, and its change is no reason to ask again)
+  const viewKey = () => {
+    const { backstab, ...asked } = view();
+    return JSON.stringify(asked);
+  };
 
   // ---- focus ----------------------------------------------------------------------------------------------------------------------------------------
   /** Where the focus goes when the control that had it is gone: the control that takes its place, else the answer, else the list of the gear. */
@@ -930,7 +926,7 @@ export function createUpgradeAnswer(root, env) {
       trio,
       level,
       mode: FARM_PATH,
-      scenario: { race: shown.race, role: shown.role, buffs: shown.buffs, evidence: shown.evidence, setup: shown.setup },
+      scenario: { race: shown.race, role: shown.role, buffs: shown.buffs, evidence: shown.evidence, setup: shown.setup, ...(shown.reincarnations ? { reincarnations: shown.reincarnations } : {}) },
       owned: pairs,
       tierMode: { ...tierMode },
       steps: LIMITS.maxPathSteps,

@@ -2852,6 +2852,37 @@ def test_a_preview_without_an_owner_links_to_no_repository_and_says_when_reports
     assert "Reports open when the project is public" in page(out, PAGES["about"]).find("main").text()
 
 
+def changelog_with_repository_links(tmp_path: Path) -> Path:
+    path = tmp_path / "CHANGELOG-with-links.md"  # (not the file of make_changelog, which run_build writes again after this)
+    path.write_text(
+        "# Changelog\n\n## 2026-11-25: Data release\n\n"
+        "- **Data release.** [data-2026-11-24](https://github.com/maintainer/trioforge/releases/tag/data-2026-11-24) is live.\n"
+        "- **What changed.** Read the [report](https://github.com/maintainer/trioforge/blob/main/reports/results-diff-data-2026-11-24.md) of changed picks.\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_the_changelog_of_a_preview_with_no_owner_has_no_link_to_a_repository_and_the_words_of_its_links(tmp_path):
+    need_node()
+    out = tmp_path / "dist"
+    run_build(out, tmp_path, noindex=True, owner=None, changelog=changelog_with_repository_links(tmp_path))
+    assert repository_links(out) == []
+    main = page(out, PAGES["changelog"]).find("main")
+    assert "data-2026-11-24" in main.text() and "Read the report of changed picks." in main.text()  # (the words stay, as text)
+
+
+def test_the_changelog_of_a_build_with_an_owner_keeps_the_download_and_report_links_to_that_owners_repository(tmp_path):
+    need_node()
+    out = tmp_path / "dist"
+    run_build(out, tmp_path, noindex=True, owner=OWNER, changelog=changelog_with_repository_links(tmp_path))
+    hrefs = [a.get("href") for a in page(out, PAGES["changelog"]).find("main").find_all("a")]
+    assert hrefs == [
+        f"https://github.com/{OWNER}/trioforge/releases/tag/data-2026-11-24",
+        f"https://github.com/{OWNER}/trioforge/blob/main/reports/results-diff-data-2026-11-24.md",
+    ]
+
+
 def test_the_owner_given_is_the_account_of_every_report_link_and_the_contact_link(site):
     out, _ = site
     links = repository_links(out)

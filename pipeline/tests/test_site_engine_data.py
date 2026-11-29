@@ -543,6 +543,8 @@ def test_a_record_at_the_limits_is_taken(scratch, name):
     assert scratch.load().document["count"] > 40
 
 
+EMOJI = chr(0x1F600)  # (one code point and two UTF-16 units: the browser's reader counts units, so the reader of the build counts them too)
+
 SOURCE_SHAPES = {
     "a source that is not an object": lambda r: r.update(source="The Hole"),
     "a source with nothing in it": lambda r: r.update(source={}),
@@ -559,6 +561,26 @@ SOURCE_SHAPES = {
     "more with a count that is not whole": lambda r: r.update(source={"drops": ["A", "B", "C"], "more": {"drops": 1.5}}),
     "more of a kind that is not counted": lambda r: r.update(source={"crafted": 1, "more": {"crafted": 1}}),
     "more with nothing in it": lambda r: r.update(source={"drops": ["A", "B", "C"], "more": {}}),
+    "creatures with no zones to go with": lambda r: r.update(source={"mobs": [0]}),
+    "creatures with the zones of another list": lambda r: r.update(source={"sold": ["A"], "mobs": [["x"]]}),
+    "creatures that are not one entry for each zone": lambda r: r.update(source={"drops": ["A", "B"], "mobs": [0]}),
+    "creatures that are not a list": lambda r: r.update(source={"drops": ["A"], "mobs": {"A": ["x"]}}),
+    "an entry that is 2": lambda r: r.update(source={"drops": ["A"], "mobs": [2]}),
+    "an entry that is true": lambda r: r.update(source={"drops": ["A"], "mobs": [True]}),
+    "an entry that is a text": lambda r: r.update(source={"drops": ["A"], "mobs": ["x"]}),
+    "an entry that is an empty list": lambda r: r.update(source={"drops": ["A"], "mobs": [[]]}),
+    "an entry of three creatures (the page says various, and sends none)": lambda r: r.update(source={"drops": ["A"], "mobs": [["x", "y", "z"]]}),
+    "a creature twice": lambda r: r.update(source={"drops": ["A"], "mobs": [["x", "x"]]}),
+    "a creature that is no text": lambda r: r.update(source={"drops": ["A"], "mobs": [[5]]}),
+    "a creature of 201 characters": lambda r: r.update(source={"drops": ["A"], "mobs": [["x" * 201]]}),
+    "a creature of 41 characters (the longest name is 40)": lambda r: r.update(source={"drops": ["A"], "mobs": [["x" * 41]]}),
+    "a creature of 21 emoji: 21 code points but 42 units, over the 40": lambda r: r.update(source={"drops": ["A"], "mobs": [[EMOJI * 21]]}),
+    "two creatures of emoji that are 46 units together (11 and 12 emoji), over the 44": lambda r: r.update(source={"drops": ["A"], "mobs": [[EMOJI * 11, EMOJI * 12]]}),
+    "a creature that is only spaces": lambda r: r.update(source={"drops": ["A"], "mobs": [["   "]]}),
+    "a creature with a comma and a space in it": lambda r: r.update(source={"drops": ["A"], "mobs": [["a, b"]]}),
+    "two creatures that are 45 characters together (the most is 44)": lambda r: r.update(source={"drops": ["A"], "mobs": [["a" * 22, "b" * 21]]}),
+    "mobs that name no one and say no various (all 0: the field is then left out)": lambda r: r.update(source={"drops": ["A", "B"], "mobs": [0, 0]}),
+    "a creature with a line separator": lambda r: r.update(source={"drops": ["A"], "mobs": [["a\u2028b"]]}),
 }
 
 
@@ -574,6 +596,10 @@ def test_the_sources_the_exporter_writes_are_taken(scratch):
         {"drops": ["The Hole"]},
         {"drops": ["A", "B", "C"], "more": {"drops": 4}},
         {"sold": ["A", "B"], "forage": ["C"], "quests": ["Q1", "Q2"], "more": {"quests": 3}, "crafted": 2},
+        {"drops": ["A", "B", "C"], "mobs": [["Innoruuk"], ["a ghoul lord", "the frenzied ghoul"], 1], "more": {"drops": 2}},
+        {"drops": ["A", "B"], "mobs": [0, ["x" * 40]], "sold": ["S"]},
+        {"drops": ["A", "B"], "mobs": [["a" * 22, "b" * 20], 0]},
+        {"drops": ["A", "B"], "mobs": [[EMOJI * 20], [EMOJI * 11, EMOJI * 10]]},  # (40 units; 22 + 2 + 20 = 44)
     ]
     for shape in shapes:
         scratch.edit("items.json", lambda d, shape=shape: record(d, "w90040").update(source=shape))

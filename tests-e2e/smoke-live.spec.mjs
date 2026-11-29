@@ -536,13 +536,18 @@ test("the 404 page is held to its own policy: it must give it, once, before anyt
       (answer) => (isHtml(answer) ? withText(answer, textOf(answer).replace(POLICY_ELEMENTS, "").replace("</head>", `${POLICY_META}</head>`)) : undefined),
       `- ${NOTFOUND_PATH}: gives its own policy after a stylesheet or a script, where it governs nothing that came before`,
     ],
-    ["is another page", edit('data-page="notfound"', 'data-page="home"'), `- ${NOTFOUND_PATH}: is not the 404 page of the site (its main element is not data-page=notfound)`],
+    [
+      "is another page",
+      edit('data-page="notfound"', 'data-page="home"'),
+      // the script of the 404 page starts only for a main element that says notfound (initNotFound returns before it binds the theme button), so on this page the button never shows either, and both are true
+      [`- ${NOTFOUND_PATH}: the page script did not run (the theme button never showed)`, `- ${NOTFOUND_PATH}: is not the 404 page of the site (its main element is not data-page=notfound)`],
+    ],
   ];
   for (const [what, change, problem] of cases) {
     // (the page is given a good policy first, so that what is wrong with it is the one thing the case changes)
     await withStandIn(baseURL, compose(givesNotFoundPolicy, onPath(NOTFOUND_PATH, change)), async (site) => {
       const result = await smoke(site.origin, ...SMALL);
-      expect(failed(result).problems, `a 404 page that ${what}`).toEqual([problem]);
+      expect(failed(result).problems, `a 404 page that ${what}`).toEqual(Array.isArray(problem) ? problem : [problem]);
     });
   }
 });

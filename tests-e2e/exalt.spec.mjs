@@ -10,7 +10,7 @@ import { test as plain } from "@playwright/test";
 import { PLACES, itemInfo, planKit } from "../pipeline/trioforge/site/static/ui/exalt-plan.js";
 import { focusMeaning, meaning } from "../pipeline/trioforge/site/static/ui/exalt.js";
 import { EXALT_ORIGIN, ORIGIN } from "../playwright.config.mjs";
-import { DATA, ROOT, TRIO, axe, expect, loadShard, open, openSwitches, optionValues, readControls, test } from "./support.mjs";
+import { DATA, ROOT, TRIO, axe, expect, loadShard, open, openSwitches, optionValues, pick, readControls, test } from "./support.mjs";
 
 // this page is the fixture's with the effects layer, served by the second preview of the configuration (its results are a copy of the fixture's with the layer's two files)
 test.use({ baseURL: EXALT_ORIGIN });
@@ -422,6 +422,85 @@ test("another race gets the plan the matcher makes of its kit", async ({ page, r
   expect(got.map((row) => row.host)).toEqual(want.rows.map((row) => row.host).map((name, index) => expect.stringContaining(name ?? "")));
   const item = await page.evaluate(() => performance.getEntriesByType("resource").map((entry) => new URL(entry.name).pathname));
   expect(item.filter((path) => /\/assets\/engine\/data\/items-/.test(path))).toHaveLength(1);
+  expect(watch.problems()).toEqual([]);
+});
+
+// ---- the kit in the table when nothing works the settings out ---------------------------------------------------------------------------------------------------
+
+/** The haste box of the Buffs assumption, ticked the way a visitor does it (the switches of a phone and the assumptions are open first). */
+async function tickHaste(page) {
+  await openSwitches(page);
+  const buffs = page.locator("#assume-buffs");
+  if ((await buffs.getAttribute("open")) === null) await buffs.locator("summary").click();
+  await pick(page, "buffs-haste"); // (the label sits over the box on a phone: the box is set the way the other tests set a choice)
+}
+
+test("a setting no shard answers, with the answer Not now to the optimizer: the lines and the plan are for the kit shown, and loading the optimizer works the settings out", async ({ page, request, watch }) => {
+  test.setTimeout(120_000);
+  const data = await files(request);
+  const table = itemTable();
+  await open(page, TRIO);
+  const lines = page.locator("#kit-body .exalt-hint");
+  await expect(lines.first()).toBeVisible();
+  await openSection(page);
+  const controls = await readControls(page);
+  const shard = await loadShard(request, controls.ev, controls.buffs);
+  // the kit the table stands in with is the shard's for the same race, role, tier and weapons (the haste of the spell is in no shard)
+  const want = expectedPlan(data, shard, table, { race: controls.race, role: controls.role, tier: controls.tier });
+  const placed = want.plan.rows.filter((row) => row.d !== row.h);
+  expect(placed.length).toBeGreaterThan(0);
+  await tickHaste(page);
+  // the question is open: nothing is shown for the kit that stands in, as it was
+  await expect(page.locator(".engine-consent")).toBeVisible({ timeout: 20_000 });
+  await expect(lines).toHaveCount(0);
+  await expect(page.locator("#exalt-plan-lead")).toHaveText("Waiting for the kit to be worked out.");
+  await page.getByRole("button", { name: "Not now" }).click();
+  await expect(page.locator("#solve")).toContainText("The optimizer was not loaded");
+  // nothing works it out any more: the lines are those of the kit in the table, and the plan is for it, with the words that say so
+  await expect(lines).toHaveCount(placed.length);
+  const byId = new Map(data.effects.effects.map((row) => [row.id, row]));
+  expect((await lines.locator(".exalt-eff button").allInnerTexts()).sort()).toEqual(placed.map((row) => byId.get(row.e).n).sort());
+  const lead = page.locator("#exalt-plan-lead");
+  await expect(lead).toContainText("matched in your browser");
+  await expect(lead).toContainText("precomputed answer, not for your settings");
+  await expect(lead).not.toContainText("Waiting");
+  const planned = await page.$$eval("#exalt-plan-table tbody tr", (trs) => trs.map((tr) => tr.cells[1].querySelector(".exalt-name").textContent));
+  expect(planned).toEqual(want.rows.map((row) => row.effect));
+  // a later change of the view with the setting still on keeps them: the plan does not wait for ever
+  const tiers = (await optionValues(page, "#sw-tier")).map(Number).sort((a, b) => b - a);
+  const other = tiers.find((tier) => tier !== controls.tier && tier > 0);
+  expect(other).toBeDefined();
+  await openSwitches(page);
+  await page.locator("#sw-tier").selectOption(String(other));
+  await expect(page.locator('#kit-caption [data-f="v-tier"]')).toContainText(`+${other}`);
+  await expect(page.locator("#exalt-plan-lead")).toContainText("precomputed answer, not for your settings");
+  await expect(page.locator("#exalt-plan-lead")).not.toContainText("Waiting");
+  await expect(lines.first()).toBeVisible();
+  await page.locator("#sw-tier").selectOption(String(controls.tier));
+  await expect(lead).toContainText("precomputed answer, not for your settings");
+  await expect(lines).toHaveCount(placed.length);
+  // the visitor loads the optimizer after all: the lines wait for the kit it works out, and are there for it
+  await page.locator("#solve").getByRole("button", { name: "Load the optimizer" }).click();
+  // the question is open again, and nothing is shown for the kit while it is: the lines and the plan wait for its answer, as they did for the first
+  await expect(page.locator(".engine-consent")).toBeVisible();
+  await expect(lines).toHaveCount(0);
+  await expect(lead).toHaveText("Waiting for the kit to be worked out.");
+  await expect(page.locator("#solve .solve-text")).toHaveText("The optimizer is waiting for your answer to the question below.");
+  // the view changes while the question is open: the new view waits for the answer as well, and a yes works out the kit of the settings that are shown now
+  await page.locator("#sw-tier").selectOption(String(other));
+  await expect(page.locator('#kit-caption [data-f="v-tier"]')).toContainText(`+${other}`);
+  await expect(page.locator(".engine-consent")).toBeVisible();
+  await expect(lines).toHaveCount(0);
+  await expect(lead).toHaveText("Waiting for the kit to be worked out.");
+  await page.locator('.engine-consent [data-action="accept"]').click();
+  await expect(page.locator("#solve h3")).toHaveText("Solved for your settings", { timeout: 90_000 });
+  await expect(page.locator("#solve")).not.toContainText("The optimizer was not loaded"); // (the yes was for the view that is shown, not for the one the question was asked for)
+  await expect(page.locator('#kit-caption [data-f="v-tier"]')).toContainText(`+${other}`);
+  await expect(lines.first()).toBeVisible();
+  await expect(lead).toContainText("matched in your browser");
+  await expect(lead).not.toContainText("precomputed answer, not for your settings");
+  await expect(lead).not.toContainText("Waiting");
+  expect(await page.locator("#exalt-plan-table tbody tr").count()).toBeGreaterThan(0);
   expect(watch.problems()).toEqual([]);
 });
 

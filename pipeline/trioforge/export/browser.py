@@ -128,7 +128,11 @@ absent field means its default), which keeps the table inside its size budget:
 ``owned_only``        true for a ``hidden`` item: the model never recommends it, but a player may own it
 ``source``            a summary for an item that can be farmed: the first zones it ``drops`` in, is ``sold`` in,
                       the ``quests`` and how many recipes ``crafted`` it, zones to ``forage`` it in, and in
-                      ``more`` what was cut; none for an ``owned_only`` item
+                      ``more`` what was cut; none for an ``owned_only`` item. ``mobs`` goes with ``drops``, one
+                      entry for each zone it names (left out when no entry names anyone or says various): what the rule
+                      ``precompute.shards.zone_mobs`` decided for the zone, which a reader draws as it is: the list of
+                      the one or two creature names (at most 40 characters each, 44 together), ``1`` for "various"
+                      (the names are not sent), ``0`` for the zone alone
 ====================  ==============================================================================================
 
 Titles that differ only by a trailing ``(...)`` ("Gold Ring" and "Gold Ring (Ring of Opolla)") have the same match
@@ -167,7 +171,7 @@ from trioforge.model.items import SLOT_GROUPS, at_tier
 from trioforge.model.profile import EVIDENCE_LEVELS, Profile, haste_caps, make_profile
 from trioforge.model.tables import REPO
 from trioforge.model.tables import load as load_tables
-from trioforge.precompute import grid
+from trioforge.precompute import grid, shards
 from trioforge.sources.client_tables import commit_files
 
 __all__ = [
@@ -275,6 +279,11 @@ _SOURCE_ZONES = {"drops": 3, "sold": 3, "forage": 2}
 _SOURCE_QUESTS = 2
 #: how many places of each kind the summary of the source of an item names (the rest are counted in ``more``): what a reader of the table may expect
 SOURCE_PLACES = {**_SOURCE_ZONES, "quests": _SOURCE_QUESTS}
+#: what the rule of who drops an item (``shards.zone_mobs``) allows a ``mobs`` entry of a source to name: the most creatures, the longest name and the longest words of all the names together (in UTF-16 units)
+SOURCE_MOBS = shards.MOBS_NAMED
+SOURCE_MOB_NAME = shards.NAME_MOST
+SOURCE_MOB_WORDS = shards.MOBS_BRACKET
+utf16_len = shards.utf16_len  # (the unit those two lengths are counted in: the browser's reader counts a string's ``length``)
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _SCHEMA = Path(__file__).resolve().parents[1] / "data" / "schema" / "catalog-item.schema.json"
 
@@ -848,6 +857,13 @@ def _codes(evidence: Mapping[str, Any]) -> list[str]:
     return sorted(codes - {"live-source"})
 
 
+def _mob_marks(sources: Mapping[str, Any], zones: Sequence[str]) -> list[Any]:
+    """For each of the zones a drop summary keeps, what the rule says of who drops the item there (``shards.zone_mobs``, decided here and drawn by the browser as it is): the list of the one or two
+    names, ``1`` for various (the names are not sent), ``0`` for the zone alone."""
+    found = dict(shards.drop_zones(sources.get("drops", ())))
+    return [shards.zone_mobs(zone, found[zone]) for zone in zones]
+
+
 def _source(sources: Mapping[str, Any]) -> dict[str, Any]:
     zones = {
         "drops": [entry.get("zone") for entry in sources.get("drops", ())],
@@ -862,6 +878,10 @@ def _source(sources: Mapping[str, Any]) -> dict[str, Any]:
             summary[kind] = unique[: _SOURCE_ZONES[kind]]
             if len(unique) > _SOURCE_ZONES[kind]:
                 more[kind] = len(unique) - _SOURCE_ZONES[kind]
+            if kind == "drops":
+                marks = _mob_marks(sources, summary[kind])
+                if any(marks):
+                    summary["mobs"] = marks
     quests = list(dict.fromkeys(sources.get("quests", ())))
     if quests:
         summary["quests"] = quests[:_SOURCE_QUESTS]

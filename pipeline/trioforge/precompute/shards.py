@@ -204,6 +204,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -303,9 +304,117 @@ def render(doc: Mapping[str, Any]) -> str:
 # ---- small texts of an item ----------------------------------------------------------------------------------------
 
 
-def _drop_text(drop: Mapping[str, Any]) -> str:
-    zone = drop["zone"] or "a drop"
-    return f"{zone} ({drop['npcs'][0]})" if drop["npcs"] else zone
+#: The rule for who drops an item, decided here once and carried in the data (the Source column of a kit, the item table's ``source.mobs``, the page of an item; the browser draws what the table says and
+#: has no rule of its own): after the zone, the creatures that drop the item there when they are one or two and their names, joined with a comma, take at most :data:`MOBS_BRACKET` characters (and
+#: what the zone leaves of the :data:`SOURCE_LIMIT` of the column, so that no text is ever cut inside a name); ``various`` when there are more than two or two names are too long together; the zone alone
+#: when the catalog names none, or one that does not fit. (Two thirds of the drop entries of the catalog have one creature and 78% at most two, so two names read as a name and a third would be a list.)
+#: The lengths of a name and of the names together (:data:`NAME_MOST`, :data:`MOBS_BRACKET`) are counted in UTF-16 units (:func:`utf16_len`), as the browser's reader counts a string's ``length``; the column
+#: (:data:`SOURCE_LIMIT`) is a Python text and counts characters, as it always did.
+MOBS_NAMED = 2
+MOBS_BRACKET = 44
+NAME_MOST = 40  # the longest a creature name is (the wiki's notes that sit in a list of creatures are longer)
+VARIOUS = "various"
+#: the words that say that many creatures drop an item: in a note of the list of creatures (a note that says them makes the zone various) and, fewer of them, in the bracket at the end of an entry (a remark)
+_SAYS_MANY = re.compile(r"\b(?:various|any|every|most|random|all|many|mobs|npcs)\b", re.IGNORECASE)
+_REMARK_SAYS_MANY = re.compile(r"\b(?:various|any|every|most|random|all)\b", re.IGNORECASE)
+#: the words that make a text a note and no name, though it says nothing of how many: what the wiki says of a place or of a doubt ("Unknown", "Ground Spawn", "Drops from low-level humanoids", "Others?")
+_NOTE_WORDS = re.compile(r"\b(?:unknown|somewhere|which|who|maybe|other|others|still|confirmed|suspected|npcs?|mobs|drop(?:s|ped|ping)?|spawn(?:s|ed|ing)?)\b", re.IGNORECASE)
+_SENTENCE = re.compile(r"\?|[.!;:](?: |$)")
+_REMARK = re.compile(r"\s*\(([^()]*)\)\s*$")  # a bracket at the end of an entry
+_DOUBT = re.compile(r"\s*\?+\s*$")  # a doubt mark at the end of an entry
+
+
+def utf16_len(text: str) -> int:
+    """The length of a text in UTF-16 units, which is what a JavaScript string's ``length`` counts (an emoji is two, and one character of Python)."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def is_creature_name(text: str) -> bool:
+    """Whether a text is a creature name and not a wiki note ("?", "Various (50+)", "May drop off of any mob in The Hole.", ", room past trap", "Unknown", "Ground Spawn"): it begins with a letter, a digit or
+    a backtick, is at most :data:`NAME_MOST` UTF-16 units, holds no comma and space (the names of a zone are told apart by it) and no sentence punctuation (a question mark, or a full stop, colon, semicolon or
+    exclamation mark before a space or the end), and has no word that says many (various, any, every, most, random, all, many, mobs, NPCs) and none that makes it a note (unknown, somewhere, which, who,
+    maybe, other, others, still, confirmed, suspected, and drop, spawn and their forms). It is judged on what :func:`read_creature` leaves of an entry."""
+    return (
+        bool(text)
+        and (text[0].isalpha() or text[0].isdigit() or text[0] == "`")
+        and utf16_len(text) <= NAME_MOST
+        and ", " not in text
+        and _SENTENCE.search(text) is None
+        and _SAYS_MANY.search(text) is None
+        and _NOTE_WORDS.search(text) is None
+    )
+
+
+def read_creature(entry: str) -> tuple[str | None, bool]:
+    """What an entry of the catalog's list of creatures is: ``(name, says_many)``. A doubt mark and a bracket at the end are not part of the name, in whatever order they come and however many (``Chetari?``
+    is Chetari, ``First Mate Morgan (?)`` and ``First Mate Morgan ?`` are First Mate Morgan, ``Dragoon M`Nyl (Classic?)`` is Dragoon M`Nyl, ``an undead sprite spook (Event mob)`` is an undead sprite spook), and
+    a bracket whose words say many (various, any, every, most, random, all) makes ``says_many`` true. What is left is the name if it passes :func:`is_creature_name`; else the entry is a note, with no name, and
+    it says many if it has a word that does (``Newbie Mobs``, ``almost every NPC``, ``Rare drop from most mobs``) and nothing if it does not (``Unknown``, ``Ground Spawn``, ``Drops from low-level humanoids``)."""
+    says_many = False
+    text = entry
+    while True:
+        before = text
+        text = _DOUBT.sub("", text)
+        remark = _REMARK.search(text)
+        if remark is not None:
+            says_many = says_many or _REMARK_SAYS_MANY.search(remark.group(1)) is not None
+            text = text[: remark.start()]
+        if text == before:
+            break
+    if is_creature_name(text):
+        return text, says_many
+    return None, says_many or _SAYS_MANY.search(text) is not None
+
+
+def drop_zones(drops: Sequence[Mapping[str, Any]]) -> list[tuple[str, list[str]]]:
+    """The zones of the ``sources.drops`` of a catalog item with the creatures that drop it in each, as ``(zone, creatures)``: a zone in the order it first comes (the catalog lists a zone twice
+    now and then, with different creatures: those are one zone, its creatures joined, none twice, as the catalog spells them). A drop with no zone is ``""``. The creatures are the catalog's entries as
+    they are, wiki notes among them: :func:`zone_mobs` tells them from names."""
+    zones: dict[str, list[str]] = {}
+    for drop in drops:
+        mobs = zones.setdefault(drop["zone"] or "", [])
+        mobs.extend(name for name in drop["npcs"] if name not in mobs)
+    return list(zones.items())
+
+
+def zone_mobs(zone: str, creatures: Sequence[str]) -> list[str] | int:
+    """What a zone says of who drops the item there, from the catalog's entries (:func:`drop_zones`): the list of the one or two names (:func:`read_creature`) when their words fit, ``1`` for ``various`` and ``0``
+    for the zone alone. Names equal but for their case are one (the first spelling is kept). A note that says many (:func:`read_creature`) makes the zone various; any other note is left out. More than
+    :data:`MOBS_NAMED` names, or two that do not fit together, are various; one that does not fit, or none, leave the zone alone. What fits is :data:`MOBS_BRACKET` UTF-16 units of words, and what the zone leaves
+    of the :data:`SOURCE_LIMIT` of the column (the zone, a space and two brackets, and the words); ``various`` must fit too, and when it does not (a zone of over 50 characters) the zone stands alone. This is
+    the table's ``source.mobs`` entry for the zone."""
+    names: list[str] = []
+    says_many = False
+    for entry in creatures:
+        name, says = read_creature(entry)
+        says_many = says_many or says
+        if name is not None and name.casefold() not in {kept.casefold() for kept in names}:
+            names.append(name)
+
+    def fits(words: str) -> bool:
+        return utf16_len(words) <= MOBS_BRACKET and len(zone) + len(" ()") + len(words) <= SOURCE_LIMIT
+
+    if says_many or len(names) > MOBS_NAMED:
+        return 1 if fits(VARIOUS) else 0
+    if names and fits(", ".join(names)):
+        return names
+    return 1 if len(names) == MOBS_NAMED and fits(VARIOUS) else 0
+
+
+def mob_words(mark: list[str] | int) -> str:
+    """What follows the zone, from what :func:`zone_mobs` says: the names joined by a comma, ``various``, or nothing."""
+    return ", ".join(mark) if isinstance(mark, list) else VARIOUS if mark else ""
+
+
+def zone_text(zone: str, creatures: Sequence[str]) -> str:
+    """A zone and the creatures that drop the item there (:func:`zone_mobs`, :func:`mob_words`): ``Plane of Hate (Innoruuk)``, ``Plane of Fear (various)``, ``Lower Guk`` for none."""
+    words = mob_words(zone_mobs(zone, creatures))
+    return f"{zone} ({words})" if words else zone
+
+
+def _drop_text(zone: str, creatures: Sequence[str]) -> str:
+    """The Source column's words for a drop: the rule's, with ``a drop`` for no zone. The room of the names is the column's, so :func:`_cut` cuts only a zone that is longer than the column by itself."""
+    return zone_text(zone or "a drop", creatures)
 
 
 def _vendor_text(vendor: Mapping[str, Any]) -> str:
@@ -324,19 +433,13 @@ def _cut(text: str) -> str:
     return text if len(text) <= SOURCE_LIMIT else text[: SOURCE_LIMIT - 3] + "..."
 
 
-def source_texts(item: Mapping[str, Any], live: Sequence[str] | set[str] | None = None) -> list[tuple[str, str]]:
-    """Every source of an item, each in the words of the Source column, as ``(kind, text)`` with the kind ``drop``, ``quest``, ``vendor``, ``craft`` or ``forage``, in the order of the column's own choice:
-    the first is the text :func:`source_summary` says, and the others follow in the order it would take them if the ones before were not there. No text is there twice, and each is cut to
-    :data:`SOURCE_LIMIT` characters as the column's is. The words of one source are the ones the column uses (a drop is its zone and the first creature that drops it, a quest the label its link had, a
-    vendor its zone or else its name, a recipe its container, foraging its zone).
-
-    ``live`` is as for :func:`source_summary`: the drops in a live zone come first, then, for each kind that is live (``quest``, ``vendor``, ``craft``, ``foraged``), its sources; then the drops, the quests, the
-    vendors, the recipes and the foraged zones (a live zone first) that are left."""
+def _texts(item: Mapping[str, Any], live: Sequence[str] | set[str] | None, drop_texts: Sequence[tuple[str | None, str]]) -> list[tuple[str, str]]:
+    """The texts of :func:`source_texts` for the given texts of the drops, ``(zone, text)`` in the order of the catalog (the words of a drop are all that the rule of who drops an item changed)."""
     if live is None:
         live = {r["code"][len("live-source:"):] for r in item["evidence"]["reasons"] if r["code"].startswith("live-source:")}
     live = set(live)
     sources = item["sources"]
-    drops, quests, vendors, crafted = sources["drops"], sources["quests"], sources["sold_by"], sources["crafted"]
+    quests, vendors, crafted = sources["quests"], sources["sold_by"], sources["crafted"]
     foraged = [entry["zone"] for entry in sources.get("foraged") or ()]
     labels: dict[str, str] = {}
     for entry in sources.get("quest_labels") or ():
@@ -345,11 +448,11 @@ def source_texts(item: Mapping[str, Any], live: Sequence[str] | set[str] | None 
     vendor_texts = [("vendor", _vendor_text(vendor)) for vendor in vendors]
     craft_texts = [("craft", _craft_text(recipe)) for recipe in crafted]
     forage_texts = [("forage", _forage_text(zone)) for zone in sorted(foraged, key=lambda zone: zone not in live)]  # (a live zone first; the sort keeps the order of the rest)
-    ordered = [("drop", _drop_text(drop)) for drop in drops if drop["zone"] in live]
+    ordered = [("drop", text) for zone, text in drop_texts if zone in live]
     for kind, found in (("quest", quest_texts), ("vendor", vendor_texts), ("craft", craft_texts), ("foraged", forage_texts)):
         if found and kind in live:
             ordered += found
-    ordered += [("drop", _drop_text(drop)) for drop in drops] + quest_texts + vendor_texts + craft_texts + forage_texts
+    ordered += [("drop", text) for _, text in drop_texts] + quest_texts + vendor_texts + craft_texts + forage_texts
     seen: set[str] = set()
     texts: list[tuple[str, str]] = []
     for kind, text in ordered:
@@ -358,6 +461,26 @@ def source_texts(item: Mapping[str, Any], live: Sequence[str] | set[str] | None 
             seen.add(text)
             texts.append((kind, text))
     return texts
+
+
+def source_texts(item: Mapping[str, Any], live: Sequence[str] | set[str] | None = None) -> list[tuple[str, str]]:
+    """Every source of an item, each in the words of the Source column, as ``(kind, text)`` with the kind ``drop``, ``quest``, ``vendor``, ``craft`` or ``forage``, in the order of the column's own choice:
+    the first is the text :func:`source_summary` says, and the others follow in the order it would take them if the ones before were not there. No text is there twice, and each is cut to
+    :data:`SOURCE_LIMIT` characters as the column's is. The words of one source are the ones the column uses (a drop is its zone and, after it, the creatures that drop it there by :func:`zone_mobs`, a quest the label its link had, a
+    vendor its zone or else its name, a recipe its container, foraging its zone).
+
+    ``live`` is as for :func:`source_summary`: the drops in a live zone come first, then, for each kind that is live (``quest``, ``vendor``, ``craft``, ``foraged``), its sources; then the drops, the quests, the
+    vendors, the recipes and the foraged zones (a live zone first) that are left."""
+    return _texts(item, live, [(zone, _drop_text(zone, creatures)) for zone, creatures in drop_zones(item["sources"]["drops"])])  # (a zone is one drop text, whatever the number of entries the catalog has for it)
+
+
+def source_summary_of_earlier_releases(item: Mapping[str, Any], live: Sequence[str] | set[str] | None = None) -> str:
+    """The Source column's text as the releases before the rule of who drops an item wrote it (up to the release of 2026-11-24): a drop is its zone and the first creature of each entry of the catalog, one
+    text for each entry. The build still takes this text from the shards of those releases (``site.build.check_source_column``); this function, and that, go when the next data release is published."""
+    drops = item["sources"]["drops"]
+    first = [(drop["zone"], f"{drop['zone'] or 'a drop'} ({drop['npcs'][0]})" if drop["npcs"] else drop["zone"] or "a drop") for drop in drops]
+    found = _texts(item, live, first)
+    return found[0][1] if found else ""
 
 
 def source_summary(item: Mapping[str, Any], live: Sequence[str] | set[str] | None = None) -> str:

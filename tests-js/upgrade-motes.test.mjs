@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bestBuffsOfKit, loadKitBundle, moteWalkOf, valueOfKit } from "../pipeline/trioforge/site/static/engine/kitvalue.js";
 import { readItemTable } from "../pipeline/trioforge/site/static/engine/items.js";
 import { parseManifest } from "../pipeline/trioforge/site/static/engine/manifest.js";
@@ -47,6 +47,14 @@ const serveShards = (url) => {
   const name = String(url).replace("/data/pal-mnk-ber/", "").replace(".json", "");
   return new Response(JSON.stringify(dataFile(name)), { status: 200, headers: { "content-type": "application/json" } });
 };
+
+// The panel carries a run on in slices of 12 ms of the clock it is given (window.performance.now: motes.js, pump) and gives the page a turn between two slices. A machine that is busy ends a slice
+// earlier, so a short run that is one slice when the machine is idle came in two or three, and a test that read the list right after it typed a number, or the end of the list right after
+// its last line, read half of a run; with every other test of the suite running at once it also meant a hop of the page for each slice, which took seconds. The clock of a test therefore
+// stands still, which carries a run to its end in one slice whatever the load; the tests that are about the slices say their own clock (`slowClock`, and the one of "does not draw what a run").
+beforeEach(() => {
+  vi.spyOn(window.performance, "now").mockReturnValue(0);
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -440,6 +448,30 @@ function mountPanel({ view = {}, evaluator = EVALUATOR } = {}) {
 }
 
 describe("a view that has no published kit", () => {
+  it("is not offered for a count of reincarnations either, and the words say what can help: no reincarnations", async () => {
+    const { setView } = mountPanel();
+    tickBox();
+    await waitFor(() => expect(lines()).toHaveLength(120));
+    setView({ reincarnations: 3 });
+    await waitFor(() => expect(text("#upgrade-motes-state")).toBe("The kit shown here is the optimizer's answer for these settings, not a published one. Choose your gear, or the own or group buffs with the role's own weights and no reincarnations."));
+    expect(lines()).toEqual([]);
+    setView({ reincarnations: undefined });
+    await waitFor(() => expect(lines()).toHaveLength(120));
+  });
+
+  it("is not offered for a backstab requirement either: the kit shown is the optimizer's answer for it, and the words name what can help", async () => {
+    const { setView } = mountPanel({ view: { backstab: "any" } }); // (opened with the requirement: no order is worked out for it, so the test costs one list, the last)
+    tickBox();
+    await waitFor(() => expect(text("#upgrade-motes-state")).toBe("The kit shown here is the optimizer's answer for these settings, not a published one. Choose your gear, or the own or group buffs with the role's own weights and no backstab requirement."));
+    expect(lines()).toEqual([]);
+    setView({ reincarnations: 2 });
+    await waitFor(() => expect(text("#upgrade-motes-state")).toBe("The kit shown here is the optimizer's answer for these settings, not a published one. Choose your gear, or the own or group buffs with the role's own weights, no reincarnations and no backstab requirement.")); // (the list style of the page's other notes: "a, b and c")
+    setView({ backstab: undefined });
+    await waitFor(() => expect(text("#upgrade-motes-state")).toMatch(/and no reincarnations\.$/));
+    setView({ reincarnations: undefined });
+    await waitFor(() => expect(lines()).toHaveLength(120));
+  });
+
   it("is not offered for custom weights, or for buffs other than the own and the group ones, where Wear this shows the optimizer's answer", async () => {
     const { setView } = mountPanel();
     tickBox();

@@ -15,7 +15,7 @@ const PORT = Number(process.env.TRIOFORGE_PREVIEW_PORT ?? 8788);
 export const ORIGIN = `http://127.0.0.1:${PORT}`;
 // the section Effects to exalt needs the two files of the effects layer, which the fixture results (made before the layer) do not have: a second preview is built from a copy of them that has
 // them (scripts/preview.mjs, TRIOFORGE_PREVIEW_EXALT=1; real results have the files and are used as they are), and only tests-e2e/exalt.spec.mjs uses it.
-// Each preview builds into a folder of its own (site/dist-e2e, site/dist-exalt, site/dist-analytics), never into site/dist, which holds only what `python -m trioforge.site.build --out site/dist` writes.
+// Each preview builds into a folder of its own (site/dist-e2e, site/dist-exalt, site/dist-analytics, site/dist-catalog), never into site/dist, which holds only what `python -m trioforge.site.build --out site/dist` writes.
 const EXALT_PORT = Number(process.env.TRIOFORGE_PREVIEW_EXALT_PORT ?? PORT + 1);
 export const EXALT_ORIGIN = `http://127.0.0.1:${EXALT_PORT}`;
 
@@ -23,6 +23,11 @@ export const EXALT_ORIGIN = `http://127.0.0.1:${EXALT_PORT}`;
 const ANALYTICS_PORT = Number(process.env.TRIOFORGE_PREVIEW_ANALYTICS_PORT ?? PORT + 2);
 export const ANALYTICS_ORIGIN = `http://127.0.0.1:${ANALYTICS_PORT}`;
 export const ANALYTICS_TOKEN = "0123456789abcdef0123456789abcdef";
+
+// the fourth preview is the fixture made from a small catalog of its own (pipeline/tests/preview_catalog.py, TRIOFORGE_PREVIEW_CATALOG=1 for scripts/preview.mjs), so that the page of an item names who drops it:
+// only tests-e2e/item-creatures.spec.mjs uses it. It is always that generated fixture, whatever TRIOFORGE_RESULTS says (scripts/preview-plan.mjs: resultsChoice).
+const CATALOG_PORT = Number(process.env.TRIOFORGE_PREVIEW_CATALOG_PORT ?? PORT + 3);
+export const CATALOG_ORIGIN = `http://127.0.0.1:${CATALOG_PORT}`;
 
 const WINDOWS = { desktop: { width: 1280, height: 900 }, phone: { width: 360, height: 740 } };
 const matrix = Object.entries(WINDOWS).flatMap(([size, viewport]) =>
@@ -78,6 +83,13 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 180_000,
       env: { TRIOFORGE_PREVIEW_PORT: String(ANALYTICS_PORT), TRIOFORGE_PREVIEW_ANALYTICS_TOKEN: ANALYTICS_TOKEN, TRIOFORGE_PREVIEW_DIST: "site/dist-analytics" },
+    },
+    {
+      command: "node scripts/preview.mjs",
+      url: `${CATALOG_ORIGIN}/`,
+      reuseExistingServer: false,
+      timeout: 180_000,
+      env: { TRIOFORGE_PREVIEW_PORT: String(CATALOG_PORT), TRIOFORGE_PREVIEW_CATALOG: "1", TRIOFORGE_PREVIEW_DIST: "site/dist-catalog" },
     },
   ],
 });

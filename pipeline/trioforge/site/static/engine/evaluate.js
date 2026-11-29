@@ -117,9 +117,9 @@ export const CONSTANTS = Object.freeze({
 });
 
 const STAT_CAP = CONSTANTS.statCap;
-const POOLS_COUNTED = Number(CONSTANTS.poolsCounted.numerator);
 /** The cap of a stat on its own (STR for attack, AGI for evasion, CHA): one slope up to the cap, none after. */
 const CAPPED = curve([STAT_CAP], [ONE, ZERO]);
+const POOLS_COUNTED = Number(CONSTANTS.poolsCounted.numerator);
 /** DEX: a point a point to the knee and on to the cap (the client has no break at 255 for it), none after. */
 const DEX_CURVE = curve([CONSTANTS.statKnee, STAT_CAP], [ONE, CONSTANTS.dexPastKnee, ZERO]);
 const FOUR = q(4n);
@@ -263,6 +263,26 @@ function wholeNumber(value, where) {
 const whole = (count) => (count === 0 ? ZERO : new Rational(BigInt(count)));
 const smaller = (a, b) => (a.compare(b) <= 0 ? a : b);
 const larger = (a, b) => (a.compare(b) >= 0 ? a : b);
+
+// ---- the stat cap of a player who has reincarnated ---------------------------------------------------------------------------------------
+
+/**
+ * What an attribute total counts as, with no integer floor (`counted_stat` of formulas.py): the total up to the cap of the profile, and the cap and the share of what is past it after. With no
+ * reincarnation the share is 0 and the total stops at 510. `total` is a Rational.
+ *
+ * The rule of the cap of a player who has reincarnated is pipeline/trioforge/model/reincarnation.py's, and a test holds the numbers below to it (they are not in CONSTANTS, which the bundle exports and
+ * holds equal to the formulas module: a page that has not reincarnated needs none of them): the cap of every attribute is the hard cap and 10 more for each reincarnation, never above 1000, and from the
+ * first reincarnation on a total past it counts a fifth of what is past it (`statCap` and `pastShare` of the profile, below).
+ */
+export function countedStat(p, total) {
+  return total.compare(p.statCap) <= 0 ? total : p.statCap.add(p.pastShare.mul(total.sub(p.statCap)));
+}
+
+/**
+ * The value of a curve of an attribute that stops at the cap, at the total of it (`_stat_pwl` of formulas.py): the curve of what the total counts as, which for a profile that has reincarnated goes on
+ * at its last slope (its stop at the cap taken off), and is the curve itself for none (what counts stops at 510 of itself).
+ */
+const statValue = (p, total, base) => (p.pastShare.sign() === 0 ? pwl(total, base) : pwl(countedStat(p, total), curve(base.breaks.slice(0, -1), base.slopes.slice(0, -1))));
 
 // ---- the profile -----------------------------------------------------------------------------------------------------------------------
 
@@ -410,6 +430,11 @@ function compileProfile(raw) {
   if (bandsRaw === undefined) throw new EvaluateError("profile.bands must be null or the bands of WIS and INT");
   const bands = bandsRaw === null ? CONSTANTS.manaBands : validBands(bandsRaw, "profile.bands");
 
+  // the number of reincarnations of the player (`reincarnations` of formulas.py); a profile written without it has none: the hard cap of 510
+  // (a count that is not a whole number from 0 is the caller's: the page offers 0 to 16 and the protocol holds a request to that, and Python's profile refuses the rest; and a custom curve of the WIS and INT bands must stop
+  // at the cap to be raised with it, as Python's profile says: the profiles of the bundle have none)
+  const reincarnations = own(raw, "reincarnations") ?? 0;
+
   const weightAc = weight("AC");
   // frozen all through: the compiled profile is remembered for a frozen profile and shared by every reader of it (the evaluator and the MILP builder), so
   // a list that one of them could assign to would change what the next one reads
@@ -435,6 +460,8 @@ function compileProfile(raw) {
     regenCaps: Object.freeze(regenCaps),
     resistCap,
     bands,
+    statCap: smaller(STAT_CAP.add(q(10n * BigInt(reincarnations))), q(1000n)), // min(510 + 10 n, 1000)
+    pastShare: reincarnations ? q(1n, 5n) : ZERO,
     weights: Object.freeze({
       HP: weight("HP"),
       MANA: weight("MANA"),
@@ -821,7 +848,7 @@ export function evaluate(profile, kit, buffsChosen, options) {
   const total = ATTRIBUTE_COMPONENT.map((component, index) => p.naked[index].add(buff[component]).add(gear[component]));
 
   // HP, mana and END: the two largest pools of each count, and flat points are added whole
-  const effectiveSta = pwl(total[STA], CONSTANTS.staCurve);
+  const effectiveSta = statValue(p, total[STA], CONSTANTS.staCurve);
   const hpPools = p.pools.HP;
   const hp = topPools(hpPools, hpPools.map((pool) => pool.base5.add(pool.fac.mul(effectiveSta))));
   const hpTotal = hp.sum.add(gear[HP]).add(buff[HP]);
@@ -833,7 +860,7 @@ export function evaluate(profile, kit, buffsChosen, options) {
     const converted = [null, null]; // WIS, INT: each only when a pool reads it
     const read = (isWis) => {
       const slot = isWis ? 0 : 1;
-      if (converted[slot] === null) converted[slot] = pwl(isWis ? total[WIS] : total[INT], p.bands);
+      if (converted[slot] === null) converted[slot] = statValue(p, isWis ? total[WIS] : total[INT], p.bands);
       return converted[slot];
     };
     const mana = topPools(manaPools, manaPools.map((pool) => pool.base.add(pool.fac.mul(read(pool.wis)))));
@@ -842,7 +869,7 @@ export function evaluate(profile, kit, buffsChosen, options) {
   }
 
   let statSum = ZERO;
-  for (const index of [STR, STA, DEX, AGI]) statSum = statSum.add(smaller(total[index], STAT_CAP));
+  for (const index of [STR, STA, DEX, AGI]) statSum = statSum.add(countedStat(p, total[index]));
   const endAverage = statSum.div(FOUR);
   const endConverted = pwl(endAverage, CONSTANTS.endCurve);
   const endPools = p.pools.END;
@@ -862,14 +889,14 @@ export function evaluate(profile, kit, buffsChosen, options) {
     .mul(wornAc.add(shieldAc))
     .add(p.defenseTerm)
     .add(buff[AC].div(sheetConstants.spellAcDiv))
-    .add(smaller(total[AGI], STAT_CAP).div(sheetConstants.agiDiv).mul(p.agiShare))
+    .add(countedStat(p, total[AGI]).div(sheetConstants.agiDiv).mul(p.agiShare))
     .add(insideBonus);
   const y = p.softcapFloor.add(shieldAc);
   const past = p.rate.mul(x).add(p.otherRate.mul(y));
   const capped = smaller(x, past);
 
   // the other terms
-  const attack = CONSTANTS.strToAtk.mul(pwl(total[STR], CAPPED)).add(gear[ATK]).add(buff[ATK]);
+  const attack = CONSTANTS.strToAtk.mul(statValue(p, total[STR], CAPPED)).add(gear[ATK]).add(buff[ATK]);
   const spell = buff[HASTE].add(p.hasteBonus); // the spell haste and the flat haste of Unbound Alacrity
   const wornCounted = smaller(whole(bestHaste), larger(ZERO, p.hasteCap.sub(spell)));
   const hasteCounted = smaller(spell, p.hasteCap).add(wornCounted);
@@ -918,13 +945,13 @@ export function evaluate(profile, kit, buffsChosen, options) {
     MANA: w.MANA.mul(manaTotal),
     END: w.END.mul(endTotal),
     AC: p.perSheetPoint.mul(capped),
-    EVASION: p.evasion.mul(pwl(total[AGI], CAPPED)).mul(p.agiShare),
+    EVASION: p.evasion.mul(statValue(p, total[AGI], CAPPED)).mul(p.agiShare),
     ATK: w.ATK.mul(attack),
-    DEX: w.DEX.mul(pwl(total[DEX], DEX_CURVE)),
+    DEX: w.DEX.mul(statValue(p, total[DEX], DEX_CURVE)),
     HASTE: w.HASTE.mul(hasteCounted),
     REGEN: regenPart,
     RESISTS: resistPart,
-    CHA: w.CHA.mul(pwl(total[CHA], CAPPED)),
+    CHA: w.CHA.mul(statValue(p, total[CHA], CAPPED)),
     WEAPON: weaponPart,
     MONK: p.perSheetPoint.mul(topMonk),
     IKSAR: p.perSheetPoint.mul(topIksar),

@@ -81,6 +81,7 @@ from typing import Any, NoReturn
 
 from trioforge.classes import CLASS_CODES
 from trioforge.data.jsonio import JsonFileError, loads_strict, render
+from trioforge.model import weapons
 from trioforge.model.roles import POOL_ROLES, opening_role
 from trioforge.oldresults import current_rules_version, stale
 
@@ -111,6 +112,7 @@ __all__ = [
     "KEY_PATTERN",
     "Meta",
     "OTHER_SLOTS",
+    "PIERCING_SKILLS",
     "PLACES",
     "RACE_CODES",
     "RECORD_LIMITS",
@@ -147,6 +149,7 @@ __all__ = [
     "load_trio",
     "check_icon_names",
     "icon_table",
+    "is_rogue_piercer",
     "site_effects_json",
     "site_icons_json",
     "site_exalt_json",
@@ -184,6 +187,20 @@ EVIDENCE = ("strict", "wiki")
 BUFFS = ("own", "group")
 TIER_RULES = ("drop", "fixed0", "spell")
 MAX_TIER = 10
+#: the weapon skills of the item table that are piercing weapons for the backstab: both labels the catalog has for them ("Piercing" and "1H Piercing"); a two-hander ("2H Piercing") is not one. They are the
+#: model's (:data:`trioforge.model.weapons.PIERCING_SKILLS`). The page code holds the same two words for the item table of an answer of the optimizer (``ui/weights.js``), and a test holds them equal
+PIERCING_SKILLS = frozenset(weapons.PIERCING_SKILLS)
+
+
+def is_rogue_piercer(record: Mapping[str, Any], defaults: Mapping[str, Any]) -> bool:
+    """Whether an item of the item table (a record, with the ``defaults`` of the table for what it leaves out) is a piercing weapon for the backstab as the model reads an item
+    (:func:`trioforge.model.weapons.is_piercer`): a weapon with a damage and a delay on its page, of one of :data:`PIERCING_SKILLS`, that a Rogue can use (``ALL`` in its classes, or the Rogue's code).
+    The backstab is the Rogue's, so a piercer that only another class of the trio can wield is not one. The line about the backstab, the files of the browser and the optimizer's answer all use this one rule."""
+    weapon = record.get("weapon", defaults.get("weapon"))
+    if not isinstance(weapon, Mapping) or weapon.get("skill") not in PIERCING_SKILLS or weapon.get("dmg") is None or weapon.get("delay") is None:
+        return False
+    classes = record.get("classes", defaults.get("classes", ["ALL"]))
+    return "ALL" in classes or weapons.BACKSTAB_CLASS in classes
 MAX_HASTE = 1000
 MAX_TOTAL = 10_000_000  # a total is a signed whole number below this in size
 KIT_SIZE = len(SLOT_INSTANCES)
@@ -1400,15 +1417,18 @@ def _names(file: _File, record: Mapping[str, Any], where: str, name: str, *, lea
 
 def _source(file: _File, source: Any, where: str) -> None:
     """The source of an item as the exporter writes it (items.js ``checkSource``): lists of one to the most it keeps of the zones it drops in, is sold
-    in and is foraged in and of its quests, none twice, texts of at most 200 characters; a count of recipes; and in ``more`` how many places did not fit
-    in a list that is full."""
-    places = _browser().SOURCE_PLACES
+    in and is foraged in and of its quests, none twice, texts of at most 200 characters; a count of recipes; in ``more`` how many places did not fit
+    in a list that is full; and with ``drops``, ``mobs``: one entry for each of its zones, what the rule of who drops an item decided for the zone (``precompute.shards.zone_mobs``): the list of the
+    one or two creature names (each at most 40 UTF-16 units, with no comma and space in it, none twice, 44 units together, counted as the browser's reader counts a string's length), ``1`` for "various" or ``0`` for the zone alone; the field is left out when
+    no entry names anyone or says various."""
+    browser = _browser()
+    places = browser.SOURCE_PLACES
     where = f"{where}.source"
     source = file.mapping(source, where)
     if not source:
         file.fail(where, "has nothing in it")
     for key in source:
-        if key not in places and key not in ("crafted", "more"):
+        if key not in places and key not in ("crafted", "more", "mobs"):
             file.fail(where, "has a part that is not allowed")
     for kind, most in places.items():
         if kind not in source:
@@ -1420,6 +1440,26 @@ def _source(file: _File, source: Any, where: str) -> None:
             file.text(entry, f"{where}.{kind}[{n}]", limit=RECORD_LIMITS["sourceText"])
         if len(set(names)) != len(names):
             file.fail(f"{where}.{kind}", "names a place twice")
+    if "mobs" in source:
+        marks = file.sequence(source["mobs"], f"{where}.mobs")
+        if "drops" not in source or len(marks) != len(source["drops"]):
+            file.fail(f"{where}.mobs", "must have one entry for each zone in drops")
+        for n, mark in enumerate(marks):
+            if not isinstance(mark, list):
+                file.whole(mark, f"{where}.mobs[{n}]", 0, 1)  # (0: none named; 1: more than the most it names: "various")
+                continue
+            if not 1 <= len(mark) <= browser.SOURCE_MOBS:
+                file.fail(f"{where}.mobs[{n}]", f"must name 1 to {browser.SOURCE_MOBS} creatures, or be 0 or 1")
+            for m, name in enumerate(mark):
+                file.text(name, f"{where}.mobs[{n}][{m}]", limit=RECORD_LIMITS["sourceText"])
+                if not name.strip() or ", " in name or browser.utf16_len(name) > browser.SOURCE_MOB_NAME:
+                    file.fail(f"{where}.mobs[{n}][{m}]", f"must be a name: not only spaces, at most {browser.SOURCE_MOB_NAME} UTF-16 units, and with no comma and space in it")
+            if len(set(mark)) != len(mark):
+                file.fail(f"{where}.mobs[{n}]", "names a creature twice")
+            if browser.utf16_len(", ".join(mark)) > browser.SOURCE_MOB_WORDS:
+                file.fail(f"{where}.mobs[{n}]", f"names take more than {browser.SOURCE_MOB_WORDS} UTF-16 units together")
+    if "mobs" in source and not any(source["mobs"]):
+        file.fail(f"{where}.mobs", "names no one and says no various: it is left out then")
     if "crafted" in source:
         file.whole(source["crafted"], f"{where}.crafted", 1, MAX_AMOUNT)
     if "more" in source:
@@ -2048,7 +2088,8 @@ def site_exalt_json(exalt: Exalt, slug: str, items_doc: Mapping[str, Any], credi
 #               "items": [[key, name, tier rule, arrival (a tier, or null for a
 #               summoned item), source, evidence, [deity names], [stats at each of stat_tiers: the text of a row of Wear this]]...], "kits": [[22 item indexes]...],
 #               "totals": [[ac, hp, mana, end, haste, atk, 5 resists, 3 regen]...],
-#               "rows": [[race, role, tier, setup, kit, F, gain, totals, haste assumed]...]}
+#               "rows": [[race, role, tier, setup, kit, F, gain, totals, haste assumed]...],
+#               "piercing" (only in a file of a trio with a Rogue): [the places in "items" of the piercing weapons...]}
 #              (the optional buff ids and the solver's options are not sent: no page uses them)
 #   runner-ups {"v": 2, ..., "role", "tiers": [tier...], "items": [item...], "views": [[tier, race, setup, [22 lists of [item, delta]]]...]}
 #              one file for each role, with every tier of the run in it and one table of items, fetched the first time a view of that
@@ -2146,13 +2187,18 @@ def _credited(credit: Credit) -> dict[str, Any]:
     return {"release": credit.release, "license": credit.license, "attribution": credit.attribution}
 
 
-def site_shard_json(shard: Shard, credit: Credit, lines: Callable[[str, int], str] | None = None, icons: ItemIcons | None = None) -> str:
+def site_shard_json(
+    shard: Shard, credit: Credit, lines: Callable[[str, int], str] | None = None, icons: ItemIcons | None = None, piercing: Callable[[str], bool] | None = None
+) -> str:
     """The shard as the browser fetches it. Kits and totals are deduplicated, items numbered by first use.
 
     ``lines`` (an item key and a tier to the stats of that item at that tier, as a row of Wear this says them) adds ``stat_tiers`` (the tiers of the shard) and, as the last
     entry of each item, its stats at each of them, so that the page can show the stats of any view the shard answers. ``icons`` adds the pictures the rows draw: ``icons`` (the names of those
     the items and the places use), ``ic`` (one character for each item, in the order of ``items``: its own picture) and ``pl`` (one for each
-    of the 22 places), each a place in ``icons`` or ``-``."""
+    of the 22 places), each a place in ``icons`` or ``-``.
+
+    ``piercing`` (an item key to whether the item is a piercing weapon, :data:`PIERCING_SKILLS`) adds ``piercing``, after ``rows``: the places in ``items`` of the items that are, which the page of a trio with a
+    Rogue reads for the line about the backstab (the stats a row says do not tell the skill, and the item table is the optimizer's to load). A file made without it has no such key."""
     item_index: dict[str, int] = {}
     items: list[Item] = []
     kit_index: dict[tuple[int, ...], int] = {}
@@ -2191,6 +2237,7 @@ def site_shard_json(shard: Shard, credit: Credit, lines: Callable[[str, int], st
         "kits": kits,
         "totals": [_totals_row(t) for t in totals],
         "rows": rows,
+        **({} if piercing is None else {"piercing": [at for at, item in enumerate(items) if piercing(item.key)]}),
         **({} if icons is None else _icon_fields([item.key for item in items], icons)),
     }
     return render(document, per_line=("items", "kits", "totals", "rows"))
