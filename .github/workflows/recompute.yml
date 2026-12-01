@@ -1,0 +1,140 @@
+# The kit batch (python -m trioforge.precompute) for chosen trios, on GitHub's standard runners. Started by hand and by nothing else: the repository is public, so the runners cost nothing.
+# Every action is pinned to a full commit SHA; the trailing comment names the tag. Change the SHA and the comment together.
+#
+# The first job (prepare) makes the matrix, one job for each share of the trios. Each job of the matrix runs the batch for its trios, one after the other, with 4 processes (the 4 vCPUs of a runner),
+# and uploads the folders of the trios it finished as the artifact results-NNN and a small report as report-NNN. The last job writes the summary of the run. All the logic is in
+# pipeline/trioforge/recompute.py, which is tested; the steps below only call it.
+#
+# The inputs of a person never stand in a shell line: they reach the code through env, and the module checks each against the list of the 560 trios before it uses it. No secret is used, and
+# none could be: the private seen flags (evidence strict) are not on GitHub. A job is held to 30 minutes by the rules of this repository, so it ends its own batch before that and says so.
+#
+# Start it with scripts/recompute_remote.py (see CONTRIBUTING.md), or from the Actions page of the repository.
+name: recompute
+run-name: recompute ${{ inputs.request }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      trios:
+        description: "Which trios: all, a slice of the list of 560 such as 0-255 (both ends in it), or slugs joined by commas such as war-clr-pal,war-clr-rng"
+        required: true
+        type: string
+      tiers:
+        description: "The scope of the run, such as 0,4,10 (it must have 4). Empty: the scope of the batch itself (0,4,10; every tier for pal-mnk-ber)"
+        required: false
+        default: ""
+        type: string
+      evidence:
+        description: "The evidence level. strict needs the private seen flags, which are not on GitHub: it is refused"
+        required: true
+        default: wiki
+        type: choice
+        options:
+          - wiki
+          - strict
+      per_job:
+        description: "How many trios one job takes (1 to 4; a trio takes a good part of the 30 minutes of a job)"
+        required: false
+        default: "1"
+        type: string
+      request:
+        description: "A tag that the local driver sets so that it finds the run it started. Leave empty by hand"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+# Two runs do not overlap: one that is started while another runs waits for it.
+concurrency:
+  group: recompute
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.prepare.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Nothing is installed: the module uses the standard library only.
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - id: prepare
+        run: python -m trioforge.recompute prepare
+        env:
+          PYTHONPATH: pipeline
+          RECOMPUTE_TRIOS: ${{ inputs.trios }}
+          RECOMPUTE_TIERS: ${{ inputs.tiers }}
+          RECOMPUTE_EVIDENCE: ${{ inputs.evidence }}
+          RECOMPUTE_PER_JOB: ${{ inputs.per_job }}
+
+  batch:
+    name: batch ${{ matrix.job }} (${{ matrix.name }})
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      # A trio that fails does not stop the others: the summary names it.
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --require-hashes -r requirements.lock
+      # The batch of each trio of the job, with 4 processes. The job stops starting trios when its time is used up and writes build/job-report.json whatever happened to a trio.
+      - name: Run the batch for the trios of this job
+        run: python -m trioforge.recompute run --out build/results --report build/job-report.json
+        env:
+          PYTHONPATH: pipeline
+          RECOMPUTE_JOB: ${{ matrix.job }}
+          RECOMPUTE_TRIOS: ${{ matrix.trios }}
+          RECOMPUTE_TIERS: ${{ inputs.tiers }}
+          RECOMPUTE_EVIDENCE: ${{ inputs.evidence }}
+      # What the job finished is uploaded even when a trio failed: build/results holds the folder of each finished trio (with its chunks) and items.json, as a local run writes them.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: results-${{ matrix.job }}
+          path: build/results
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: report-${{ matrix.job }}
+          path: build/job-report.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  summary:
+    needs: [prepare, batch]
+    # Whatever became of the others: a run that failed in the first job or in every job still gets its page.
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      # The small reports only: the folders of results stay in their artifacts.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: report-*
+          path: reports
+      - run: python -m trioforge.recompute summary --reports reports
+        env:
+          PYTHONPATH: pipeline
+          RECOMPUTE_MATRIX: ${{ needs.prepare.outputs.matrix }}
