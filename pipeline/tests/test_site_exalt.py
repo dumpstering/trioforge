@@ -8,12 +8,12 @@ import json
 import shutil
 from pathlib import Path
 
+import frozen
 import pytest
 from site_helpers import extract_main, parse
 from test_site_build import RESULTS, need_node, read, run_build
 
 from trioforge.effects import files as effects_files
-from trioforge.effects import fixtures
 from trioforge.effects import plan
 from trioforge.precompute import release
 from trioforge.precompute.assemble import ReleaseRefused
@@ -26,7 +26,7 @@ def exalt_results(tmp_path: Path) -> Path:
     """A copy of the fixture results with the two files of the effects layer, made by the code that makes them for a release (fixtures/site/results has none)."""
     target = tmp_path / "results"
     shutil.copytree(RESULTS, target)
-    fixtures.write_site_fixture(target)
+    frozen.write_site_effects(target)  # (from the frozen world's spell text and judgment: the fixture results are level 50)
     return target
 
 
@@ -58,7 +58,7 @@ def copy_results(tmp_path: Path) -> Path:
 
 
 def load(results: Path):
-    trio = data.load_trio(results / "pal-mnk-ber")
+    trio = frozen.load_trio(results / "pal-mnk-ber")
     items = data.load_items(results, [trio])
     return trio, items
 
@@ -157,12 +157,12 @@ def test_the_sources_page_names_the_spell_text_and_says_that_item_effects_are_wi
 def test_the_reader_reads_the_fixture_and_a_trio_without_a_file_has_none(tmp_path):
     results = copy_results(tmp_path)
     trio, items = load(results)
-    exalt = data.load_exalt(results, [trio], items.document)
+    exalt = frozen.load_exalt(results, [trio], items.document)
     assert exalt is not None and exalt.has("pal-mnk-ber") and not exalt.has("war-clr-pal")
     (results / "pal-mnk-ber" / "exalt.json").unlink()
-    assert not data.load_exalt(results, [trio], items.document).has("pal-mnk-ber")
+    assert not frozen.load_exalt(results, [trio], items.document).has("pal-mnk-ber")
     (results / "effects.json").unlink()
-    assert data.load_exalt(results, [trio], items.document) is None
+    assert frozen.load_exalt(results, [trio], items.document) is None
 
 
 def test_a_trio_file_without_the_shared_file_is_refused(tmp_path):
@@ -170,7 +170,7 @@ def test_a_trio_file_without_the_shared_file_is_refused(tmp_path):
     trio, items = load(results)
     (results / "effects.json").unlink()
     with pytest.raises(data.ResultsError, match="exalt.json: is there, but effects.json is not"):
-        data.load_exalt(results, [trio], items.document)
+        frozen.load_exalt(results, [trio], items.document)
 
 
 @pytest.mark.parametrize(
@@ -203,10 +203,10 @@ def test_a_trio_file_without_the_shared_file_is_refused(tmp_path):
 def test_the_reader_refuses_a_file_that_is_not_what_the_layer_writes(tmp_path, which, change, message):
     results = copy_results(tmp_path)
     edit(results / which, change)
-    trio = data.load_trio(results / "pal-mnk-ber")
+    trio = frozen.load_trio(results / "pal-mnk-ber")
     items = data.load_items(results, [trio])
     with pytest.raises(data.ResultsError, match=message):
-        data.load_exalt(results, [trio], items.document)
+        frozen.load_exalt(results, [trio], items.document)
 
 
 # ---- the release holds the effects files to the site's reader (p7exalt) ------------------------------------------------------------------------------------
@@ -214,8 +214,8 @@ def test_the_reader_refuses_a_file_that_is_not_what_the_layer_writes(tmp_path, w
 
 def reader_check(results: Path) -> None:
     """What the release does with the staged folder: the site's own reader on each trio it loads, then the verdict."""
-    check = release.ExaltReaderCheck(results)
-    check(data.load_trio(results / "pal-mnk-ber"))
+    check = release.ExaltReaderCheck(results, frozen.RULES_VERSION)
+    check(frozen.load_trio(results / "pal-mnk-ber"))
     check.result()
 
 
@@ -295,8 +295,8 @@ def test_an_item_table_of_the_wrong_shape_is_refused_by_the_reader_check_and_doe
 def test_the_reader_check_keeps_the_first_refusal(tmp_path):
     results = copy_results(tmp_path)
     (results / "items.json").write_text("{not json", encoding="utf-8")
-    check = release.ExaltReaderCheck(results)
-    trio = data.load_trio(results / "pal-mnk-ber")
+    check = release.ExaltReaderCheck(results, frozen.RULES_VERSION)
+    trio = frozen.load_trio(results / "pal-mnk-ber")
     check(trio)
     first = check.error
     (results / "items.json").write_text("[]", encoding="utf-8")
@@ -320,11 +320,11 @@ def test_the_reader_holds_the_files_to_their_budgets(tmp_path):
     original = json.loads((results / "effects.json").read_text(encoding="utf-8"))
     (results / "effects.json").write_text(json.dumps(dict(original, padding=noise(7000))), encoding="utf-8")
     with pytest.raises(data.ResultsError, match="over its budget"):
-        data.load_exalt(results, [trio], items.document)
+        frozen.load_exalt(results, [trio], items.document)
     (results / "effects.json").write_text(json.dumps(original), encoding="utf-8")
     edit(results / "pal-mnk-ber" / "exalt.json", lambda d: d.update(padding=noise(2500)))
     with pytest.raises(data.ResultsError, match="over its budget"):
-        data.load_exalt(results, [trio], items.document)
+        frozen.load_exalt(results, [trio], items.document)
 
 
 # ---- the numbers the two sides share ---------------------------------------------------------------------------------------------------------------------
@@ -427,10 +427,10 @@ def test_the_reader_holds_the_donors_and_the_kind_of_a_row_to_the_shipped_effect
     results = exalt_results(tmp_path)
     assert (json.loads((results / "effects.json").read_text(encoding="utf-8"))["effects"]), "the fixture has effects"
     edit(results / "pal-mnk-ber" / "exalt.json", change)
-    trio = data.load_trio(results / "pal-mnk-ber")
+    trio = frozen.load_trio(results / "pal-mnk-ber")
     items = data.load_items(results, [trio])
     with pytest.raises(data.ResultsError, match=message):
-        data.load_exalt(results, [trio], items.document)
+        frozen.load_exalt(results, [trio], items.document)
 
 
 def test_a_role_the_page_offers_may_have_no_entry_and_the_page_says_so(tmp_path):
@@ -438,9 +438,9 @@ def test_a_role_the_page_offers_may_have_no_entry_and_the_page_says_so(tmp_path)
     "no effect plan for the ... role" (tests-js/exalt.test.mjs)."""
     results = exalt_results(tmp_path)
     edit(results / "pal-mnk-ber" / "exalt.json", lambda d: d["roles"].pop("melee"))
-    trio = data.load_trio(results / "pal-mnk-ber")
+    trio = frozen.load_trio(results / "pal-mnk-ber")
     items = data.load_items(results, [trio])
-    exalt = data.load_exalt(results, [trio], items.document)
+    exalt = frozen.load_exalt(results, [trio], items.document)
     assert set(exalt.trios["pal-mnk-ber"]["roles"]) == {"tank"}
     page_code = (REPO / "pipeline" / "trioforge" / "site" / "static" / "ui" / "exalt.js").read_text(encoding="utf-8")
     assert "This site has no effect plan for the" in page_code
@@ -506,7 +506,7 @@ def test_a_role_that_only_the_wide_pool_plays_is_offered_by_the_file_of_the_effe
     narrow = dataclasses.replace(trio.shards[first], scenarios=tuple(s for s in trio.shards[first].scenarios if s.role != "melee"))
     assert narrow.roles == ("tank",)  # (the first shard plays no melee build, as the strict pool of a release plays no ranged one)
     trio = dataclasses.replace(trio, shards={**trio.shards, first: narrow})
-    exalt = data.load_exalt(results, [trio], items.document)
+    exalt = frozen.load_exalt(results, [trio], items.document)
     assert set(exalt.trios["pal-mnk-ber"]["roles"]) == {"tank", "melee"}
 
 
@@ -515,4 +515,4 @@ def test_a_role_that_no_pool_plays_is_still_refused_by_the_reader(tmp_path):
     edit(results / "pal-mnk-ber" / "exalt.json", lambda d: d["roles"].update({"ranged": d["roles"]["tank"]}))
     trio, items = load(results)
     with pytest.raises(data.ResultsError, match="roles.ranged.*role the page does not offer"):
-        data.load_exalt(results, [trio], items.document)
+        frozen.load_exalt(results, [trio], items.document)

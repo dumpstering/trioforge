@@ -83,7 +83,7 @@ from trioforge.classes import CLASS_CODES
 from trioforge.data.jsonio import JsonFileError, loads_strict, render
 from trioforge.model import weapons
 from trioforge.model.roles import POOL_ROLES, opening_role
-from trioforge.oldresults import current_rules_version, stale
+from trioforge.oldresults import stale
 
 __all__ = [
     "BUFFS",
@@ -1943,16 +1943,16 @@ def _trio_exalt(
     return doc
 
 
-def load_exalt(results_dir: str | Path, trios: Sequence[TrioResults], items_doc: Mapping[str, Any], *, rules_version: str | None = None) -> Exalt | None:
+def load_exalt(results_dir: str | Path, trios: Sequence[TrioResults], items_doc: Mapping[str, Any], *, rules_version: str) -> Exalt | None:
     """Read and check the files of the effects layer in a folder of results (the format is in :mod:`trioforge.effects.files`), or ``None`` when it has none.
 
     The shared file ``effects.json`` and the ``exalt.json`` of a trio are each optional, but a trio file without the shared one is refused, and a file must come from the
-    run of the item table (and of the rules: the shared file's ``rules_version`` is the rules file's, ``rules_version`` by default the checkout's, as for the trios' files),
+    run of the item table (and of the rules: the shared file's ``rules_version`` is the rules file's, ``rules_version``, which the caller names: the rules of the folder it works on, as for the trios' files),
     name only effects, items and classes that exist, and be within its budget. A trio without a file has no section on its page."""
     results = Path(results_dir)
     records = {_record_key_of(record): record for record in items_doc["items"]}
     present = exalt_slugs(results, [trio.meta.slug for trio in trios])  # (raises for a trio file with no shared file)
-    shared = _shared_exalt(results, items_doc, records, current_rules_version() if rules_version is None else rules_version)
+    shared = _shared_exalt(results, items_doc, records, rules_version)
     if shared is None:
         return None
     rows = {row["id"]: row for row in shared["effects"]}

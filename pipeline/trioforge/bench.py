@@ -71,6 +71,7 @@ from trioforge.solver import _highs
 from trioforge.solver.model import BINARY_KINDS, Milp, build_milp
 from trioforge.solver.prune import prune
 from trioforge.solver.solve import solve, solve_canonical
+from trioforge.sources.client_spells import known_spells
 
 __all__ = [
     "BENCH_RACES",
@@ -79,7 +80,6 @@ __all__ = [
     "CPU_BUDGET_HOURS",
     "EVIDENCE_LEVELS",
     "GRID_CELLS",
-    "LEVEL",
     "SPEC_SCENARIOS",
     "Context",
     "Inputs",
@@ -119,7 +119,6 @@ __all__ = [
     "write_reports",
 ]
 
-LEVEL = 50
 TIERS = tuple(range(11))
 BENCH_RACES = ("ERU", "HUM", "OGR")  # low, middle and high physical stats
 BENCH_TIERS = (0, 4, 10)
@@ -219,10 +218,15 @@ def role_set_type(trio: Sequence[str]) -> str:
     return "+".join(names)
 
 
+def level_of(tables: Tables) -> int:
+    """The level the benchmark works at: the level of the rules of ``tables`` (it takes none of its own)."""
+    return tables.rules.get("level.current")
+
+
 def stratum_of(trio: Sequence[str], tables: Tables) -> str:
     """``<role-set type>|monk or plain|sel or std``: ``sel`` for the 180 trios with three mana pools that mix WIS and INT,
     where which two pools count depends on the gear (selection binaries); ``std`` for the rest."""
-    pools = fm.pools_for(trio, LEVEL, tables)["MANA"]
+    pools = fm.pools_for(trio, level_of(tables), tables)["MANA"]
     selects = len(pools) == 3 and len({pool.stat for pool in pools}) > 1
     return f"{role_set_type(trio)}|{'monk' if 'MNK' in trio else 'plain'}|{'sel' if selects else 'std'}"
 
@@ -237,7 +241,7 @@ def shape_list(tables: Tables) -> list[tuple[tuple[str, str, str], str, str]]:
         (trio, role, setup)
         for trio in all_trios()
         for role in roles_for(trio)
-        for setup in wp.setups_for(trio, role, tables, level=LEVEL)
+        for setup in wp.setups_for(trio, role, tables, level=level_of(tables))
     ]
 
 
@@ -300,7 +304,7 @@ def coverage_sample(
             for tier in tiers:
                 for buff in buffs:
                     for role in roles_for(trio):
-                        for setup in wp.setups_for(trio, role, tables, level=LEVEL):
+                        for setup in wp.setups_for(trio, role, tables, level=level_of(tables)):
                             sample.append(Scenario(race, tuple(trio), role, setup, tier, evidence, buff))  # type: ignore[arg-type]
     return sample
 
@@ -363,12 +367,13 @@ def find_catalog() -> Path | None:
 
 @dataclass(frozen=True)
 class Inputs:
-    """What a benchmark needs: the model tables (with the rules), the level-50 spell file and the raw catalog items of the
-    wiki level. ``version`` and ``counts`` describe the catalog for the report."""
+    """What a benchmark needs: the model tables (with the rules) of a tables root, the spells its character knows (:func:`trioforge.sources.client_spells.known_spells`) and the raw catalog items of the
+    wiki level. ``version`` and ``counts`` describe the catalog for the report; ``root`` is the folder the tables are read from, which the workers read again."""
 
     tables: Tables
     spells: Mapping[str, Any]
     items: tuple[dict[str, Any], ...]
+    root: Path
     version: str | None = None
     counts: Mapping[str, int] = field(default_factory=dict)
 
@@ -378,19 +383,20 @@ class Inputs:
 
     @classmethod
     def from_items(
-        cls, items: Sequence[dict[str, Any]], tables: Tables | None = None, version: str | None = None,
+        cls, items: Sequence[dict[str, Any]], root: str | os.PathLike[str], tables: Tables | None = None, version: str | None = None,
         counts: Mapping[str, int] | None = None,
     ) -> Inputs:
-        tables = tables or load()
-        spells = json.loads((REPO / "derived" / "client" / f"spells-l{LEVEL}.json").read_text(encoding="utf-8"))
-        return cls(tables, spells, tuple(items), version, dict(counts or {"wiki_wearables": len(items)}))
+        """The inputs of a benchmark on ``items`` with the tables and the client files of ``root`` (``tables`` when the caller has read them already)."""
+        tables = load(root) if tables is None else tables
+        spells = known_spells(Path(root) / "derived" / "client", tables.rules)
+        return cls(tables, spells, tuple(items), Path(root), version, dict(counts or {"wiki_wearables": len(items)}))
 
     @classmethod
-    def load(cls, catalog_path: str | os.PathLike[str]) -> Inputs:
+    def load(cls, catalog_path: str | os.PathLike[str], root: str | os.PathLike[str]) -> Inputs:
         document = json.loads(Path(catalog_path).read_text(encoding="utf-8"))
         wanted = wiki_wearables(document["items"])
         counts = {"catalog_items": len(document["items"]), "wiki_wearables": len(wanted)}
-        return cls.from_items(wanted, version=document.get("version"), counts=counts)
+        return cls.from_items(wanted, root, version=document.get("version"), counts=counts)
 
 
 # ---- one scenario --------------------------------------------------------------------------------------------------
@@ -434,6 +440,7 @@ class Context:
         self.inputs = inputs
         self.tables = inputs.tables
         self.rules = inputs.rules
+        self.level = level_of(inputs.tables)
         self.raw = {"wiki": list(inputs.items), "strict-proxy": strict_proxy(inputs.items)}
         self._views: dict[tuple[str, int], list[ItemVec]] = {}
         self._buffsets: dict[tuple[tuple[str, ...], str], BuffSet] = {}
@@ -453,7 +460,7 @@ class Context:
             seconds: dict[str, float] = {}
 
             def build() -> BuffSet:
-                return buffsets(trio, LEVEL, self.inputs.spells, self.rules, (kind,))[kind]
+                return buffsets(trio, self.level, self.inputs.spells, self.rules, (kind,))[kind]
 
             self._buffsets[key] = _step(seconds, "buffs", build)
             self.buff_seconds[key] = seconds
@@ -468,7 +475,7 @@ class Context:
         pool = self.view(scenario.evidence, scenario.tier)
         seconds: dict[str, float] = {}
         profile = _step(
-            seconds, "profile", make_profile, scenario.race, scenario.trio, LEVEL, scenario.role, buffset, None,
+            seconds, "profile", make_profile, scenario.race, scenario.trio, self.level, scenario.role, buffset, None,
             self.tables, self.rules, evidence="strict" if scenario.evidence == "strict-proxy" else "wiki",
         )
         if scenario.setup not in profile.setups:
@@ -593,9 +600,9 @@ def gate_passed(gate: Mapping[str, Any] | None) -> bool:
 _CONTEXT: Context | None = None
 
 
-def _init_worker(catalog: str) -> None:
+def _init_worker(catalog: str, root: str) -> None:
     global _CONTEXT
-    _CONTEXT = Context(Inputs.load(catalog))
+    _CONTEXT = Context(Inputs.load(catalog, root))
 
 
 def _work(job: tuple[str, list[tuple[int, dict[str, Any]]], dict[str, Any]]) -> list[tuple[int, dict[str, Any]]]:
@@ -625,12 +632,15 @@ def _jobs(sample: Sequence[Scenario], kind: str, options: dict[str, Any], chunk:
 
 def _map(
     sample: Sequence[Scenario], kind: str, options: dict[str, Any], *, inputs: Inputs | None, catalog: str | None,
-    workers: int, chunk: int | None, progress: Callable[[int, int, float], None] | None,
+    workers: int, chunk: int | None, progress: Callable[[int, int, float], None] | None, root: str | None = None,
 ) -> list[dict[str, Any]]:
     started = time.perf_counter()
     results: list[dict[str, Any] | None] = [None] * len(sample)
+    root = root if root is not None else (str(inputs.root) if inputs is not None else None)
+    if root is None:
+        raise ValueError("a run needs the tables root it works on (the inputs, or the root)")
     if workers <= 1 or len(sample) <= 1:
-        ctx = Context(inputs if inputs is not None else Inputs.load(catalog))  # type: ignore[arg-type]
+        ctx = Context(inputs if inputs is not None else Inputs.load(catalog, root))  # type: ignore[arg-type]
         for i, scenario in enumerate(sample):
             work = ctx.measure if kind == "measure" else ctx.gate_one
             results[i] = work(scenario, **options)
@@ -641,7 +651,7 @@ def _map(
         raise ValueError("a run with several workers needs the path of a catalog file (the workers load it themselves)")
     done = 0
     context = multiprocessing.get_context("spawn")
-    with context.Pool(workers, initializer=_init_worker, initargs=(catalog,)) as pool:
+    with context.Pool(workers, initializer=_init_worker, initargs=(catalog, root)) as pool:
         for part in pool.imap_unordered(_work, _jobs(sample, kind, options, chunk)):
             for index, record in part:
                 results[index] = record
@@ -654,18 +664,19 @@ def _map(
 def run(
     sample: Sequence[Scenario], *, inputs: Inputs | None = None, catalog: str | None = None, workers: int = 1,
     time_limit: float | None = 300.0, canonical: bool = True, progress: Callable[[int, int, float], None] | None = None,
-    chunk: int | None = None,
+    chunk: int | None = None, root: str | None = None,
 ) -> list[dict[str, Any]]:
     """Measure every scenario of ``sample`` (see :meth:`Context.measure`); the records come back in the order of the
     sample. With one worker the run is in this process on ``inputs``; with more, ``catalog`` is the path of the catalog
-    file that each worker process loads."""
+    file that each worker process loads, with the tables of ``root`` (the root of ``inputs`` when it is given)."""
     options = {"time_limit": time_limit, "canonical": canonical}
-    return _map(sample, "measure", options, inputs=inputs, catalog=catalog, workers=workers, chunk=chunk, progress=progress)
+    return _map(sample, "measure", options, inputs=inputs, catalog=catalog, workers=workers, chunk=chunk, progress=progress, root=root)
 
 
 def presolve_gate(
     n: int = 5000, seed: int = 0, *, inputs: Inputs | None = None, catalog: str | None = None, workers: int = 1,
     canonical_every: int = 0, time_limit: float | None = 300.0, progress: Callable[[int, int, float], None] | None = None,
+    root: str | None = None,
 ) -> dict[str, Any]:
     """Solve ``n`` scenarios drawn uniformly from the grid with presolve off and on and compare the objectives.
 
@@ -673,13 +684,15 @@ def presolve_gate(
     verdict counts, the mismatches in full, the speed-up of presolve (total off time over total on time) and the
     agreement of the kits. Presolve may be enabled only if ``n_mismatch`` is 0 on the full 5,000.
     """
-    tables = inputs.tables if inputs is not None else load()
+    if inputs is None and root is None:
+        raise ValueError("a gate needs the tables root it works on (the inputs, or the root)")
+    tables = inputs.tables if inputs is not None else load(root)
     sample = random_sample(tables, n, seed)
     records_in = _map(
         sample, "gate", {"canonical": False, "time_limit": time_limit}, inputs=inputs, catalog=catalog,
-        workers=workers, chunk=4, progress=progress,
+        workers=workers, chunk=4, progress=progress, root=root,
     ) if not canonical_every else _gate_with_canonical(
-        sample, canonical_every, time_limit, inputs, catalog, workers, progress
+        sample, canonical_every, time_limit, inputs, catalog, workers, progress, root
     )
     records = [r for r in records_in if r is not None]
     ok = [r for r in records if r["error"] is None]
@@ -721,15 +734,15 @@ def presolve_gate(
 
 def _gate_with_canonical(
     sample: Sequence[Scenario], every: int, time_limit: float | None, inputs: Inputs | None, catalog: str | None,
-    workers: int, progress: Callable[[int, int, float], None] | None,
+    workers: int, progress: Callable[[int, int, float], None] | None, root: str | None = None,
 ) -> list[dict[str, Any]]:
     """The gate with the canonical comparison on every ``every``-th scenario: two runs merged in the order of the sample."""
     marked = [s for i, s in enumerate(sample) if i % every == 0]
     plain = [s for i, s in enumerate(sample) if i % every != 0]
     first = _map(marked, "gate", {"canonical": True, "time_limit": time_limit}, inputs=inputs, catalog=catalog,
-                 workers=workers, chunk=2, progress=progress)  # fmt: skip
+                 workers=workers, chunk=2, progress=progress, root=root)  # fmt: skip
     second = _map(plain, "gate", {"canonical": False, "time_limit": time_limit}, inputs=inputs, catalog=catalog,
-                  workers=workers, chunk=4, progress=progress)  # fmt: skip
+                  workers=workers, chunk=4, progress=progress, root=root)  # fmt: skip
     a, b = iter(first), iter(second)
     return [next(a) if i % every == 0 else next(b) for i in range(len(sample))]
 
@@ -1409,6 +1422,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m trioforge.bench", description=(__doc__ or "").split("\n")[0])
     add = parser.add_argument
     add("--catalog", help="the catalog file (default: $TRIOFORGE_CATALOG, else derived/catalog.json)")
+    add("--root", type=Path, default=REPO, help="the folder with the rules/ and derived/client/ the benchmark works on (default: this checkout)")
     add("--out", default=f"reports/bench-{today}.json", help="the JSON report; a .md is written beside it")
     add("--sample", type=_count, default=500, help="scenarios of the presolve gate (default 500; the CI gate uses 5000)")
     add("--gate-only", action="store_true", help="run only the presolve gate; the exit code is 1 on a mismatch (in either stage), an error or a gate that compared nothing")
@@ -1521,7 +1535,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("no catalog: build derived/catalog.json or set TRIOFORGE_CATALOG", file=sys.stderr)
         return 2
     catalog = str(found)
-    inputs = Inputs.load(catalog)
+    inputs = Inputs.load(catalog, args.root)
     ctx = Context(inputs)
     tables = inputs.tables
     workers = max(1, args.workers)

@@ -16,6 +16,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
+import frozen
+import levels
 import pytest
 from site_helpers import parse
 from test_site_build import MANIFEST, OWNER, RESULTS, SITE_URL, need_node, page, read, reindex, run_build
@@ -28,7 +30,7 @@ from trioforge.model.roles import opening_role
 from trioforge.site import build, content, data, view
 
 REPO = Path(__file__).resolve().parents[2]
-RULES = REPO / "rules" / "rules.json"
+RULES = frozen.RULES_FILE  # (the fixture results were made with the frozen rules)
 TIERS = range(11)
 
 
@@ -223,6 +225,39 @@ def test_a_weapon_has_a_second_table_with_its_damage_and_delay_and_the_seal_of_t
     assert section.find(cls="seal-player") is not None and "open test" not in section.text()  # the seal; the rule is settled, so no test is open
     assert item_html(built.out, "w90001").find_all("table", id_="weapon-tiers") == []  # a helm has none
     assert item_html(built.out, "w80583").find_all("table", id_="weapon-tiers") == []  # nor has a shield
+
+
+WEAPON_KEYS = ("w80113", "w80524", "w80923", "w80988", "w90038")  # (the weapons of the fixture that have a page: two list a bonus, three list none, a bow among them)
+
+
+@pytest.fixture(scope="module")
+def strict_built(tmp_path_factory):
+    """The fixture built against a document in which a listed bonus does not count (the frozen rules made strict: the rule of the live document, false): a root of its own, as a changed rules file needs."""
+    need_node()
+    tmp = tmp_path_factory.mktemp("item-pages-strict")
+    root = tmp / "root"
+    shutil.copytree(frozen.ROOT, root)
+    document = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
+    (root / "rules" / "rules.json").write_text(json.dumps(levels.make_strict(document)), encoding="utf-8")
+    out = tmp / "dist"
+    run_build(out, tmp, rules=root / "rules" / "rules.json", engine="remote")  # (the browser engine is frozen at the frozen rules, byte for byte: a changed document is built for the kit service)
+    return SimpleNamespace(out=out)
+
+
+def test_the_note_under_the_weapon_table_depends_on_the_rule_and_not_on_the_weapon(built, variant, strict_built):
+    """Under a document in which a listed bonus counts (the frozen one, which the fixture is built with) every weapon page says that the delay and the bonus do not change, whatever the weapon lists: a page that
+    lists a bonus states it, and one that lists none says the same sentence the level-50 site printed. Under one that does not count it (the live reading) every page says that the delay does not change, and
+    none states a bonus: a bonus worked out from the damage at the tier does change."""
+    listed = item_html(built.out, "w80524").by_id("weapon")  # a two-hander that lists a bonus of 22
+    assert ("Damage bonus", "22") in [(dt.text(), dt.parent.find("dd").text()) for dt in listed.find_all("dt")]
+    sentence = "the delay and the bonus do not change"
+    for key in WEAPON_KEYS:
+        assert sentence in item_html(built.out, key).by_id("weapon").text(), key
+    assert sentence in item_html(variant.out, "w90002").by_id("weapon").text()  # (a weapon that lists none, with no skill)
+    assert "Damage bonus" not in item_html(variant.out, "w90002").by_id("weapon").text()  # (the row is the weapon's: it lists none)
+    for key in WEAPON_KEYS:
+        section = item_html(strict_built.out, key).by_id("weapon")
+        assert "the delay does not change" in section.text() and "the bonus" not in section.text() and "Damage bonus" not in section.text(), key
 
 
 def test_the_stat_rules_are_linked_with_their_seals_under_the_table(built):
@@ -488,7 +523,7 @@ def test_the_item_names_of_the_trio_page_link_to_the_pages_that_exist_and_an_emp
 
 
 def test_a_name_is_plain_text_where_the_item_has_no_page_a_disputed_one_and_a_hidden_one(table):
-    results = data.load_trio(RESULTS / "pal-mnk-ber")
+    results = frozen.load_trio(RESULTS / "pal-mnk-ber")
     changed = json.loads(json.dumps(table))
     by_key = {browser.record_key(r): r for r in changed["items"]}
     by_key["w90001"]["evidence"] = {"level": "disputed", "codes": ["out-of-era-tag-live-zone"]}  # the helm of the default kit
@@ -511,16 +546,16 @@ def test_a_name_is_plain_text_where_the_item_has_no_page_a_disputed_one_and_a_hi
 def test_a_trio_page_that_can_show_an_item_with_no_page_is_an_error_naming_the_trio_and_the_item_and_not_a_page_without_links(table):
     """The page code links the names it paints by one base, which is only right when every item the page can show has a page; kits hold strict and wiki wearables only, so it
     holds. When it fails, the page must not quietly lose every link."""
-    results = data.load_trio(RESULTS / "pal-mnk-ber")
+    results = frozen.load_trio(RESULTS / "pal-mnk-ber")
     book = content.load_rulebook(RULES)
-    caps = view.trio_caps(results.meta.trio, results.meta.level, rules_module.load(RULES))
+    caps = view.trio_caps(results.meta.trio, results.meta.level, rules_module.load(RULES), frozen.ROOT)
     pages = frozenset(build.item_page_keys(table))
     shown = {item.key for item in data.used_items(results)}
     assert shown <= pages and "w90001" in shown
-    assert view.trio_page(results, book, caps, pages).items_base == "/item/"
-    assert view.trio_page(results, book, caps).items_base == ""  # (no pages given: no link, as the page of a build that made none)
+    assert frozen.trio_page(results, book, caps, pages).items_base == "/item/"
+    assert frozen.trio_page(results, book, caps).items_base == ""  # (no pages given: no link, as the page of a build that made none)
     with pytest.raises(ValueError, match=r"pal-mnk-ber.*w90001|w90001.*pal-mnk-ber") as raised:
-        view.trio_page(results, book, caps, pages - {"w90001"})
+        frozen.trio_page(results, book, caps, pages - {"w90001"})
     assert "has no page" in str(raised.value)
 
 
@@ -535,7 +570,7 @@ def test_a_build_whose_item_pages_lack_an_item_that_a_trio_page_shows_is_refused
 
 def shown_keys() -> set[str]:
     """The keys of the items that the trio pages of the fixture show: those of its kits and of its runner-ups."""
-    results = data.load_trio(RESULTS / "pal-mnk-ber")
+    results = frozen.load_trio(RESULTS / "pal-mnk-ber")
     return {i.key for s in results.shards.values() for i in s.items} | {i.key for i in results.runnerups.items}
 
 
@@ -613,14 +648,14 @@ def test_every_link_of_every_page_of_the_site_that_goes_to_an_item_goes_to_a_pag
 def valid_trios(count: int) -> list[str]:
     """The fixture's own slug and ``count - 1`` other trios whose default answer (the fixture's: an Ogre, a Troll behind it) the build accepts: the race must be the creation-legal one with the
     highest value, which races a trio can start depends on its classes, and the build it opens on (the fixture's: the Tank) must be the one its classes open on."""
-    results = data.load_trio(RESULTS / "pal-mnk-ber")
+    results = frozen.load_trio(RESULTS / "pal-mnk-ber")
     found = []
     for trio in combinations(CLASS_CODES, 3):
         slug = "-".join(code.lower() for code in trio)
         if slug == "pal-mnk-ber":
             continue
         try:
-            build.check_defaults(dataclasses.replace(results, meta=dataclasses.replace(results.meta, slug=slug, trio=trio)))
+            build.check_defaults(dataclasses.replace(results, meta=dataclasses.replace(results.meta, slug=slug, trio=trio)), frozen.ROOT)
             opens_on_the_tank = opening_role(trio, ("tank", "melee")) == "tank"  # (the reader refuses a defaults.json that opens on another build than the classes open on)
         except (build.BuildError, ValueError):
             continue
@@ -757,7 +792,7 @@ def test_an_item_page_loads_the_three_files_every_page_loads_and_nothing_else(bu
 
 def test_the_command_line_reports_the_item_pages_with_the_largest_and_its_limits(tmp_path, capsys):
     need_node()
-    code = build.main(["--results", str(RESULTS), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST)])
+    code = build.main(["--results", str(RESULTS), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS)])
     assert code == 0
     line = next(l for l in capsys.readouterr().out.splitlines() if l.startswith("item pages:"))
     assert re.fullmatch(r"item pages: 47, the largest \d+\.\d KB raw \(limit 16 KB\), \d+\.\d KB gzip \(limit 4 KB\)", line), line

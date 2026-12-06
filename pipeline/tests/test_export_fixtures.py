@@ -37,6 +37,8 @@ from jsonschema import Draft202012Validator
 import solver_helpers as H
 from after_an_add import AfterAnAdd, evidence_of
 from unpaged_case import with_an_unpaged_wearable
+import frozen
+
 from trioforge import bench
 from trioforge import upgrade as UP
 from trioforge.data.jsonio import load_strict
@@ -47,7 +49,6 @@ from trioforge.model import procs as procs_module
 from trioforge.model import roles, weapons
 from trioforge.model.items import SLOT_GROUPS, SLOT_INSTANCES, at_tier
 from trioforge.model.profile import Profile, eval_buffs, make_profile
-from trioforge.model.tables import load as load_tables
 from trioforge.model.tiers import cost_to_reach, tier_for_mode
 from trioforge.precompute import grid
 from trioforge.solver.prune import prune
@@ -55,10 +56,20 @@ from trioforge.solver.solve import TIE_TOLERANCE, solve_canonical
 
 REPO = Path(__file__).resolve().parents[2]
 SAMPLE = REPO / "fixtures" / "parity"
-TABLES = load_tables()
+#: the committed fixtures were made in the frozen level-50 world: its rules, client tables and public catalog (the live catalog is refreshed with every data release and is not what the sample is held to)
+CATALOG = frozen.CATALOG
+TABLES = frozen.tables()
 RULES = TABLES.rules
+WORLD = ["--root", str(frozen.ROOT), "--catalog", str(CATALOG)]
 SEED = 7
-REGENERATE = "python -m trioforge.export.fixtures --out fixtures/parity --sample"
+REGENERATE = "python -m trioforge.export.fixtures --out fixtures/parity --sample --root fixtures/frozen-level-50 --catalog fixtures/frozen-level-50/derived/catalog.json"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def the_invented_instances_are_made_from_the_frozen_world():
+    """``brute`` reads the checkout's tables unless it is given a root: the instances and profiles this module compares with the committed fixtures are the frozen world's."""
+    with brute.tables_root(frozen.ROOT):
+        yield
 
 
 # ---- helpers -----------------------------------------------------------------------------------------------------------------
@@ -102,7 +113,7 @@ def flagged(doc, catalog_keys, text):
 
 def session_of(case):
     """The owned set and the candidates of an Upgrade case, read from the case alone."""
-    items = fixtures.load_items(case)
+    items = fixtures.load_items(case, RULES)
     return {items[name]: count for name, count in case["inputs"]["owned"]}, [items[name] for name in case["inputs"]["candidates"]]
 
 
@@ -113,7 +124,7 @@ def base_options(case):
 
 @pytest.fixture(scope="module")
 def inputs():
-    return fixtures.shared_inputs()
+    return fixtures.shared_inputs(frozen.ROOT, CATALOG)
 
 
 @pytest.fixture(scope="module")
@@ -125,7 +136,7 @@ def catalog_keys(inputs):
 def mini(tmp_path_factory):
     """A run at the test scale: a few of every family, as gzip files."""
     out = tmp_path_factory.mktemp("mini")
-    return out, fixtures.generate(out, SEED, scale="mini", inputs=fixtures.shared_inputs())
+    return out, fixtures.generate(out, SEED, scale="mini", inputs=fixtures.shared_inputs(frozen.ROOT, CATALOG))
 
 
 @pytest.fixture(scope="module")
@@ -137,7 +148,7 @@ def mini_docs(mini):
 def tiny(tmp_path_factory):
     """A run at the smallest scale (hardly any case; every family is there), as gzip files."""
     out = tmp_path_factory.mktemp("tiny")
-    return out, fixtures.generate(out, 42, scale="tiny", inputs=fixtures.shared_inputs())
+    return out, fixtures.generate(out, 42, scale="tiny", inputs=fixtures.shared_inputs(frozen.ROOT, CATALOG))
 
 
 @pytest.fixture(scope="module")
@@ -190,7 +201,7 @@ def test_a_second_run_in_another_process_with_another_hash_seed_writes_the_same_
     other = tmp_path / "other"
     env = {**os.environ, "PYTHONHASHSEED": "2", "PYTHONPATH": str(REPO / "pipeline")}
     done = subprocess.run(
-        [sys.executable, "-m", "trioforge.export.fixtures", "--out", str(other), "--seed", "42", "--scale", "tiny"],
+        [sys.executable, "-m", "trioforge.export.fixtures", "--out", str(other), "--seed", "42", "--scale", "tiny", *WORLD],
         capture_output=True, text=True, env=env, cwd=REPO,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr
@@ -363,7 +374,7 @@ def test_a_run_that_cannot_cover_its_strata_says_so(tmp_path, monkeypatch):
     monkeypatch.setattr(fixture_plan, "_specials", lambda: [])  # no recipe with a deity is left
     scale = fixture_plan.Scale("tiny-cover", 1, (("deity",), 1), 0, 0, 1, 1, 1, 1, 1, True)
     with pytest.raises(ValueError, match="too few"):
-        fixtures.generate(tmp_path / "x", 1, scale=scale, families=["matrix"], inputs=fixtures.shared_inputs())
+        fixtures.generate(tmp_path / "x", 1, scale=scale, families=["matrix"], inputs=fixtures.shared_inputs(frozen.ROOT, CATALOG))
 
 
 def test_a_run_whose_cases_miss_a_required_stratum_is_refused_by_name():
@@ -394,7 +405,7 @@ def test_every_case_rebuilds_its_models_from_its_own_inputs(mini_docs):
     checked = 0
     for case in cases.values():
         for number, solve in enumerate(case["solves"]):
-            built = fixtures.build_solve(case, number)
+            built = fixtures.build_solve(case, number, RULES)
             assert milp_json.compare(milp_json.to_dict(built), solve["model"]) == [], (case["id"], number)
             assert milp_json.validate(solve["model"]) == []
             checked += 1
@@ -414,7 +425,7 @@ def test_the_options_of_a_solve_are_the_ones_the_model_was_built_with(mini_docs)
 def test_the_stored_kit_is_worth_exactly_its_breakdown_and_never_less_than_the_model_said(mini_docs):
     seen = 0
     for case in cases_of(mini_docs).values():
-        items = fixtures.load_items(case)
+        items = fixtures.load_items(case, RULES)
         profile = Profile.from_dict(case["inputs"]["profile"])
         for solve in case["solves"]:
             result = solve["result"]
@@ -440,7 +451,7 @@ def test_a_stored_model_solves_to_the_stored_value_and_its_canonical_kit(mini_do
     picks += [(cases["upgrade-slots-softcap"], 1)]
     for case, number in picks:
         want = case["solves"][number]["result"]
-        solution = solve_canonical(fixtures.build_solve(case, number))
+        solution = solve_canonical(fixtures.build_solve(case, number, RULES))
         value = float(solution.breakdown.F)
         assert solution.status == "optimal" and abs(value - float(fm.fr(want["F"]))) <= 1e-9 * max(1.0, abs(value)), case["id"]
         if want["tie_stage"] == solution.tie_stage == "applied":
@@ -454,7 +465,7 @@ def test_the_pruning_a_case_records_is_reproduced_from_the_case_alone(mini_docs)
             record = solve["prune"]
             if record is None:
                 continue
-            items = fixtures.load_items(case)
+            items = fixtures.load_items(case, RULES)
             kept = prune(
                 [items[name] for name in record["input"]], Profile.from_dict(case["inputs"]["profile"]), record["tier"],
                 case["inputs"]["setup"], fixture_cases.buffset_from_doc(case["inputs"]["buffset"]),
@@ -488,7 +499,7 @@ def test_a_scenario_case_says_what_the_scenario_is_and_its_profile_is_the_one_th
         label = "strict" if meta["evidence"] == "strict-proxy" else "wiki"
         assert meta["profile"]["evidence"] == label and meta["profile"]["deity"] == meta["deity"]
         spells = inputs.spells(meta["level"])
-        bundle = browser.bundle(tuple(meta["trio"]), meta["level"], TABLES, RULES, spells, data_release=inputs.data_release)
+        bundle = browser.bundle(tuple(meta["trio"]), meta["level"], TABLES, RULES, spells, data_release=inputs.data_release, catalog=inputs.document)
         assembled = browser.assemble(bundle, meta["race"], meta["role"], meta["buffs"], evidence=label, deity=meta["deity"])
         if "spell-haste" in case["tags"]:  # (the scenarios of this stratum are made with the haste of the spells in the buffs: the bundle, which has none, assembles the same but for what the haste changes)
             assert meta["profile"]["spell_haste"] > assembled["spell_haste"]
@@ -532,7 +543,7 @@ def test_composed_weights_are_what_the_override_makes_of_the_roles_weights(mini_
 
 def test_the_buff_sets_of_a_case_are_the_bundles_for_all_four_keys(inputs):
     codes = ("PAL", "MNK", "BER")
-    bundle = browser.bundle(codes, 50, TABLES, RULES, inputs.spells(50), data_release=inputs.data_release)
+    bundle = browser.bundle(codes, 50, TABLES, RULES, inputs.spells(50), data_release=inputs.data_release, catalog=inputs.document)
     assert list(inputs.buffsets(codes, 50)) == list(browser.BUFF_SETS)
     for key, buffset in inputs.buffsets(codes, 50).items():
         doc = fixture_cases.buffset_doc(buffset)
@@ -583,18 +594,34 @@ def test_a_brute_force_profile_has_the_placement_of_the_rules_unless_it_is_given
     """R3: ``brute.make_profile`` built every profile with the Monk bonus and the Iksar armor class on top; the placement is the rules' (inside), so that the brute force and the
     solver meet the Monk curve with the client's reading, and a placement that is given is kept."""
     pmb = ("PAL", "MNK", "BER")
-    made = brute.make_profile(pmb, "OGR", {"AC": 6}, setup="stick")
+    with brute.tables_root(frozen.ROOT):
+        made = brute.make_profile(pmb, "OGR", {"AC": 6}, level=50, setup="stick")
     real = make_profile("OGR", pmb, 50, "melee", None, None, TABLES)
     assert dict(made.placement) == dict(real.placement) == {"monk": "inside", "iksar": "inside"}
     assert made.monk is not None  # (with the Monk curve)
     top = {"monk": "top", "iksar": "top"}
-    assert dict(brute.make_profile(pmb, "OGR", {"AC": 6}, setup="stick", placement=top).placement) == top
-    seen = {tuple(sorted(brute.random_instance(random.Random(seed), trio_index=0, monk_curve="stand_in").profile.placement.items())) for seed in range(40)}
+    with brute.tables_root(frozen.ROOT):
+        assert dict(brute.make_profile(pmb, "OGR", {"AC": 6}, level=50, setup="stick", placement=top).placement) == top
+        seen = {tuple(sorted(brute.random_instance(random.Random(seed), trio_index=0, monk_curve="stand_in").profile.placement.items())) for seed in range(40)}
     assert (("iksar", "inside"), ("monk", "inside")) in seen and (("iksar", "top"), ("monk", "top")) in seen  # (the random instances draw both)
 
 
+@pytest.fixture
+def one_root(monkeypatch):
+    """The solver tests' helper (``solver_helpers``) reads the checkout's tables when it is imported, and ``brute`` is on the frozen root (the fixture at the top of this file): the comparison of the two modules is
+    of their code, so both are put on the same tables, the frozen root's."""
+    monkeypatch.setattr(H, "TABLES", frozen.tables())
+
+
+def test_the_two_modules_that_the_brute_force_comparison_sets_side_by_side_are_on_one_root(one_root):
+    ours, theirs = brute.tables(), H.TABLES
+    assert theirs.rules.version == ours.rules.version == frozen.RULES_VERSION
+    assert (theirs.basedata, theirs.softcap, theirs.skillcap, theirs.zones, theirs.races) == (ours.basedata, ours.softcap, ours.skillcap, ours.zones, ours.races)
+    assert theirs is frozen.tables()
+
+
 @pytest.mark.parametrize("seed", range(12))
-def test_the_brute_force_module_is_the_one_of_the_solver_tests(seed):
+def test_the_brute_force_module_is_the_one_of_the_solver_tests(seed, one_root):
     index = seed % len(H.TRIO_MENU)
     theirs = H.random_instance(random.Random(seed), trio_index=index)
     ours = brute.random_instance(random.Random(seed), trio_index=index)
@@ -688,7 +715,7 @@ def test_the_program_of_a_best_set_is_built_and_pruned_as_the_reference_does_it(
             assert options["haste_assumed"] == solve["haste"]["level"] == solve["result"]["haste_assumed"]  # the program of the winning level
             assert solve["prune"] is not None and solve["prune"]["owned"] == sorted(started)
             assert solve["prune"]["kept"] == solve["pool"] and solve["prune"]["options"]["max_new"] == k
-            milp_now = milp_json.to_dict(fixtures.build_solve(case, case["solves"].index(solve)))
+            milp_now = milp_json.to_dict(fixtures.build_solve(case, case["solves"].index(solve), RULES))
             assert milp_json.compare(milp_now, solve["model"]) == []
 
 
@@ -794,7 +821,7 @@ def test_each_program_of_a_session_is_built_under_the_owned_counts_before_its_st
 def test_every_slot_values_a_swap_with_the_rest_of_the_kit_fixed_and_offers_only_a_swap_of_one_place(mini_docs):
     cases = cases_of(mini_docs, "upgrade")
     soft = cases["upgrade-slots-softcap"]
-    items = fixtures.load_items(soft)
+    items = fixtures.load_items(soft, RULES)
     profile = Profile.from_dict(soft["inputs"]["profile"])
     solve = soft["solves"][0]
     kit = kit_of(items, solve["result"]["kit"])
@@ -1129,7 +1156,7 @@ def test_the_item_table_holds_every_wearable_including_the_hidden_ones_flagged_o
 
 def test_the_public_catalog_has_no_strict_item_the_flags_made_and_the_generator_refuses_a_catalog_that_has_one(tmp_path, inputs):
     assert not [item for item in inputs.document["items"] if item["evidence"]["level"] == "strict"]
-    committed = load_strict(REPO / "derived" / "catalog.json")["items"]  # (what the committed catalog holds as strict rests on a community report, which is public)
+    committed = load_strict(REPO / "derived" / "catalog.json")["items"]  # (a fact about the live catalog: what it holds as strict rests on a community report, which is public)
     assert [item["key"] for item in committed if item["evidence"]["level"] == "strict" and "community-report" not in {r["code"] for r in item["evidence"]["reasons"]}] == []
     document = {**inputs.document, "items": copy.deepcopy(inputs.document["items"][:6])}  # a few items are enough to be refused
     reason = {"code": "seen-in-game", "seal": "measured", "text": "Seen."}
@@ -1137,15 +1164,15 @@ def test_the_public_catalog_has_no_strict_item_the_flags_made_and_the_generator_
     path = tmp_path / "strict-catalog.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(fixtures.FixtureError, match="strict"):
-        fixtures.generate(tmp_path / "out", 1, scale="tiny", catalog=path)
+        fixtures.generate(tmp_path / "out", 1, scale="tiny", catalog=path, root=frozen.ROOT)
     assert not (tmp_path / "out").exists()
-    assert fixtures.main(["--out", str(tmp_path / "out2"), "--scale", "tiny", "--catalog", str(path)]) == 2
+    assert fixtures.main(["--root", str(frozen.ROOT), "--out", str(tmp_path / "out2"), "--scale", "tiny", "--catalog", str(path)]) == 2
     reason = {"code": "seen-in-game:x", "seal": "measured", "text": "Seen."}
     document["items"][3]["evidence"] = {"level": "wiki", "reasons": [reason]}
     path.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(fixtures.FixtureError, match="sighting"):
-        fixtures.generate(tmp_path / "out3", 1, scale="tiny", catalog=path)
-    assert fixtures.shared_inputs() is inputs  # the refusals did not cost the loaded inputs
+        fixtures.generate(tmp_path / "out3", 1, scale="tiny", catalog=path, root=frozen.ROOT)
+    assert fixtures.shared_inputs(frozen.ROOT, CATALOG) is inputs  # the refusals did not cost the loaded inputs
 
 
 def test_a_fixture_with_real_strict_evidence_is_rejected(mini_docs, catalog_keys):
@@ -1250,7 +1277,7 @@ def test_the_catalog_after_an_add_is_what_the_builder_writes_for_a_report(after_
 
 def test_the_exporter_takes_an_item_that_is_strict_by_community_reports_alone_for_a_wiki_item(after_an_add, inputs):
     """Community reports are public and the guard is about the private flags: the first accepted report must not stop the fixtures, and the fixtures must not change for it."""
-    after = fixture_cases.Inputs(REPO, after_an_add.path)  # (no FixtureError: "the catalog has 1 strict items and 1 with a sighting")
+    after = fixture_cases.Inputs(REPO, after_an_add.path, level=frozen.LEVEL)  # (no FixtureError: "the catalog has 1 strict items and 1 with a sighting")
     assert not [item for item in after.document["items"] if item["evidence"]["level"] == "strict"]
     live = after_an_add.live["key"]
     assert after.items_by_key[live]["evidence"]["level"] == "wiki" and "community-report" not in {r["code"] for r in after.items_by_key[live]["evidence"]["reasons"]}
@@ -1259,7 +1286,7 @@ def test_the_exporter_takes_an_item_that_is_strict_by_community_reports_alone_fo
 
 
 def test_the_item_table_names_the_outweighed_report_and_is_public(after_an_add):
-    after = fixture_cases.Inputs(REPO, after_an_add.path)
+    after = fixture_cases.Inputs(REPO, after_an_add.path, level=frozen.LEVEL)
     for key in after_an_add.keys[1:]:
         assert "community-report-outweighed" in after.records[key]["evidence"]["codes"]
     table = fixture_tables.item_table(after, None)  # (all of it: the full set holds every wearable, and so the hidden items a report was received for)
@@ -1273,15 +1300,15 @@ def test_a_strict_item_that_the_flags_made_is_still_refused_beside_one_that_a_re
     path = tmp_path / "catalog.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(fixtures.FixtureError, match=r"1 strict items"):
-        fixture_cases.Inputs(REPO, path)
+        fixture_cases.Inputs(REPO, path, level=frozen.LEVEL)
     seen["evidence"] = {"level": "strict", "reasons": [{"code": "community-report", "seal": "player", "text": "x"}, {"code": "seen-in-game", "seal": "measured", "text": "x"}]}
     path.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(fixtures.FixtureError, match=r"1 strict items"):
-        fixture_cases.Inputs(REPO, path)  # (a report beside a sighting is not a report alone: the item is still strict, and is counted as such)
+        fixture_cases.Inputs(REPO, path, level=frozen.LEVEL)  # (a report beside a sighting is not a report alone: the item is still strict, and is counted as such)
     seen["evidence"] = {"level": "strict", "reasons": [{"code": "community-report", "seal": "player", "text": "x"}, {"code": "eql-catalog", "seal": "player", "text": "x"}]}
     path.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(fixtures.FixtureError, match=r"1 strict items"):
-        fixture_cases.Inputs(REPO, path)  # (nor is a report beside a listing of the EQ Legends Tools catalog)
+        fixture_cases.Inputs(REPO, path, level=frozen.LEVEL)  # (nor is a report beside a listing of the EQ Legends Tools catalog)
 
 
 @pytest.fixture(scope="module")
@@ -1294,7 +1321,7 @@ def test_an_item_a_report_made_strict_is_what_the_ladder_gives_it_without_the_re
     """The strict record of an item lists the report and a conflict-note, and not the signals the report lifted it over: nothing of its dispute is left in it. So the exporter asks
     the ladder again, without the reports (the same function, the rules and the client data of the checkout), and what it answers is the evidence of the fixture, whether that
     is wiki, disputed or hidden: the item is what the catalog without the report has, and the fixtures do not change for the first report."""
-    after = fixture_cases.Inputs(REPO, after_an_add_lifted.path)
+    after = fixture_cases.Inputs(REPO, after_an_add_lifted.path, level=frozen.LEVEL)
     disputed, live = after_an_add_lifted.disputed, after_an_add_lifted.live
     assert evidence_of(after_an_add_lifted, disputed["key"])["level"] == "strict" and evidence_of(after_an_add_lifted, live["key"])["level"] == "strict"  # (the setup)
     assert inputs.items_by_key[disputed["key"]]["evidence"]["level"] == "disputed"
@@ -1310,16 +1337,27 @@ def test_the_record_of_an_item_that_is_not_strict_is_never_touched_whatever_its_
     hidden["evidence"] = {"level": "hidden", "reasons": [{"code": "community-report", "seal": "player", "text": "Reported."}]}  # (no ladder gives this: the level stands)
     path = tmp_path / "catalog.json"
     path.write_text(json.dumps(document), encoding="utf-8")
-    after = fixture_cases.Inputs(REPO, path)
+    after = fixture_cases.Inputs(REPO, path, level=frozen.LEVEL)
     assert after.items_by_key[hidden["key"]]["evidence"] == hidden["evidence"]
 
 
+def a_root_of_level_50_with_the_ladder_files_of_the_checkout(folder):
+    """A root laid out like the checkout whose rules and client tables are the frozen level-50 world's (what the cases are made from) and whose files for asking the ladder again (the hand lists, the zone aliases, the
+    held list and the quests) are the checkout's: the one place of a test that makes level-50 cases and asks the ladder about a catalog of the checkout's data."""
+    shutil.copytree(frozen.ROOT / "rules", folder / "rules")
+    shutil.copytree(frozen.ROOT / "derived", folder / "derived")
+    for name in ("rules/hand-lists.json", "rules/zone-aliases.json", "rules/held.json", "derived/quests.json"):
+        shutil.copyfile(REPO / name, folder / name)
+    return folder
+
+
 def test_the_fixtures_can_still_be_made_after_the_first_accepted_report(after_an_add, tmp_path):
-    after = fixture_cases.Inputs(REPO, after_an_add.path)
+    root = a_root_of_level_50_with_the_ladder_files_of_the_checkout(tmp_path / "root")
+    after = fixture_cases.Inputs(root, after_an_add.path, level=frozen.LEVEL)
     manifest = fixtures.generate(tmp_path / "out", 42, scale="tiny", inputs=after)
     assert manifest["complete"] is True
     assert fixtures.validate_directory(tmp_path / "out", set(after.items_by_key)) == []
-    assert fixtures.main(["--out", str(tmp_path / "again"), "--scale", "tiny", "--seed", "42", "--catalog", str(after_an_add.path)]) == 0
+    assert fixtures.main(["--root", str(root), "--level", str(frozen.LEVEL), "--out", str(tmp_path / "again"), "--scale", "tiny", "--seed", "42", "--catalog", str(after_an_add.path)]) == 0
 
 
 # ---- validation catches ------------------------------------------------------------------------------------------------------
@@ -1468,26 +1506,26 @@ def test_a_release_check_names_what_differs(mini):
 
 def test_the_command_reports_what_it_wrote_validates_a_folder_and_refuses_bad_asks(tmp_path, capsys):
     out = tmp_path / "run"
-    assert fixtures.main(["--out", str(out), "--scale", "tiny", "--seed", "9", "--families", "brute,tiers-not-a-family"]) == 2
+    assert fixtures.main([*WORLD, "--out", str(out), "--scale", "tiny", "--seed", "9", "--families", "brute,tiers-not-a-family"]) == 2
     assert "unknown families" in capsys.readouterr().err and not out.exists()
-    assert fixtures.main(["--out", str(out), "--scale", "tiny", "--seed", "9", "--families", "brute,items"]) == 0
+    assert fixtures.main([*WORLD, "--out", str(out), "--scale", "tiny", "--seed", "9", "--families", "brute,items"]) == 0
     report = capsys.readouterr().out
     assert "brute" in report and "items" in report and "seed 9" in report and "data-" in report
     manifest = fixtures.read_document(out / "manifest.json")
     assert list(manifest["families"]) == ["brute", "items"] and manifest["scale"] == "tiny"
-    assert fixtures.main(["--out", str(out), "--validate"]) == 0 and "valid" in capsys.readouterr().out
+    assert fixtures.main([*WORLD, "--out", str(out), "--validate"]) == 0 and "valid" in capsys.readouterr().out
     # an earlier run of the command may be written over: its families are replaced, the stale files go
     (out / "brute" / "old.json").write_text("{}", encoding="ascii")
-    assert fixtures.main(["--out", str(out), "--scale", "tiny", "--families", "brute"]) == 0
+    assert fixtures.main([*WORLD, "--out", str(out), "--scale", "tiny", "--families", "brute"]) == 0
     assert not (out / "brute" / "old.json").exists() and not (out / "items").exists()
     foreign = tmp_path / "foreign"
     foreign.mkdir()
     (foreign / "notes.txt").write_text("keep", encoding="ascii")
-    assert fixtures.main(["--out", str(foreign), "--scale", "tiny"]) == 2
+    assert fixtures.main([*WORLD, "--out", str(foreign), "--scale", "tiny"]) == 2
     assert "not parity fixtures" in capsys.readouterr().err and (foreign / "notes.txt").read_text() == "keep"
-    assert fixtures.main(["--out", str(tmp_path / "x"), "--sample", "--scale", "mini"]) == 2
+    assert fixtures.main([*WORLD, "--out", str(tmp_path / "x"), "--sample", "--scale", "mini"]) == 2
     (out / "brute" / "brute-000.json.gz").write_bytes(b"not a gzip file")
-    assert fixtures.main(["--out", str(out), "--validate"]) == 1
+    assert fixtures.main([*WORLD, "--out", str(out), "--validate"]) == 1
 
 
 def _bad_folder(tmp_path, name, manifest):
@@ -1506,19 +1544,19 @@ def test_validating_a_folder_with_a_bad_manifest_gives_its_problems_and_exits_1(
     """A manifest that is not an object crashed the command (AttributeError, in the release check), and a missing one ended it with 2 and no list of problems: both are a folder that
     does not validate, which is 1 with what is wrong with it."""
     folder = _bad_folder(tmp_path, "bad", manifest)
-    assert fixtures.main(["--out", str(folder), "--validate"]) == 1
+    assert fixtures.main([*WORLD, "--out", str(folder), "--validate"]) == 1
     assert "manifest.json" in capsys.readouterr().err
 
 
 def test_the_release_of_a_manifest_that_is_an_object_is_still_checked_by_the_validation(tmp_path, capsys):
     """The release check is kept for a manifest that read back as an object: an old one is one problem more (the schema problems come first)."""
     folder = tmp_path / "run"
-    assert fixtures.main(["--out", str(folder), "--scale", "tiny", "--seed", "9", "--families", "brute"]) == 0
+    assert fixtures.main([*WORLD, "--out", str(folder), "--scale", "tiny", "--seed", "9", "--families", "brute"]) == 0
     manifest = fixtures.read_document(folder / "manifest.json")
     manifest["data_release"] = "data-1999-01-01"
     (folder / "manifest.json").write_text(json.dumps(manifest, sort_keys=True), encoding="ascii")
     capsys.readouterr()
-    assert fixtures.main(["--out", str(folder), "--validate"]) == 1
+    assert fixtures.main([*WORLD, "--out", str(folder), "--validate"]) == 1
     assert "the data release is 'data-1999-01-01'" in capsys.readouterr().err
 
 
@@ -1528,8 +1566,8 @@ def test_the_release_of_a_manifest_that_is_an_object_is_still_checked_by_the_val
 def _another_tree(tmp_path, inputs, count=12):
     """A tree of its own (``rules/``, ``derived/client`` and a ``derived/catalog.json`` of the first ``count`` items that no report made): what ``--root`` names."""
     root = tmp_path / "tree"
-    shutil.copytree(REPO / "rules", root / "rules")
-    shutil.copytree(REPO / "derived" / "client", root / "derived" / "client")
+    shutil.copytree(frozen.ROOT / "rules", root / "rules")
+    shutil.copytree(frozen.ROOT / "derived" / "client", root / "derived" / "client")
     kept = [item for item in inputs.document["items"] if not fixture_cases._by_community_alone(item["evidence"])][:count]
     (root / "derived").mkdir(exist_ok=True)
     (root / "derived" / "catalog.json").write_text(json.dumps({**inputs.document, "items": kept}, allow_nan=False), encoding="utf-8")
@@ -1580,12 +1618,13 @@ def test_the_browser_command_reads_the_catalog_of_its_root(tmp_path, monkeypatch
 
 
 def test_the_sample_carries_the_release_it_was_made_for(sample_manifest, sample_docs, inputs):
-    """Fails when the catalog or the rules change: regenerate the sample with ``python -m trioforge.export.fixtures --out
-    fixtures/parity --sample``."""
-    problems = fixtures.check_release(sample_manifest, inputs.data_release, inputs.rules_version)
+    """The committed sample is stamped with the release of the frozen world (the data release it was made from and the rules version of the frozen root), whatever the live catalog and rules say now. Regenerate
+    the sample, and change the frozen root with it, with ``python -m trioforge.export.fixtures --out fixtures/parity --sample --root fixtures/frozen-level-50 --catalog fixtures/frozen-level-50/derived/catalog.json``."""
+    problems = fixtures.check_release(sample_manifest, frozen.DATA_RELEASE, frozen.RULES_VERSION)
     assert not problems, f"{problems}; regenerate the sample: {REGENERATE}"
     for path, doc in sample_docs.items():
-        assert (doc["data_release"], doc["rules_version"]) == (inputs.data_release, inputs.rules_version), path
+        assert (doc["data_release"], doc["rules_version"]) == (frozen.DATA_RELEASE, frozen.RULES_VERSION), path
+    assert inputs.rules_version == frozen.RULES_VERSION and inputs.level == frozen.LEVEL  # (the inputs the other tests read it with are the frozen world's)
 
 
 def test_the_sample_is_within_its_size_budget_and_is_plain_text(sample_manifest):
@@ -1598,6 +1637,35 @@ def test_the_sample_is_within_its_size_budget_and_is_plain_text(sample_manifest)
 
 def test_the_sample_validates_is_public_and_lists_exactly_its_files(sample_manifest, catalog_keys):
     assert fixtures.validate_directory(SAMPLE, catalog_keys) == []
+
+
+def test_the_documented_validate_command_holds_the_sample_to_the_frozen_release_whatever_release_the_live_catalog_is(tmp_path, capsys):
+    """The command that ``fixtures/parity/README.md`` and CONTRIBUTING.md give to check the sample passes the frozen catalog and no release option (the next test); the documents name ``--data-release`` in a note, for a
+    folder that is checked against another catalog. Here that catalog is the live one on the day it has moved to another data release: ``--validate`` with the frozen root and that catalog, and ``--data-release`` for the
+    release the folder is held to (the frozen world's, which is what the sample is stamped with). Without the option the folder is held to the release of the catalog it is given, which is another one once the live
+    catalog has moved: that is what the option is for."""
+    document = json.loads(CATALOG.read_text(encoding="utf-8"))
+    document["version"] = "2099-01-01"  # (the live catalog, on the day it has moved to another data release)
+    moved = tmp_path / "catalog.json"
+    moved.write_text(json.dumps(document), encoding="utf-8", newline="\n")
+    documented = ["--out", str(SAMPLE), "--validate", "--root", str(frozen.ROOT), "--catalog", str(moved), "--data-release", frozen.DATA_RELEASE]
+    assert fixtures.main(documented) == 0
+    assert "valid" in capsys.readouterr().out
+    plain = [argument for argument in documented[:-2]]
+    assert fixtures.main(plain) == 1  # (held to the catalog's release, which the sample is not)
+    assert "data-2099-01-01" in capsys.readouterr().err
+    assert fixtures.main([*plain, "--data-release", "data-2099-01-01"]) == 1  # (and a release that is not the sample's is refused whoever names it)
+    assert fixtures.main(["--out", str(tmp_path / "x"), "--scale", "tiny", "--root", str(frozen.ROOT), "--catalog", str(moved), "--data-release", frozen.DATA_RELEASE]) == 2
+    assert "--validate" in capsys.readouterr().err  # (the option is for checking a folder, not for writing one)
+
+
+def test_the_documented_validate_command_with_the_frozen_catalog_needs_no_release_option(capsys):
+    """The command the documents give: the frozen root and the frozen catalog. The folder is held to the release of the catalog it is given, which is the sample's, so the live catalog (of another release once
+    it has been refreshed) is not read and no option is needed."""
+    documented = ["--out", str(SAMPLE), "--validate", "--root", str(frozen.ROOT), "--catalog", str(frozen.CATALOG)]
+    assert fixtures.main(documented) == 0
+    assert "valid" in capsys.readouterr().out
+    assert json.loads(frozen.CATALOG.read_text(encoding="utf-8"))["version"] == frozen.DATA_RELEASE.removeprefix("data-")
 
 
 def test_the_sample_has_every_family_and_covers_every_stratum_at_least_twice(sample_manifest, sample_docs):
@@ -1624,7 +1692,7 @@ def test_the_sample_models_are_what_the_builder_makes_now(sample_docs):
     built = 0
     for case in cases_of(sample_docs).values():
         for number, solve in enumerate(case["solves"]):
-            built_now = milp_json.to_dict(fixtures.build_solve(case, number))
+            built_now = milp_json.to_dict(fixtures.build_solve(case, number, RULES))
             assert milp_json.compare(built_now, solve["model"]) == [], (case["id"], number)
             built += 1
     assert built >= 60
@@ -1632,7 +1700,7 @@ def test_the_sample_models_are_what_the_builder_makes_now(sample_docs):
 
 def test_the_sample_results_are_the_exact_values_of_the_kits_and_the_brute_force_agrees(sample_docs):
     for case in cases_of(sample_docs).values():
-        items = fixtures.load_items(case)
+        items = fixtures.load_items(case, RULES)
         profile = Profile.from_dict(case["inputs"]["profile"])
         for solve in case["solves"]:
             result = solve["result"]

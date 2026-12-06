@@ -16,8 +16,10 @@ import json
 import math
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from trioforge import rules as rules_module
 from trioforge.classes import CLASS_CODES, CLASS_NAMES
 from trioforge.data import races as races_module
 from trioforge.model import weapons as weapons_module
@@ -38,6 +40,7 @@ __all__ = [
     "REINCARNATION_HINT",
     "ReincarnationBox",
     "STAB_HINT",
+    "STAB_HINT_REMOTE",
     "ItemPage",
     "KitRow",
     "RACIALS_LICENCE_NAME",
@@ -200,6 +203,8 @@ def stance_sentence(stance: Mapping[str, Any], *, bow: bool = False) -> str:
 
 #: the one line under the select of the backstab weapon (a trio with a Rogue): what the game asks for (in the places the line about the backstab under the kit names), and that a choice is worked out in the browser
 STAB_HINT = "Backstab needs a piercing weapon that a Rogue can use, in the main hand, the off hand or an Any slot. Choosing one works the kit out in your browser."
+#: the same line in a remote build (``--engine remote``), where the kit is worked out by the kit service and not in the browser
+STAB_HINT_REMOTE = "Backstab needs a piercing weapon that a Rogue can use, in the main hand, the off hand or an Any slot. Choosing one works the kit out on TrioForge's server."
 
 #: the one line under the select of the reincarnations (the browser code says the cap of a count where this has none: a count above 0 has its own words there, ``reincNote`` of ``trio.js``)
 #: The numbers are in words: a figure written in digits on the trio page names a rule of ``rules.json`` that the page links with its seal (a test holds that), and the rule of the reincarnations is not in that file yet.
@@ -328,9 +333,14 @@ class RaceOption:
     close: bool = False  # a race on the data's list of close races (``close_races`` of the defaults file: the creation-legal races within the rule ``defaults.race_close_pct`` of the best, the default first): the dropdown says it is close
 
 
-def race_options(codes: list[str] | tuple[str, ...], *, trio: tuple[str, ...], best: str) -> list[RaceOption]:
-    """The races to offer: the best one first, then the others that can start the trio, then those that need an unlock."""
-    table = races_module.load()
+def races_table(tables_root: Path | str) -> dict[str, Any]:
+    """The races table (``rules/races.json``, as :func:`trioforge.data.races.load` reads it) of the folder ``tables_root``, which is laid out like the checkout: the one a build reads its tables from
+    (:func:`trioforge.site.build.tables_root_of`). A root is always given: nothing here reads the races of the checkout by itself."""
+    return races_module.load(Path(tables_root) / "rules" / "races.json")
+
+
+def race_options(codes: list[str] | tuple[str, ...], *, trio: tuple[str, ...], best: str, table: Mapping[str, Any]) -> list[RaceOption]:
+    """The races to offer: the best one first, then the others that can start the trio, then those that need an unlock. ``table`` is the races table (:func:`races_table`)."""
     options = []
     for code in codes:
         primaries = set(races_module.legal_primaries(code, data=table))
@@ -405,10 +415,10 @@ def totals_diff_text(totals: data.Totals, best: data.Totals) -> str:
     return ", ".join(shown)
 
 
-def base_diff_text(race: str, best: str) -> str:
-    """A race's starting stats against the best race's (the table of ``rules/races.json``), in words: the differences that are not zero, the largest first and in the order of the stats on a tie:
-    ``−22 STR, +13 AGI``. ``no change`` when none differs."""
-    table = {entry["code"]: entry["base"] for entry in races_module.load()["races"]}
+def base_diff_text(race: str, best: str, table: Mapping[str, Any]) -> str:
+    """A race's starting stats against the best race's (the table of ``rules/races.json``: ``table``, from :func:`races_table`), in words: the differences that are not
+    zero, the largest first and in the order of the stats on a tie: ``−22 STR, +13 AGI``. ``no change`` when none differs."""
+    table = {entry["code"]: entry["base"] for entry in table["races"]}
     diffs = [(stat, table[race][stat] - table[best][stat]) for stat in races_module.STATS if table[race][stat] != table[best][stat]]
     diffs.sort(key=lambda entry: -abs(entry[1]))
     return ", ".join(f"{fmt_signed(diff)} {stat}" for stat, diff in diffs) if diffs else "no change"
@@ -482,11 +492,12 @@ def race_cards(
     slug: str,
     view_words: str,
     close_pct: str,
+    table: Mapping[str, Any],
 ) -> tuple[tuple[RaceCard, ...], str, str]:
     """The cards of "What each race gets you" and the line that opens the section. The races are the best one and the ones close to it, or the best one and the runner-up when none is close.
 
     Every number is the model's: a race's value is ``default_value`` (its best setup in the default view, the F that the list of close races was judged by), the totals are those of that
-    setup's scenario in the default shard against the best race's own scenario, and the starting stats are those of ``rules/races.json``."""
+    setup's scenario in the default shard against the best race's own scenario, and the starting stats are those of ``rules/races.json`` (``table``: :func:`races_table`)."""
     best_value = default_value[best]
     said: set[tuple[str, str]] = set()
     cards = [
@@ -506,7 +517,7 @@ def race_cards(
                 value=fmt_int(display_int(default_value[code])),
                 versus=versus,
                 totals=totals_diff_text(scenario.totals, best_scenario.totals),
-                stats=base_diff_text(code, best),
+                stats=base_diff_text(code, best, table),
                 racials=_racial_rows(code, book, racials, slug, said),
                 weapons=(
                     f"{names[code]}: {SETUP_PHRASES[scenario.setup]}; {names[best]}: {SETUP_PHRASES[best_scenario.setup]}"
@@ -706,6 +717,7 @@ class TrioPage:
     robust_note: str
     data_base: str
     release: str
+    rules_version: str  # the version of the rules the numbers were computed under: a remote build stamps it on the main element beside the release, and the page compares it with what an answer of the service was made under
     flips_more: int
     margin_rules: tuple[RuleRef, ...]
     tier_rules: tuple[RuleRef, ...]
@@ -770,18 +782,18 @@ def _whole_step(value: Any) -> int:
 
 
 @functools.lru_cache(maxsize=4)
-def _tables():
+def _tables(root: Path):
     from trioforge.model import tables
 
-    return tables.load()
+    return tables.load(root)
 
 
-def trio_caps(trio: tuple[str, ...], level: int, rules: Any) -> Caps:
-    """The caps a trio's totals are shown against, from the model's own profile (so the page never re-derives them)."""
+def trio_caps(trio: tuple[str, ...], level: int, rules: Any, tables_root: Path) -> Caps:
+    """The caps a trio's totals are shown against, from the model's own profile (so the page never re-derives them). The tables are those of ``tables_root``, which the caller names."""
     from trioforge.model.profile import make_profile
     from trioforge.model.roles import roles_for
 
-    profile = make_profile("HUM", trio, level, roles_for(trio, bow=None)[0], None, None, _tables(), rules)
+    profile = make_profile("HUM", trio, level, roles_for(trio, bow=None)[0], None, None, _tables(tables_root), rules)
     regen = profile.caps["regen"]
     return Caps(
         softcap=profile.effective_softcap,
@@ -1130,8 +1142,11 @@ def trio_page(
     icons: Mapping[str, str] | None = None,
     no_melee: Collection[str] = (),
     piercer: Callable[[str], bool] | None = None,
+    remote: bool = False,
+    *,
+    tables_root: Path | str,
 ) -> TrioPage:
-    """The trio page with its default answer baked in. The answer is the view ``defaults.json`` names: its role, tier,
+    """The trio page with its default answer baked in. ``remote`` is a remote build (the kit is worked out by the kit service): the one line that says where a kit is worked out says so. The answer is the view ``defaults.json`` names: its role, tier,
     evidence level (the wiki level: no item is strict in a release) and buffs, the best race there and that race's best setup. The page words no evidence level and offers no
     choice of one; the level is only the shard the page code reads (``default["ev"]``).
 
@@ -1149,7 +1164,10 @@ def trio_page(
     ``racials`` are the racial abilities of the races (:func:`trioforge.site.content.load_racials`): the page then has the section "What each race gets you" for the races it names. They
     are shown and never scored, but for the ones :data:`SCORED_RACIALS` says the model scores; a page given none has no section.
 
-    ``icons`` are the pictures of the items (an item's key to its asset: :func:`kit_rows`); the rows of the page given none have the pictures of their places."""
+    ``icons`` are the pictures of the items (an item's key to its asset: :func:`kit_rows`); the rows of the page given none have the pictures of their places.
+
+    ``tables_root`` is the folder the races table (the starting stats and who can start the trio) is read from, laid out like the checkout (:func:`races_table`): a build gives the root of its own tables, the
+    one the caps of the trio come from (``caps``: :func:`trio_caps`), and reads no race of the checkout; it is required, so that a caller that forgets it fails and does not read the checkout."""
     meta = results.meta
     if pages is not None:
         unlinked = sorted(item.key for item in data.used_items(results) if item.key not in pages)
@@ -1165,7 +1183,8 @@ def trio_page(
     scenario = shard.scenario(race, role, tier, setup)
     assert scenario is not None
     name = trio_name(meta.trio)
-    race_opts = race_options(shard.races, trio=meta.trio, best=race)
+    table = races_table(tables_root)
+    race_opts = race_options(shard.races, trio=meta.trio, best=race, table=table)
     race_names = {o.code: o.name for o in race_opts}
     default_value: dict[str, float] = {}  # the F of each race in the default view, at its best setup (what the rows of defaults.json say, and what build.check_defaults holds the answer to)
     for code in shard.races:
@@ -1187,7 +1206,7 @@ def trio_page(
     if racials is not None:
         cards, intro, more = race_cards(
             shard, scenario, default_value, race_names, race, others, defaults.runner_up, book, racials, slug=meta.slug,
-            view_words=f"{ROLE_LABELS[role]} view at {tier_label(tier)} with {BUFF_PHRASES[defaults.buffs]}", close_pct=close_pct,
+            view_words=f"{ROLE_LABELS[role]} view at {tier_label(tier)} with {BUFF_PHRASES[defaults.buffs]}", close_pct=close_pct, table=table,
         )
     margin_rules = tuple(rule_ref(book, rule_id) for rule_id in ("roles.templates", *(("defaults.race_close_pct",) if close else ())))
     race_rules = tuple({ref.id: ref for ref in (*margin_rules, *(row.rule for row in totals), naked)}.values())
@@ -1266,6 +1285,7 @@ def trio_page(
         robust_note=robust_note(results.robust),
         data_base=f"/data/{meta.slug}/",
         release=meta.data_tag,
+        rules_version=meta.rules_version,
         margin_rules=margin_rules,
         tier_rules=tuple(rule_ref(book, rule_id) for rule_id in ("tier.stat_rule", "tier.arrival", "tier.exp_needed")),
         haste_rules=tuple(rule_ref(book, rule_id) for rule_id in (caps.haste_rule, "haste.worn_per_tier")),
@@ -1295,7 +1315,7 @@ def trio_page(
         reinc=reincarnation_box(),
         role_note=role_note(role, shard.roles, no_melee),
         piercing=piercing_places(scenario, piercer) if piercer is not None and "ROG" in meta.trio else None,
-        stab=STAB_HINT if "ROG" in meta.trio else None,
+        stab=(STAB_HINT_REMOTE if remote else STAB_HINT) if "ROG" in meta.trio else None,
         stab_nomain=" ".join(weapons_module.TWO_HANDER_MAIN_SETUPS) if "ROG" in meta.trio else "",
     )
 
@@ -1334,7 +1354,7 @@ EVIDENCE_CODES = frozenset(
     {
         "removed-by-patch", "removed-by-research", "seen-in-game", "community-report", "community-report-outweighed", "eql-catalog", "conflict-note", "wiki-marked-not-in-eql",
         "wiki-marked-removed", "out-of-era-tag-live-zone", "conflicting-era-tags", "zone-unreleased", "zones-unmapped", "zones-not-in-eql",
-        "out-of-era", "cultural-container", "out-of-era-ingredient", "no-known-source",
+        "out-of-era", "cultural-container", "out-of-era-ingredient", "no-known-source", "held-until-real",
     }
 )  # fmt: skip
 #: the notes that are about the item and not about its evidence (data/evidence.py: NOTE_CODES), the only codes a page shows, each as the seal that says where the claim comes from and a
@@ -1372,6 +1392,8 @@ class WeaponTable:
     bonus: str | None
     rows: tuple[TierRow, ...]
     rule: RuleRef
+    #: whether the rules count a damage bonus that an item page lists (:func:`trioforge.rules.listed_bonus_counts`): the sentence under the table says that the bonus does not change with the tier only where they do. It is a fact of the rules, the same for every weapon, whatever the weapon lists.
+    bonus_counts: bool
 
 
 @dataclass(frozen=True)
@@ -1486,7 +1508,7 @@ def _rules_of(rows: Sequence[TierRow], book: RuleBook) -> tuple[RuleRef, ...]:
     return tuple(rule_ref(book, rule_id) for rule_id in wanted)
 
 
-def _weapon(vecs: Sequence[Any], book: RuleBook) -> WeaponTable | None:
+def _weapon(vecs: Sequence[Any], book: RuleBook, bonus_counts: bool) -> WeaponTable | None:
     weapon = vecs[0].weapon
     if weapon is None:
         return None
@@ -1495,7 +1517,7 @@ def _weapon(vecs: Sequence[Any], book: RuleBook) -> WeaponTable | None:
         TierRow("DELAY", STAT_LABELS["DELAY"], tuple(fmt_int(vec.weapon.delay) for vec in vecs)),
     )
     bonus = None if weapon.bonus is None else fmt_int(weapon.bonus)
-    return WeaponTable(weapon.skill, weapon.two_handed, bonus, rows, rule_ref(book, "tier.weapon_damage_pct"))
+    return WeaponTable(weapon.skill, weapon.two_handed, bonus, rows, rule_ref(book, "tier.weapon_damage_pct"), bonus_counts)
 
 
 def _facts(record: Mapping[str, Any], original: Mapping[str, Any], vec: Any) -> tuple[Fact, ...]:
@@ -1620,7 +1642,7 @@ def item_page(
         tiers=tuple(tier_label(tier) for tier in TIERS),
         rows=rows,
         rules=_rules_of(rows, book),
-        weapon=_weapon(vecs, book),
+        weapon=_weapon(vecs, book, rules_module.listed_bonus_counts(rules)),
         sources=_sources(record.get("source"), mobs),
         notes=_notes(key, record["evidence"].get("codes", ())),
         best_for=tuple(TrioLink(slug, trio) for slug, trio in ordered[:BEST_FOR_MAX]),

@@ -20,10 +20,9 @@ ones of the brute-force family).
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import sys
-import types
-from dataclasses import fields
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -32,6 +31,7 @@ FIXTURE = REPO / "fixtures" / "reincarnation" / "parity.json"
 if __name__ == "__main__":  # run as a script: the test helpers and the package are found beside it
     sys.path[:0] = [str(HERE), str(REPO / "pipeline")]
 
+import frozen  # noqa: E402
 from solver_helpers import kit_from_groups  # noqa: E402
 from trioforge.export import fixture_cases as cases  # noqa: E402
 from trioforge.export import fixtures as exporter  # noqa: E402
@@ -66,16 +66,16 @@ CASES = (
 )
 
 
-def with_reincarnations(profile: Profile, count: int) -> types.SimpleNamespace:
-    """A profile of the bundle with a count of reincarnations: every field of it, and the count (the profile of the bundle has none, since the precomputed answers are for no reincarnation)."""
-    return types.SimpleNamespace(**{item.name: getattr(profile, item.name) for item in fields(Profile)}, reincarnations=count)
+def with_reincarnations(profile: Profile, count: int) -> Profile:
+    """A profile of the bundle with a count of reincarnations (the profile of the bundle has none, since the precomputed answers are for no reincarnation)."""
+    return dataclasses.replace(profile, reincarnations=count)
 
 
 def _case(name: str, shift: int, counts: tuple[int, ...]) -> list[dict]:
     case = json.loads((BRUTE / f"{name}.json").read_text(encoding="utf-8"))
     inputs = case["inputs"]
     assert inputs.get("procs") is None and len(case["solves"]) == 1
-    items = exporter.load_items(case)
+    items = exporter.load_items(case, frozen.rules())  # (the committed cases are of the frozen level-50 world)
     solve = case["solves"][0]
     options = cases.options_from_json(solve["options"])
     pool = [items[ident] for ident in solve["pool"]]

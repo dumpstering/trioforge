@@ -1,7 +1,8 @@
 """The plan fixtures: what the browser's re-match of the exalt plan (``static/ui/exalt-plan.js``) is held to.
 
-``python -m trioforge.effects.fixtures [--out fixtures/effects/plan-parity.json] [--check]`` makes ``fixtures/effects/plan-parity.json`` from the public catalog and the
-shipped spell text: for a sample of trios and every role they are offered, several kits of real catalog items (seeded, so the file is the same every time) at several tiers,
+``python -m trioforge.effects.fixtures --root <root> [--catalog <catalog>] [--out fixtures/effects/plan-parity.json] [--check]`` makes ``fixtures/effects/plan-parity.json`` from the catalog and the spell text and
+rules of ``<root>`` (a folder laid out like the checkout: ``fixtures/frozen-level-50``, which the committed file is made from, with its own catalog). There is no default root: a bare run would read the checkout, and the
+checkout's rules are for the level of the day, where the committed file is the frozen level-50 world's. For a sample of trios and every role they are offered, several kits of real catalog items (seeded, so the file is the same every time) at several tiers,
 each with the plan that :func:`trioforge.effects.plan.plan_kit` makes of it. The JavaScript test (``tests-js/exalt-plan.test.mjs``) runs the browser's matcher on every case and
 requires the same rows, in the same order, and the same no-room list.
 
@@ -28,6 +29,7 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
+from trioforge import rules as rules_module
 from trioforge.classes import CLASS_CODES
 from trioforge.data.jsonio import render
 from trioforge.effects import files, judgment, plan
@@ -35,11 +37,12 @@ from trioforge.effects import layer as layer_module
 from trioforge.effects import spells as sp
 from trioforge.model.roles import MELEE_CLASSES, roles_for
 
-__all__ = ["PLACES", "SITE_EFFECTS", "VERSION", "build_fixture", "main", "plan_fixture_text", "site_built", "site_catalog", "write_site_fixture"]
+__all__ = ["PLACES", "SITE_EFFECTS", "VERSION", "build_fixture", "built_from_root", "main", "plan_fixture_text", "site_built", "site_catalog", "write_site_fixture"]
 
 VERSION = 1
 REPO = Path(__file__).resolve().parents[3]
 DEFAULT_OUT = REPO / "fixtures" / "effects" / "plan-parity.json"
+FROZEN_ROOT = REPO / "fixtures" / "frozen-level-50"  # the root the committed plan file is made from
 PLACES = (
     "HEAD FACE EAR1 EAR2 NECK SHOULDERS ARMS BACK WRIST1 WRIST2 HANDS FINGER1 FINGER2 CHEST LEGS FEET WAIST RANGE ANY1 ANY2 PRIMARY SECONDARY".split()
 )  # the places of a kit, in kit order (the order of the columns of an assignment, which decides ties)
@@ -89,10 +92,17 @@ def trio_sample() -> list[str]:
     return sorted(chosen)
 
 
-def build_fixture(catalog: dict[str, Any], built: files.Built | None = None) -> dict[str, Any]:
-    """The fixture document (see the module docstring) from a catalog document."""
-    j = judgment.default()
-    built = built or files.build(catalog, sp.SpellBook.load(), j, "fixture")
+def built_from_root(catalog: dict[str, Any], root: str | Path, label: str) -> files.Built:
+    """The layer's inputs for a catalog document with the rules and the spell text of ``root`` (a folder laid out like the checkout): the judgment of its rules, and the effects file it holds, which must have been
+    made for the learn limit of those rules. ``label`` is the rules version the files will say."""
+    base = Path(root)
+    rules = rules_module.load(base / "rules" / "rules.json")
+    j = judgment.Judgment.from_rules(rules)
+    return files.build(catalog, sp.SpellBook.load(base / "derived" / "client" / "effect-spells.json", learn_cap=j.learn_cap), j, label)
+
+
+def build_fixture(catalog: dict[str, Any], built: files.Built) -> dict[str, Any]:
+    """The fixture document (see the module docstring) from a catalog document and the inputs of the layer made for it (:func:`built_from_root`)."""
     shared = {row["id"]: row for row in files.shared_document(built)["effects"]}
     by_key = {item["key"]: item for item in catalog["items"]}
     rng = random.Random(SEED)
@@ -144,7 +154,7 @@ def build_fixture(catalog: dict[str, Any], built: files.Built | None = None) -> 
     }
 
 
-def plan_fixture_text(catalog: dict[str, Any], built: files.Built | None = None) -> str:
+def plan_fixture_text(catalog: dict[str, Any], built: files.Built) -> str:
     """The text of the fixture file: one effect, item, list and case to a line, so a change shows as a changed line."""
     document = build_fixture(catalog, built)
     text = render(document, per_line=("effects", "items", "lists", "cases"))
@@ -207,32 +217,35 @@ def site_catalog(items_doc: dict[str, Any]) -> dict[str, Any]:
     return {"version": items_doc["data_release"].removeprefix("data-"), "license": "CC BY-SA 4.0", "attribution": "fixture", "items": items}
 
 
-def site_built(results: Path) -> files.Built:
-    """The layer's inputs for the fixture results: the effects of the fixture's catalog, read with the repository's spell text."""
+def site_built(results: Path, root: str | Path) -> files.Built:
+    """The layer's inputs for the fixture results: the effects of the fixture's catalog, read with the spell text and the rules of ``root``."""
     items_doc = json.loads((results / "items.json").read_text(encoding="utf-8"))
-    return files.build(site_catalog(items_doc), sp.SpellBook.load(), judgment.default(), items_doc["rules_version"])
+    return built_from_root(site_catalog(items_doc), root, items_doc["rules_version"])
 
 
-def write_site_fixture(results: Path, slugs: Sequence[str] = ("pal-mnk-ber",)) -> dict[str, tuple[int, int]]:
-    """Write ``effects.json`` and the ``exalt.json`` of each trio into the fixture results (the real writer); returns the sizes."""
-    return files.write_release(results, slugs, site_built(results), lambda _line: None)
+def write_site_fixture(results: Path, root: str | Path, slugs: Sequence[str] = ("pal-mnk-ber",)) -> dict[str, tuple[int, int]]:
+    """Write ``effects.json`` and the ``exalt.json`` of each trio into the fixture results (the real writer), made with the spell text and the rules of ``root``; returns the sizes."""
+    return files.write_release(results, slugs, site_built(results, root), lambda _line: None)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Write (or check) the plan fixtures the browser's matcher is held to, or the effects files of the site's fixture results.")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
-    parser.add_argument("--catalog", type=Path, default=REPO / "derived" / "catalog.json")
+    parser.add_argument("--root", type=Path, required=True, help="the folder with rules/ and derived/client/ that the files are made from (no default; the committed plan file is made from fixtures/frozen-level-50)")
+    parser.add_argument("--catalog", type=Path, help="the catalog file (default: derived/catalog.json of --root)")
     parser.add_argument("--site", type=Path, help="write the effects files of the site's fixture results into this copy of fixtures/site/results instead")
     parser.add_argument("--check", action="store_true", help="do not write: say whether the plan fixtures are what this code makes")
     args = parser.parse_args(argv)
+    if args.site is None and args.out.resolve() == DEFAULT_OUT.resolve() and args.root.resolve() != FROZEN_ROOT.resolve():
+        parser.error("the committed plan file is made from fixtures/frozen-level-50 (give it as --root), or give another --out")
     if args.site is not None:
         if args.site.resolve() == (REPO / "fixtures" / "site" / "results").resolve():
             parser.error("fixtures/site/results is the run made before the effects layer and has none of its files: give a copy of it")
-        for name, (raw, packed) in sorted(write_site_fixture(args.site).items()):
+        for name, (raw, packed) in sorted(write_site_fixture(args.site, args.root).items()):
             print(f"wrote {args.site / name} ({raw:,} bytes, {packed:,} gzipped)")
         return 0
-    catalog = json.loads(args.catalog.read_text(encoding="utf-8"))
-    text = plan_fixture_text(catalog)
+    catalog = json.loads((args.root / "derived" / "catalog.json" if args.catalog is None else args.catalog).read_text(encoding="utf-8"))
+    text = plan_fixture_text(catalog, built_from_root(catalog, args.root, "fixture"))
     if args.check:
         same = args.out.is_file() and args.out.read_bytes() == text.encode("utf-8")  # (the bytes: a file with other line ends is not the file this code writes)
         print("the plan fixtures are up to date" if same else f"{args.out} is not what this code makes: run it without --check")

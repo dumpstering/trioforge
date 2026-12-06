@@ -11,6 +11,10 @@
       "description": "Date of this version of the file.",
       "$ref": "#/$defs/date"
     },
+    "strict_levels": {
+      "description": "Present (and true) in a document that is read strictly: the value of a per-level rule is its value at the document's own level.current, an entry of its levels is its value at the level the entry names, a read of such a rule must name a level and raises when the document holds no value for it, and nothing falls back. A document without the field is read by the earlier rule (a level without an entry falls back to value, and a read with no level means level 50), which exists for the level-50 documents only: trioforge.rules refuses one whose level.current is above 50. How each rule depends on the level is not written here but in rules/levels.json.",
+      "const": true
+    },
     "rules": {
       "description": "The rules, one object each. Ids are unique across the whole list, superseded rules included.",
       "type": "array",

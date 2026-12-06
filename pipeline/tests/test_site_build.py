@@ -22,6 +22,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, urlparse
 
+import frozen
 import pytest
 from site_helpers import extract_main, parse
 
@@ -36,7 +37,7 @@ MANIFEST = REPO / "fixtures" / "site" / "sources-manifest.json"
 CONTRACT = REPO / "fixtures" / "site" / "contract"
 STATIC = REPO / "pipeline" / "trioforge" / "site" / "static"
 TEMPLATES = REPO / "pipeline" / "trioforge" / "site" / "templates"
-SITE_URL = "https://trioforge.pages.dev"
+SITE_URL = "https://trioforge.app"
 OWNER = "example-owner"  # the GitHub account of the report links: an indexable build must be given one (--owner)
 #: the fixture is a sample of the milestone trio at three tiers, and an indexable build holds a trio to the tiers of a full run of it (every tier, for this
 #: trio): the builds of the fixture say which scope it stands for. The command line has no such option, so a build from the command line has the default.
@@ -128,6 +129,8 @@ def run_build(out: Path, tmp_path: Path, **overrides):
         changelog=make_changelog(tmp_path),
         owner=OWNER,
         scopes=FIXTURE_SCOPES,
+        rules=frozen.RULES_FILE,  # (the fixture results were made in the frozen level-50 world: they are built against its rules, and the tables that go with them)
+        racials=frozen.RACIALS,  # (and with its racial abilities: the live ones are refreshed with the data)
     )
     options.update(overrides)
     if not options["noindex"]:
@@ -155,7 +158,7 @@ def site_noindex(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def results():
-    return data.load_trio(RESULTS / "pal-mnk-ber")
+    return frozen.load_trio(RESULTS / "pal-mnk-ber")
 
 
 def read(out: Path, name: str) -> str:
@@ -216,7 +219,7 @@ def test_the_data_files_are_the_browser_format_of_the_results(site, results):
     shard = results.shards[("wiki", "group")]
     credit = build.credit_of(results.meta)
     table = json.loads((RESULTS / "items.json").read_text(encoding="utf-8"))  # (the shard carries the stats of its items at each of its tiers: the build makes them from the item table)
-    vecs = view_module.tier_vecs({r.get("key") or f"w{r['id']}": r for r in table["items"]}, table["defaults"], rules_module.load())
+    vecs = view_module.tier_vecs({r.get("key") or f"w{r['id']}": r for r in table["items"]}, table["defaults"], frozen.rules())  # (the fixture site is built with the frozen rules, which count a listed damage bonus: the stat text of a kit row is made with them)
     icons = build.item_icons(table, {})  # (the pictures of the items: the rule on the fixture's records, built without the item catalog)
     assert read(out, "data/pal-mnk-ber/wiki-group.json") == data.site_shard_json(shard, credit, lambda key, tier: view_module.item_stat_text(vecs(key, tier)), icons)
     for role in results.runnerups.roles():
@@ -873,6 +876,32 @@ def test_the_jinja_environment_escapes_and_refuses_undefined_values():
         env.from_string("{{ x.missing }}").render(x={})
 
 
+def test_a_template_that_branches_on_the_build_fails_when_it_is_not_told_which_build_it_is():
+    """The words of the Upgrade section, the About page and the main element of a trio page differ between the browser build and the remote one. A template that is not given ``engine_remote`` must fail the
+    build, and never be rendered in the default build's words (which is what a guard with ``is defined`` did: a remote build whose context lost the value would have told its visitors that nothing leaves the page)."""
+    import jinja2
+
+    env = build.make_env()
+    page = type("Page", (), {"slug": "pal-mnk-ber", "level": 50})()
+    template = env.get_template("upgrade.html.j2")
+    with pytest.raises(jinja2.UndefinedError, match="engine_remote"):
+        template.render(page=page)
+    default, remote = template.render(page=page, engine_remote=False), template.render(page=page, engine_remote=True)
+    assert "Your file is read in this browser and is never uploaded.</p>" in default and "only the items and counts are sent" not in default
+    assert "only the items and counts are sent, when you ask for an answer." in remote
+
+
+def test_no_template_that_branches_on_the_build_falls_back_when_it_is_not_given_the_build():
+    names = []
+    for path in sorted(TEMPLATES.iterdir()):
+        text = path.read_text(encoding="utf-8")
+        if "engine_remote" in text:
+            names.append(path.name)
+            assert not re.search(r"engine_remote\s+is\s+(?:not\s+)?defined", text), f"{path.name} takes a build that was not told as the default build"
+            assert not re.search(r"\|\s*default[^}%]*engine_remote|engine_remote\s*\|\s*default", text), f"{path.name} gives engine_remote a default"
+    assert names == ["about.html.j2", "trio.html.j2", "upgrade.html.j2"], "a template that branches on the build is held to this: add it to the list"
+
+
 def test_no_template_turns_escaping_off():
     names = sorted(p.name for p in TEMPLATES.iterdir())
     assert names == [f"{n}.html.j2" for n in ("about", "base", "changelog", "home", "item", "notfound", "rules", "sources", "trio", "upgrade")]
@@ -1210,13 +1239,28 @@ def test_the_site_address_decides_the_canonical_links_and_the_sitemap(tmp_path):
     assert "Sitemap: https://example.org/preview/sitemap.xml" in read(out, "robots.txt")
 
 
+def test_a_build_given_no_address_is_for_trioforge_app_and_the_old_address_is_still_taken_when_it_is_given(tmp_path, capsys):
+    need_node()
+    assert build.DEFAULT_SITE_URL == "https://trioforge.app"
+    old = "https://trioforge." + "pages" + ".dev"  # (joined: no committed file holds the old address as a whole, test_repo_files.py)
+    common = ["--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS), "--changelog", str(make_changelog(tmp_path)), "--owner", OWNER]
+    for given, expected in ((None, "https://trioforge.app"), (old, old)):
+        out = tmp_path / ("default" if given is None else "given")
+        argv = ["--results", str(complete_copy(RESULTS, tmp_path)), "--out", str(out), *common, *([] if given is None else ["--site-url", given])]
+        assert build.main(argv, scopes=FIXTURE_SCOPES) == 0, capsys.readouterr().err
+        assert page(out, PAGES["rules"]).find("link", rel="canonical").get("href") == expected + "/rules/"
+        assert f"<loc>{expected}/trio/pal-mnk-ber/</loc>" in read(out, "sitemap.xml")
+        assert f"Sitemap: {expected}/sitemap.xml\n" in read(out, "robots.txt")
+        assert report_query(out, PAGES["trio"])["page"][0].startswith(expected + "/trio/pal-mnk-ber/?")
+
+
 def test_the_site_address_of_the_command_line_loses_every_trailing_slash(tmp_path, capsys):
     need_node()
     out = tmp_path / "dist"
     code = build.main(
         [
             "--results", str(complete_copy(RESULTS, tmp_path)), "--out", str(out), "--site-url", "https://example.org/preview//",
-            "--owner", OWNER, "--sources-manifest", str(MANIFEST), "--changelog", str(make_changelog(tmp_path)),
+            "--owner", OWNER, "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS), "--changelog", str(make_changelog(tmp_path)),
         ],
         scopes=FIXTURE_SCOPES,
     )  # fmt: skip
@@ -1275,7 +1319,7 @@ def test_a_runner_up_view_for_another_setup_than_the_roles_best_is_not_baked_in(
 def test_the_rules_page_lists_every_rule_with_its_seal_source_and_open_test(site):
     out, _ = site
     html = page(out, PAGES["rules"])
-    rules = json.loads((REPO / "rules" / "rules.json").read_text(encoding="utf-8"))["rules"]
+    rules = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))["rules"]  # (the page is built from the frozen rules)
     for rule in rules:
         node = html.by_id(rule["id"])
         assert rule["title"] in node.text()
@@ -1855,12 +1899,12 @@ def test_the_stylesheet_that_a_page_loads_is_not_counted_with_the_first_use():
 
 def test_results_made_with_other_rules_stop_the_build(tmp_path):
     other = tmp_path / "rules.json"
-    document = json.loads((REPO / "rules" / "rules.json").read_text(encoding="utf-8"))
+    document = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
     document["version"] = "2026-10-20"
     other.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(data.ResultsError, match=r"records rules_version 2026-\d\d-\d\d.*this is rules version 2026-10-20") as refused:  # (the reader's refusal, which names both versions)
-        run_build(tmp_path / "dist", tmp_path, rules=other)
-    assert json.loads((REPO / "rules" / "rules.json").read_text(encoding="utf-8"))["version"] in str(refused.value)
+        run_build(tmp_path / "dist", tmp_path, rules=other, engine="remote")  # (a rules file that is not the frozen one is for a remote build: the browser engine is frozen)
+    assert frozen.RULES_VERSION in str(refused.value)
 
 
 def test_a_default_race_that_is_not_the_best_legal_race_stops_the_build(tmp_path):
@@ -1906,10 +1950,10 @@ def test_the_margin_is_checked_against_the_rows_to_the_precision_they_are_writte
         document["margin"] = margin
         path.write_text(json.dumps(document), encoding="utf-8")
         if ok:
-            build.check_defaults(data.load_trio(scratch / "pal-mnk-ber"))
+            build.check_defaults(frozen.load_trio(scratch / "pal-mnk-ber"), frozen.ROOT)
         else:
             with pytest.raises(build.BuildError, match="margin"):
-                build.check_defaults(data.load_trio(scratch / "pal-mnk-ber"))
+                build.check_defaults(frozen.load_trio(scratch / "pal-mnk-ber"), frozen.ROOT)
 
 
 def test_a_default_setup_that_is_not_the_best_of_the_default_race_stops_the_build(tmp_path):
@@ -1920,11 +1964,11 @@ def test_a_default_setup_that_is_not_the_best_of_the_default_race_stops_the_buil
     document.update(setup="2h")  # the best setup of the Ogre is dual wield
     path.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(build.BuildError, match="setup"):
-        build.check_defaults(data.load_trio(scratch / "pal-mnk-ber"))
+        build.check_defaults(frozen.load_trio(scratch / "pal-mnk-ber"), frozen.ROOT)
     document.update(setup="dw", F=9999.0)  # and its value is the one the rows give it
     path.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(build.BuildError, match="value"):
-        build.check_defaults(data.load_trio(scratch / "pal-mnk-ber"))
+        build.check_defaults(frozen.load_trio(scratch / "pal-mnk-ber"), frozen.ROOT)
 
 
 def edited_copy(tmp_path: Path, name: str, change) -> data.TrioResults:
@@ -1936,7 +1980,7 @@ def edited_copy(tmp_path: Path, name: str, change) -> data.TrioResults:
     document = json.loads(path.read_text(encoding="utf-8"))
     change(document)
     path.write_text(json.dumps(document), encoding="utf-8")
-    return data.load_trio(scratch / "pal-mnk-ber")
+    return frozen.load_trio(scratch / "pal-mnk-ber")
 
 
 def set_value(setup: str, value: float):
@@ -1954,17 +1998,17 @@ def test_the_default_setup_is_the_best_of_the_default_race_exactly_with_no_slack
     """The rows and the answer hold F rounded to two decimals from the same exact number, and rounding keeps the order, so the setup the
     precompute chose (the best by the exact F) has the highest rounded F too: a setup worth one cent less in the rows is not the best, and
     a tie of the rounded values is no error (the exact values decide a tie, and the rows cannot tell)."""
-    pristine = data.load_trio(RESULTS / "pal-mnk-ber")
+    pristine = frozen.load_trio(RESULTS / "pal-mnk-ber")
     best = pristine.shards[("strict", "own")].scenario("OGR", "tank", 4, "dw").value
     assert best == pristine.defaults.value == 10720.0 and pristine.defaults.setup == "dw"
-    build.check_defaults(pristine)
+    build.check_defaults(pristine, frozen.ROOT)
     ahead = edited_copy(tmp_path / "one-cent-ahead", "strict-own", set_value("2h", best + 0.01))  # the margin still holds to 0.01: only the setup is wrong
     with pytest.raises(build.BuildError, match="default setup dw"):
-        build.check_defaults(ahead)
+        build.check_defaults(ahead, frozen.ROOT)
     tied = edited_copy(tmp_path / "tied", "strict-own", set_value("2h", best))
-    build.check_defaults(tied)
+    build.check_defaults(tied, frozen.ROOT)
     behind = edited_copy(tmp_path / "behind", "strict-own", set_value("2h", best - 0.01))
-    build.check_defaults(behind)
+    build.check_defaults(behind, frozen.ROOT)
 
 
 def test_a_default_view_that_the_results_cannot_answer_is_a_build_error_not_an_assert_or_a_key_error():
@@ -1974,13 +2018,13 @@ def test_a_default_view_that_the_results_cannot_answer_is_a_build_error_not_an_a
     import dataclasses
     import inspect
 
-    results = data.load_trio(RESULTS / "pal-mnk-ber")
+    results = frozen.load_trio(RESULTS / "pal-mnk-ber")
     shard = results.shards[("strict", "own")]
     slug = results.meta.slug
 
     def refused(changed: data.TrioResults, match: str):
         with pytest.raises(build.BuildError, match=match) as caught:
-            build.check_defaults(changed)
+            build.check_defaults(changed, frozen.ROOT)
         assert str(caught.value).startswith(slug), str(caught.value)
 
     with_defaults = lambda **changes: dataclasses.replace(results, defaults=dataclasses.replace(results.defaults, **changes))  # noqa: E731
@@ -2012,10 +2056,10 @@ def retarget(scratch: Path, **changes) -> dict:
     path = folder / "defaults.json"
     document = json.loads(path.read_text(encoding="utf-8"))
     document["view"].update({key: value for key, value in changes.items() if key in ("role", "tier", "evidence", "buffs")})
-    results = data.load_trio(RESULTS / "pal-mnk-ber")  # the pristine fixture, for its rows
+    results = frozen.load_trio(RESULTS / "pal-mnk-ber")  # the pristine fixture, for its rows
     shown = document["view"]
     shard = results.shards[(shown["evidence"], shown["buffs"])]
-    legal = {o.code: o.legal for o in site_view.race_options(shard.races, trio=results.meta.trio, best=shard.races[0])}
+    legal = {o.code: o.legal for o in site_view.race_options(shard.races, trio=results.meta.trio, best=shard.races[0], table=frozen.tables().races)}
     best = {
         race: max(
             (shard.scenario(race, shown["role"], shown["tier"], setup) for setup in shard.setups_for(shown["role"])),
@@ -2098,7 +2142,7 @@ def test_a_build_from_a_partial_run_says_so(tmp_path, capsys):
     summary = run_build(tmp_path / "dist", tmp_path, noindex=True)  # a partial run can only make a preview (see below)
     assert summary.partial == ("pal-mnk-ber",)  # the fixture holds three races and three tiers
     changelog = make_changelog(tmp_path)
-    code = build.main(["--results", str(RESULTS), "--out", str(tmp_path / "again"), "--noindex", "--sources-manifest", str(MANIFEST), "--changelog", str(changelog)])
+    code = build.main(["--results", str(RESULTS), "--out", str(tmp_path / "again"), "--noindex", "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS), "--changelog", str(changelog)])
     assert code == 0
     printed = capsys.readouterr().out
     assert "warning: pal-mnk-ber was built from a partial precompute run" in printed
@@ -2114,7 +2158,7 @@ def test_an_empty_results_folder_is_refused(tmp_path):
 # The seal of a rule says how far to trust it, so a number on the page has to say which rules it comes from. An element that holds figures
 # names them (data-rules); the page links each of those rules, and the link is followed by the seal.
 
-RULES_JSON = json.loads((REPO / "rules" / "rules.json").read_text(encoding="utf-8"))["rules"]
+RULES_JSON = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))["rules"]  # (the pages are built from the frozen rules)
 RULE_IDS = {rule["id"] for rule in RULES_JSON}
 SEAL_RANK = ["client", "developer", "measured", "player", "model"]  # strongest first
 #: a figure: a whole or decimal number with a sign, thousands commas or a percent sign, not part of a word (B17, 1H, x2, w9001)
@@ -2801,10 +2845,10 @@ def test_an_indexable_build_needs_an_explicit_owner(tmp_path):
     need_node()
     ready = complete_copy(RESULTS, tmp_path)
     with pytest.raises(build.BuildError, match=r"--owner"):
-        build.build(results=ready, out=tmp_path / "dist", noindex=False, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path))
+        build.build(results=ready, out=tmp_path / "dist", noindex=False, sources_manifest=MANIFEST, rules=frozen.RULES_FILE, racials=frozen.RACIALS, changelog=make_changelog(tmp_path))
     assert not (tmp_path / "dist").exists()  # nothing was written
     done = build.build(
-        results=ready, out=tmp_path / "dist", noindex=False, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), owner=OWNER,
+        results=ready, out=tmp_path / "dist", noindex=False, sources_manifest=MANIFEST, rules=frozen.RULES_FILE, racials=frozen.RACIALS, changelog=make_changelog(tmp_path), owner=OWNER,
         scopes=FIXTURE_SCOPES,
     )
     assert done.pages
@@ -2817,7 +2861,7 @@ def test_the_placeholder_owner_is_refused_in_every_build(tmp_path, owner, noinde
     ready = complete_copy(RESULTS, tmp_path)
     with pytest.raises(build.BuildError, match="placeholder"):
         build.build(
-            results=ready, out=tmp_path / "dist", noindex=noindex, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), owner=owner
+            results=ready, out=tmp_path / "dist", noindex=noindex, sources_manifest=MANIFEST, rules=frozen.RULES_FILE, racials=frozen.RACIALS, changelog=make_changelog(tmp_path), owner=owner
         )
     assert not (tmp_path / "dist").exists()
 
@@ -2829,7 +2873,7 @@ def test_an_owner_must_be_the_name_of_a_github_account(tmp_path, owner):
     ready = complete_copy(RESULTS, tmp_path)
     with pytest.raises(build.BuildError, match="owner"):
         build.build(
-            results=ready, out=tmp_path / "dist", noindex=True, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), owner=owner
+            results=ready, out=tmp_path / "dist", noindex=True, sources_manifest=MANIFEST, rules=frozen.RULES_FILE, racials=frozen.RACIALS, changelog=make_changelog(tmp_path), owner=owner
         )
 
 
@@ -2895,7 +2939,7 @@ def test_the_command_line_takes_the_owner_and_refuses_an_indexable_build_without
     need_node()
     ready = complete_copy(RESULTS, tmp_path)
     changelog = make_changelog(tmp_path)
-    common = ["--results", str(ready), "--sources-manifest", str(MANIFEST), "--changelog", str(changelog)]
+    common = ["--results", str(ready), "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS), "--changelog", str(changelog)]
     assert build.main([*common, "--out", str(tmp_path / "a"), "--owner", OWNER], scopes=FIXTURE_SCOPES) == 0
     assert build.main([*common, "--out", str(tmp_path / "b"), "--noindex"]) == 0
     assert build.main([*common, "--out", str(tmp_path / "c")]) == 2  # indexable, no owner
@@ -2917,7 +2961,7 @@ def test_an_indexable_build_refuses_partial_results(tmp_path):
     need_node()
     with pytest.raises(build.BuildError, match="partial"):
         build.build(
-            results=RESULTS, out=tmp_path / "dist", noindex=False, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), owner=OWNER
+            results=RESULTS, out=tmp_path / "dist", noindex=False, sources_manifest=MANIFEST, rules=frozen.RULES_FILE, racials=frozen.RACIALS, changelog=make_changelog(tmp_path), owner=OWNER
         )
     assert not (tmp_path / "dist").exists()
 
@@ -2925,7 +2969,7 @@ def test_an_indexable_build_refuses_partial_results(tmp_path):
 def test_the_refusal_names_the_trio_and_what_to_do(tmp_path):
     with pytest.raises(build.BuildError) as caught:
         build.build(
-            results=RESULTS, out=tmp_path / "dist", noindex=False, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), owner=OWNER
+            results=RESULTS, out=tmp_path / "dist", noindex=False, sources_manifest=MANIFEST, rules=frozen.RULES_FILE, racials=frozen.RACIALS, changelog=make_changelog(tmp_path), owner=OWNER
         )
     message = str(caught.value)
     assert "pal-mnk-ber" in message and "--noindex" in message and "\n" not in message  # one line
@@ -3011,7 +3055,7 @@ def test_the_scopes_of_the_results_are_checked_trio_by_trio_against_those_named_
 def test_an_indexable_build_refuses_a_trio_with_other_tiers_than_a_full_run_of_it_and_a_preview_takes_any(tmp_path):
     need_node()
     ready = complete_copy(RESULTS, tmp_path)  # (the flag of a partial run is off: this is about the tiers)
-    arguments = dict(sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), owner=OWNER)
+    arguments = dict(sources_manifest=MANIFEST, rules=frozen.RULES_FILE, racials=frozen.RACIALS, changelog=make_changelog(tmp_path), owner=OWNER)
     with pytest.raises(build.BuildError) as caught:
         build.build(results=ready, out=tmp_path / "dist", noindex=False, **arguments)
     message = str(caught.value)
@@ -3027,7 +3071,7 @@ def test_an_indexable_build_refuses_a_trio_with_other_tiers_than_a_full_run_of_i
 def test_the_command_line_has_no_way_to_name_a_scope_and_refuses_an_indexable_build_of_other_tiers_in_one_line(tmp_path, capsys):
     need_node()
     ready = complete_copy(RESULTS, tmp_path)
-    common = ["--results", str(ready), "--sources-manifest", str(MANIFEST), "--changelog", str(make_changelog(tmp_path))]
+    common = ["--results", str(ready), "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS), "--changelog", str(make_changelog(tmp_path))]
     assert build.main([*common, "--out", str(tmp_path / "a"), "--owner", OWNER]) == 2
     error = capsys.readouterr().err
     assert error.startswith("trioforge.site.build: pal-mnk-ber: its shards have the tiers +0, +4, +10, but ") and len(error.splitlines()) == 1, error
@@ -3059,7 +3103,7 @@ def test_a_folder_whose_shards_list_different_tiers_is_refused_by_every_build_an
     document["scenarios"] = [row for row in document["scenarios"] if row[2] != 10]
     document["tiers"] = [0, 4]
     path.write_text(json.dumps(document), encoding="utf-8")
-    arguments = dict(sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), owner=OWNER)
+    arguments = dict(sources_manifest=MANIFEST, rules=frozen.RULES_FILE, racials=frozen.RACIALS, changelog=make_changelog(tmp_path), owner=OWNER)
     for noindex in (False, True):  # a preview is held to it as well: the tiers of a trio are one list whatever the build is for
         with pytest.raises(data.ResultsError) as caught:
             build.build(results=ready, out=tmp_path / f"dist-{noindex}", noindex=noindex, scopes=FIXTURE_SCOPES, **arguments)
@@ -3067,7 +3111,7 @@ def test_a_folder_whose_shards_list_different_tiers_is_refused_by_every_build_an
             "pal-mnk-ber/wiki-group.json: the grid (races, roles, tiers) differs from strict-own.json: its tiers are +0, +4, and strict-own.json's are +0, +4, +10"
         )
         assert not (tmp_path / f"dist-{noindex}").exists()
-    common = ["--results", str(ready), "--sources-manifest", str(MANIFEST), "--changelog", str(make_changelog(tmp_path))]
+    common = ["--results", str(ready), "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS), "--changelog", str(make_changelog(tmp_path))]
     assert build.main([*common, "--out", str(tmp_path / "cli"), "--noindex"]) == 2  # one line on stderr, as every refusal
     assert not (tmp_path / "cli").exists()
 
@@ -3482,7 +3526,7 @@ def test_a_marker_that_is_a_junction_is_refused_and_nothing_is_deleted(tmp_path,
 def preview_arguments(tmp_path: Path) -> list[str]:
     """The command line of a preview build of the fixture, with every path absolute (a test that changes folder does not lean on the one
     it started in)."""
-    return ["--results", str(RESULTS), "--noindex", "--sources-manifest", str(MANIFEST), "--changelog", str(make_changelog(tmp_path))]
+    return ["--results", str(RESULTS), "--noindex", "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS), "--changelog", str(make_changelog(tmp_path))]
 
 
 def test_the_current_folder_given_as_the_output_folder_replaces_it_or_is_refused_with_a_build_error(tmp_path, monkeypatch):
@@ -3562,10 +3606,10 @@ def test_a_summoned_item_arrives_at_its_spell_rank_and_has_no_copies_to_count():
 def test_races_are_ordered_legal_first_with_the_best_race_on_top():
     from trioforge.site import view
 
-    ordered = view.race_options(["ELF", "TRL", "OGR"], trio=("PAL", "MNK", "BER"), best="OGR")
+    ordered = view.race_options(["ELF", "TRL", "OGR"], trio=("PAL", "MNK", "BER"), best="OGR", table=frozen.tables().races)
     assert [(o.code, o.legal, o.best) for o in ordered] == [("OGR", True, True), ("TRL", True, False), ("ELF", False, False)]
     assert ordered[0].name == "Ogre" and ordered[2].name == "Wood Elf"
-    everyone = view.race_options(list(data.RACE_CODES), trio=("PAL", "MNK", "BER"), best="OGR")
+    everyone = view.race_options(list(data.RACE_CODES), trio=("PAL", "MNK", "BER"), best="OGR", table=frozen.tables().races)
     assert [o.code for o in everyone if not o.legal] == ["DEF", "ELF"]  # Dark Elf, Wood Elf: no Paladin, Monk or Berserker; alphabetical
     assert len(everyone) == 16
     assert everyone[0].code == "OGR"
@@ -3575,9 +3619,9 @@ def test_the_half_dark_elf_is_in_the_group_of_the_races_that_can_start_a_trio_wi
     from trioforge.site import view
 
     codes = ["HUM", "OGR", "HDE"]
-    legal = view.race_options(codes, trio=("PAL", "MNK", "BER"), best="OGR")  # a Berserker: the Half Dark Elf can start it
+    legal = view.race_options(codes, trio=("PAL", "MNK", "BER"), best="OGR", table=frozen.tables().races)  # a Berserker: the Half Dark Elf can start it
     assert [(o.code, o.name, o.legal) for o in legal] == [("OGR", "Ogre", True), ("HDE", "Half Dark Elf", True), ("HUM", "Human", True)]
-    locked = view.race_options(codes, trio=("WAR", "CLR", "PAL"), best="HUM")  # no Warrior, Cleric or Paladin among its seven classes
+    locked = view.race_options(codes, trio=("WAR", "CLR", "PAL"), best="HUM", table=frozen.tables().races)  # no Warrior, Cleric or Paladin among its seven classes
     assert [(o.code, o.legal) for o in locked] == [("HUM", True), ("OGR", True), ("HDE", False)]  # (the unlock group is the races that cannot start the trio: after the others)
     assert locked[-1].name == "Half Dark Elf"
 
@@ -3589,7 +3633,7 @@ def test_the_command_line_builds_and_reports_sizes(tmp_path):
     env = dict(os.environ, PYTHONPATH=str(REPO / "pipeline"))
     done = subprocess.run(
         [sys.executable, "-m", "trioforge.site.build", "--results", str(RESULTS), "--out", str(out), "--noindex",
-         "--sources-manifest", str(MANIFEST), "--changelog", str(changelog), "--no-item-catalog"],
+         "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS), "--changelog", str(changelog), "--no-item-catalog"],
         capture_output=True, text=True, env=env, cwd=REPO, check=False,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr
@@ -3681,7 +3725,7 @@ def test_decisions_records_the_two_budgets_of_the_script_the_build_enforces():
 
 
 def test_the_rules_loader_still_accepts_the_repository_rules():
-    assert rules_module.load().version == "2026-11-19"
+    assert rules_module.load().version == "2026-12-08"
 
 
 # ---- the optimizer's files: client, worker, WebAssembly and the manifest ----------------------------------------------------------------
@@ -4222,9 +4266,9 @@ def test_a_build_without_the_item_table_or_without_the_bundle_is_refused_naming_
     shutil.copytree(RESULTS, root)
     (root / name).unlink()
     with pytest.raises(data.ResultsError, match=message):
-        build.build(results=root, out=tmp_path / "dist", noindex=True, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path))
+        build.build(results=root, out=tmp_path / "dist", noindex=True, sources_manifest=MANIFEST, rules=frozen.RULES_FILE, racials=frozen.RACIALS, changelog=make_changelog(tmp_path))
     assert not (tmp_path / "dist").exists()
-    code = build.main(["--results", str(root), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST), "--changelog", str(make_changelog(tmp_path))])
+    code = build.main(["--results", str(root), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS), "--changelog", str(make_changelog(tmp_path))])
     assert code == 2 and re.search(message.removeprefix("^"), capsys.readouterr().err)
 
 
@@ -4233,7 +4277,7 @@ def test_the_command_line_reports_the_sizes_of_the_data_files(tmp_path):
     env = dict(os.environ, PYTHONPATH=str(REPO / "pipeline"))
     done = subprocess.run(
         [sys.executable, "-m", "trioforge.site.build", "--results", str(RESULTS), "--out", str(tmp_path / "dist"), "--noindex",
-         "--sources-manifest", str(MANIFEST), "--changelog", str(make_changelog(tmp_path)), "--no-item-catalog"],
+         "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS), "--changelog", str(make_changelog(tmp_path)), "--no-item-catalog"],
         capture_output=True, text=True, env=env, cwd=REPO, check=False,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr
@@ -4252,7 +4296,7 @@ def test_the_command_line_reports_the_engine_sizes(tmp_path):
     env = dict(os.environ, PYTHONPATH=str(REPO / "pipeline"))
     done = subprocess.run(
         [sys.executable, "-m", "trioforge.site.build", "--results", str(RESULTS), "--out", str(tmp_path / "dist"), "--noindex",
-         "--sources-manifest", str(MANIFEST), "--changelog", str(make_changelog(tmp_path)), "--no-item-catalog"],
+         "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS), "--changelog", str(make_changelog(tmp_path)), "--no-item-catalog"],
         capture_output=True, text=True, env=env, cwd=REPO, check=False,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr
@@ -4472,7 +4516,7 @@ def test_a_build_reports_the_code_loaded_on_first_use_in_all_and_for_its_largest
     need_node()
     code = build.main(
         [
-            "--results", str(RESULTS), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST),
+            "--results", str(RESULTS), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS),
             "--changelog", str(make_changelog(tmp_path)),
         ]
     )  # fmt: skip
@@ -4488,7 +4532,7 @@ def test_a_build_reports_the_sizes_of_the_manifests(tmp_path, capsys):
     out = tmp_path / "dist"
     code = build.main(
         [
-            "--results", str(RESULTS), "--out", str(out), "--noindex", "--sources-manifest", str(MANIFEST),
+            "--results", str(RESULTS), "--out", str(out), "--noindex", "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS),
             "--changelog", str(make_changelog(tmp_path)),
         ]
     )  # fmt: skip
@@ -4508,7 +4552,7 @@ def test_a_build_reports_the_sizes_of_the_manifests(tmp_path, capsys):
 def engine_files(change_table=None, change_bundle=None, *, slug="pal-mnk-ber"):
     """The item table and the trio of the fixture as the build holds them, with a change made to the document of either, written out again (the build's
     own reader, data.py, is not asked: this is what the engine's readers say on their own)."""
-    results = data.load_trio(RESULTS / slug)
+    results = frozen.load_trio(RESULTS / slug)
     table = data.load_items(RESULTS, [results])
 
     def rewritten(file, change):
@@ -4567,7 +4611,7 @@ def test_the_build_refuses_one_record_mutated_six_ways_and_names_the_file_and_th
     path.write_text(json.dumps(document), encoding="utf-8")
     code = build.main(
         [
-            "--results", str(results), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST),
+            "--results", str(results), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS),
             "--changelog", str(make_changelog(tmp_path)),
         ]
     )  # fmt: skip
@@ -4639,7 +4683,7 @@ def test_a_bundle_that_data_py_takes_and_the_engine_refuses_stops_the_build_befo
     document = json.loads(path.read_text(encoding="utf-8"))
     document["tier_rules"]["stat_rule"] = "base + n"
     path.write_text(json.dumps(document), encoding="utf-8")
-    data.load_items(results, [data.load_trio(results / "pal-mnk-ber")])  # (data.py takes it)
+    data.load_items(results, [frozen.load_trio(results / "pal-mnk-ber")])  # (data.py takes it)
     with pytest.raises(build.BuildError, match=r"pal-mnk-ber/engine-l50\.json.*rules"):
         run_build(tmp_path / "dist", tmp_path, noindex=True, results=results)
     assert not (tmp_path / "dist").exists()
@@ -4649,7 +4693,7 @@ def test_the_command_line_reports_what_the_engines_readers_went_through(tmp_path
     need_node()
     code = build.main(
         [
-            "--results", str(RESULTS), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST),
+            "--results", str(RESULTS), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS),
             "--changelog", str(make_changelog(tmp_path)),
         ]
     )  # fmt: skip
@@ -5065,14 +5109,14 @@ def test_the_builds_own_check_that_the_default_race_can_start_the_trio_is_reache
     for row in document["races"]:
         row["legal"] = True
     path.write_text(json.dumps(document), encoding="utf-8")
-    trio = data.load_trio(folder)  # the reader has no objection: the shards say the race can be created
+    trio = frozen.load_trio(folder)  # the reader has no objection: the shards say the race can be created
     assert trio.defaults.race == "ELF"
     with pytest.raises(build.BuildError, match=r"pal-mnk-ber: the default race ELF cannot start a Paladin / Monk / Berserker at character creation"):
-        build.check_defaults(trio)
+        build.check_defaults(trio, frozen.ROOT)
     document.update(race="OGR", runner_up_race="ELF", margin=0.0)  # the same for the runner-up: the build's check is the one that reads the tables
     path.write_text(json.dumps(document), encoding="utf-8")
     with pytest.raises(build.BuildError, match=r"pal-mnk-ber: the runner-up race ELF cannot start a Paladin / Monk / Berserker at character creation"):
-        build.check_defaults(data.load_trio(folder))
+        build.check_defaults(frozen.load_trio(folder), frozen.ROOT)
 
 
 # ---- Natural Durability, which the HP model applies, is on the Assumes line and cited on the Hit points row (Part L, L6) -----------------------------------------------
@@ -5097,7 +5141,7 @@ def test_the_natural_durability_rank_on_the_page_is_the_one_the_model_assumes_an
     assert view.aa_text(3, True, 4) == "Combat Stability 3, Physical Enhancement, Natural Durability 4"
     assert dict(view._aa_labels(3, True, 4))["Natural Durability 4"] == "hp.natural_durability_pct"
     assert view.aa_text(0, False, 0).endswith("no Natural Durability")
-    caps = view.trio_caps(("PAL", "MNK", "BER"), 50, rules_module.load())
+    caps = view.trio_caps(("PAL", "MNK", "BER"), 50, frozen.rules(), frozen.ROOT)
     assert caps.nd_rank == 4  # (read from the profile that the totals are made from: the model's own choice)
 
 
@@ -5145,9 +5189,13 @@ def test_the_seal_of_the_bow_rule_is_the_one_of_the_weapons_rule_the_page_code_b
 
 
 def other_rules_file(tmp_path: Path, version: str) -> Path:
-    """A copy of the rules file with another version (the same rules)."""
-    path = tmp_path / "rules-other.json"
-    document = json.loads((REPO / "rules" / "rules.json").read_text(encoding="utf-8"))
+    """A copy of the rules file with another version (the same rules), in a root of its own: the frozen root's races and client tables beside it, as a build pairs a rules file only with the tables of its own root."""
+    root = tmp_path / "other-root"
+    (root / "rules").mkdir(parents=True)
+    shutil.copy(frozen.RACES_FILE, root / "rules" / "races.json")
+    shutil.copytree(frozen.CLIENT, root / "derived" / "client")
+    path = root / "rules" / "rules.json"
+    document = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
     document["version"] = version
     path.write_text(json.dumps(document), encoding="utf-8")
     return path
@@ -5170,20 +5218,18 @@ def results_of_rules(folder: Path, version: str) -> Path:
 
 
 def exalt_results_of(tmp_path: Path) -> Path:
-    from trioforge.effects import fixtures
-
     scratch = tmp_path / "results"
     shutil.copytree(RESULTS, scratch)
-    fixtures.write_site_fixture(scratch)  # (the two files of the effects layer, beside the shards: all the readers are held to the version)
+    frozen.write_site_effects(scratch)  # (the two files of the effects layer, beside the shards: all the readers are held to the version)
     return scratch
 
 
 def test_results_made_with_the_rules_that_the_build_is_given_are_read_although_the_checkout_has_other_rules(tmp_path):
     """The readers of the results (the shards, and the files of the effects layer) are held to the rules file of ``--rules``: results of another checkout's version build with that checkout's rules file."""
     version = "2026-12-01"
-    assert version != json.loads((REPO / "rules" / "rules.json").read_text(encoding="utf-8"))["version"]
+    assert version != frozen.RULES_VERSION
     scratch = results_of_rules(exalt_results_of(tmp_path), version)
-    summary = run_build(tmp_path / "dist", tmp_path, noindex=True, results=scratch, rules=other_rules_file(tmp_path, version))
+    summary = run_build(tmp_path / "dist", tmp_path, noindex=True, results=scratch, rules=other_rules_file(tmp_path, version), engine="remote")
     assert (tmp_path / "dist" / "data" / "effects.json").is_file() and summary.pages
 
 
@@ -5193,7 +5239,7 @@ def test_the_files_of_the_effects_layer_are_refused_when_they_are_not_of_the_rul
     path = scratch / "effects.json"
     path.write_bytes(re.sub(r'("rules_version"\s*:\s*)"[^"]*"', r'\1"2026-11-19"', path.read_bytes().decode("utf-8")).encode("utf-8"))  # (but the shared file is the checkout's)
     with pytest.raises(data.ResultsError, match=r"effects\.json: rules_version: is '2026-11-19', but the rules file says '2026-12-01'"):
-        run_build(tmp_path / "dist", tmp_path, noindex=True, results=scratch, rules=other_rules_file(tmp_path, version))
+        run_build(tmp_path / "dist", tmp_path, noindex=True, results=scratch, rules=other_rules_file(tmp_path, version), engine="remote")
 
 
 # ---- the switch that turns a skip for lack of Node into a failure covers this guard too (Part L, L9) -----------------------------------------------------------

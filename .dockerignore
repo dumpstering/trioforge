@@ -1,0 +1,12 @@
+# Nothing goes into the build context but what the Dockerfile copies: the lock, the script that picks the files, the package, rules/, the catalog and the client tables.
+# (Everything else, the tests, the fixtures, the build folders, node_modules, the git data and the repository's privacy/ folder included, never reaches the daemon.)
+*
+!requirements-service.lock
+!scripts/image_files.py
+!pipeline/trioforge
+!rules
+!derived/client
+!derived/catalog.json
+# bytecode and caches are made in the image, never taken from a checkout
+**/__pycache__
+**/*.pyc

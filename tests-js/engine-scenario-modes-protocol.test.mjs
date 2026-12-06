@@ -327,6 +327,12 @@ describe("the steps of a farm path", () => {
     ...over,
   });
 
+  it("has no mark of a swap of Every slot (belowHaste), on Equip now or on a step", () => {
+    expect(() => validateFromWorker(equipNowStep({ belowHaste: true }), expectationOf())).toThrow(/protocol/);
+    expect(() => validateFromWorker(stepOne({ belowHaste: true }), expectationOf())).toThrow(/protocol/);
+    expect(() => validateFromWorker(stepOne({ belowHaste: false }), expectationOf())).toThrow(/protocol/);
+  });
+
   it("begins with Equip now, as the answer to Equip now is checked: its fields, its kit that wears only owned items", () => {
     const original = equipNowStep();
     const clean = validateFromWorker(original, expectationOf());
@@ -447,7 +453,26 @@ describe("the steps of a farm path", () => {
     expect(() => validateFromWorker(stepOne(), expectationOf(noKit))).toThrow(/protocol/);
   });
 
-  it("adds up as a whole: the gain of a step is its value less the value before it, above 0, and the result says the haste of Equip now (a step says the haste its own kit counts)", () => {
+  it("takes a gain of any sign: the kit of a build that swings a weapon wears the best haste it can, so a step can add nothing to the value of the kit before it, or take some off", () => {
+    for (const [value, gain, gainValue] of [[100, "0/1", 0], [90, "-10/1", -10], [99, "-1/1", -1]]) {
+      const watch = watchOf();
+      validateFromWorker(equipNowStep(), expectationOf(watch));
+      const step = stepOne({ ...exactOf(value), gain, gainValue });
+      expect(validateFromWorker(step, expectationOf(watch)), gain).toEqual(step);
+    }
+    // the gain is still the value of the step less the value before it, whatever its sign, and the number is the text rounded
+    const wrong = (over) => {
+      const watch = watchOf();
+      validateFromWorker(equipNowStep(), expectationOf(watch));
+      expect(() => validateFromWorker(stepOne(over), expectationOf(watch))).toThrow(/protocol/);
+    };
+    wrong({ ...exactOf(90), gain: "-9/1", gainValue: -9 });
+    wrong({ ...exactOf(100), gain: "1/1", gainValue: 1 });
+    wrong({ ...exactOf(90), gain: "-10/1", gainValue: -9 });
+    wrong({ ...exactOf(90), gain: "-20/2", gainValue: -10 }); // a text that is not reduced is no value
+  });
+
+  it("adds up as a whole: the gain of a step is its value less the value before it, and the result says the haste of Equip now (a step says the haste its own kit counts)", () => {
     const protocol = (value, setup = () => {}) => {
       const watch = watchOf();
       validateFromWorker(equipNowStep(), expectationOf(watch));
@@ -456,8 +481,8 @@ describe("the steps of a farm path", () => {
     };
     protocol(stepOne({ gain: "29/1", gainValue: 29 })); // 130 less 100 is 30
     protocol(stepOne({ ...exactOf(130), gain: "30/2", gainValue: 15 })); // and a text that is not reduced is no value
-    protocol(stepOne({ ...exactOf(100), gain: "0/1", gainValue: 0 })); // a step gains something
-    protocol(stepOne({ ...exactOf(90), gain: "-10/1", gainValue: -10 }));
+    protocol(stepOne({ ...exactOf(100), gain: "1/1", gainValue: 1 })); // 100 less 100 is 0
+    protocol(stepOne({ ...exactOf(90), gain: "10/1", gainValue: 10 })); // and 90 less 100 is -10
     protocol(stepOne({ gainValue: 31 })); // the number is the text rounded
     protocol(stepOne({ hasteAssumed: 1001 })); // a step's haste is a percent in range
     const another = watchOf();
@@ -607,6 +632,13 @@ describe("the results of the modes", () => {
       expect(validateFromWorker(set({ k: 3 }), { ...expectation, k: 3 }).k).toBe(3);
     });
 
+    it("has no mark of a swap of Every slot (belowHaste), on the set, on an addition or on its baseline", () => {
+      const protocol = (value) => expect(() => validateFromWorker(value, expectation)).toThrow(/protocol/);
+      protocol(set({ belowHaste: true }));
+      protocol(set({ acquired: [{ ...set().acquired[0], belowHaste: true }, set().acquired[1]] }));
+      protocol(set({ baseline: { ...exactOf(100), belowHaste: true } }));
+    });
+
     it("may find nothing to add (the kit of Equip now stands, the gain is 0) and may find no set in time (no kit, no value)", () => {
       const nothing = set({ acquired: [], ...exactOf(100), gain: "0/1", gainValue: 0, kit: [...KIT0] });
       expect(validateFromWorker(nothing, expectation).acquired).toEqual([]);
@@ -649,13 +681,24 @@ describe("the results of the modes", () => {
       protocol(set({ acquired: [null, set().acquired[1]] }));
     });
 
-    it("adds up: the gain is the value less the value of Equip now, and it is above 0 exactly when something is acquired", () => {
+    it("takes a gain of any sign when it acquires something, and no gain but 0 when it acquires nothing (the kit of a build that swings a weapon wears the best haste it can, whatever it costs)", () => {
+      for (const [value, gain, gainValue] of [[100, "0/1", 0], [90, "-10/1", -10], [99, "-1/1", -1]]) {
+        const made = set({ ...exactOf(value), gain, gainValue });
+        expect(validateFromWorker(made, expectation), gain).toEqual(made);
+      }
+      const protocol = (value) => expect(() => validateFromWorker(value, expectation)).toThrow(/protocol/);
+      protocol(set({ ...exactOf(90), gain: "-9/1", gainValue: -9 })); // the gain is still the value less the value of Equip now
+      protocol(set({ acquired: [], ...exactOf(90), gain: "-10/1", gainValue: -10, kit: [...KIT0] })); // nothing is acquired: the gain is 0 and the kit that of Equip now
+      protocol(set({ acquired: [], ...exactOf(110), gain: "10/1", gainValue: 10, kit: [...KIT0] }));
+    });
+
+    it("adds up: the gain is the value less the value of Equip now, and it is above 0 when something is acquired and nothing is lost by it", () => {
       const protocol = (value) => expect(() => validateFromWorker(value, expectation)).toThrow(/protocol/);
       protocol(set({ gain: "44/1", gainValue: 44 }));
       protocol(set({ gain: "45/1", gainValue: 44 }));
       protocol(set({ acquired: [] })); // a gain with nothing acquired
       protocol(set({ acquired: [], ...exactOf(100), gain: "5/1", gainValue: 5, kit: [...KIT0] }));
-      protocol(set({ ...exactOf(90), gain: "-10/1", gainValue: -10 })); // a set is never worth less than Equip now
+      protocol(set({ ...exactOf(90), gain: "10/1", gainValue: 10 })); // 90 less 100 is -10
       protocol(set({ gain: null, gainValue: null })); // a value with no gain
       protocol(set({ baseline: { F: "100/1", value: 99 } }));
       protocol(set({ baseline: { F: "100/1" } }));
@@ -743,6 +786,67 @@ describe("the results of the modes", () => {
       expect(validateFromWorker(at([swap("w90003@4", "4/1", 4), swap("w90004@4", "3/1", 3), swap("w90005@4", "2/1", 2), swap("w90006@4", "1/1", 1)]), { ...expectation, limit: 4 }).rows[2].swaps).toHaveLength(4);
       expect(validateFromWorker(at([swap("w90003@3", "2/1", 2), swap("w90003@4", "2/1", 2)]), expectation).rows[2].swaps).toHaveLength(2); // equal gains: by tier
       expect(validateFromWorker(at([swap("w90003@4", "2/1", 2), swap("w90005@4", "2/1", 2)]), expectation).rows[2].swaps).toHaveLength(2); // ... by key
+    });
+
+    describe("the mark of a swap that does not wear the best haste the visitor owns (belowHaste)", () => {
+      const marked = (extra, over = {}) => answer({ rows: rows({ 2: row(2, null, [{ ...swap("w90003@4", "12/1", 12), ...extra }]), ...over }) });
+
+      it("is accepted on a swap as true, kept in the copy the page reads, and a swap without it is the swap it was: three fields and no more", () => {
+        const clean = validateFromWorker(marked({ belowHaste: true }), expectation);
+        expect(clean.rows[2].swaps[0]).toEqual({ ident: "w90003@4", delta: "12/1", deltaValue: 12, belowHaste: true });
+        const plain = validateFromWorker(answer(), expectation);
+        for (const place of plain.rows) for (const entry of place.swaps) expect(Object.keys(entry)).toEqual(["ident", "delta", "deltaValue"]);
+        const mixed = validateFromWorker(marked({ belowHaste: true }, { 0: row(0, "w90001@4", [swap("w90003@4", "12/1", 12), { ...swap("w90005@4", "1/2", 0.5), belowHaste: true }]) }), expectation);
+        expect(mixed.rows[0].swaps.map((entry) => entry.belowHaste)).toEqual([undefined, true]);
+      });
+
+      it("is refused with any value but true: false, 1, 0, the text yes, null, an object, a list", () => {
+        for (const value of [false, 1, 0, "yes", "true", null, {}, [true], undefined]) {
+          expect(() => validateFromWorker(marked({ belowHaste: value }), expectation), String(JSON.stringify(value))).toThrow(/protocol/);
+        }
+      });
+
+      it("is refused anywhere else: on a row, on the answer, and on the other modes' messages (a set, its additions, its baseline, a step, Equip now, a best kit)", () => {
+        const protocol = (value, held = expectation) => expect(() => validateFromWorker(value, held)).toThrow(/protocol/);
+        protocol(answer({ belowHaste: true }));
+        protocol(answer({ rows: rows({ 3: { ...row(3, null), belowHaste: true } }) }));
+        protocol(answer({ rows: rows({ 3: { ...row(3, null), swaps: [{ ...swap("w90003@4", "12/1", 12), mark: true }] } }) })); // (the name is that field's: no other is taken)
+      });
+
+      it("is refused on the messages of the other modes, each of which is accepted without it: Equip now and a step (index 0 and 1), a best set and an entry of its additions, and a best kit", () => {
+        const owned = [["w90001@4", 1], ["w90007@4", 2], ["w80113@0", 1]];
+        const kit0 = wear([0, "w90001@4"], [2, "w90007@4"], [3, "w90007@4"], [21, "w80113@0"]);
+        const kit1 = wear([0, "w90001@4"], [1, "w90009@4"], [2, "w90007@4"], [3, "w90007@4"], [21, "w80113@0"]);
+        const kit2 = wear([0, "w90001@4"], [1, "w90009@4"], [2, "w90007@4"], [3, "w90007@4"], [4, "w90011@4"], [21, "w80113@0"]);
+        const onPath = { id: 4, kind: "scenario", mode: "farm-path", owned, steps: 3 };
+        const equipNow = { v: 1, type: "step", id: 4, index: 0, status: "optimal", proven: true, label: null, ...exactOf(100), kit: [...kit0], buffs: [43], hasteAssumed: 40 };
+        const stepOne = {
+          ...{ v: 1, type: "step", id: 4, index: 1, found: true, ident: "w90009@4", kind: "new", sourceTier: null, cost: { exp: 0, copiesAtArrival: 0, potentials: 0 } },
+          ...{ ...exactOf(130), gain: "30/1", gainValue: 30, kit: [...kit1], buffs: [43], hasteAssumed: 40, status: "optimal", proven: true, label: null },
+        };
+        const inSets = { id: 4, kind: "scenario", mode: "best-sets", owned, k: 2 };
+        const bestSet = {
+          ...{ v: 1, type: "result", id: 4, kind: "scenario", mode: "best-sets", k: 2 },
+          acquired: [
+            { ident: "w90009@4", kind: "new", sourceTier: null, cost: { exp: 0, copiesAtArrival: 0, potentials: 0 } },
+            { ident: "w90011@4", kind: "copy", sourceTier: null, cost: { exp: 15, copiesAtArrival: 15, potentials: 4 } },
+          ],
+          ...{ ...exactOf(145), gain: "45/1", gainValue: 45, kit: [...kit2], buffs: [43], status: "optimal", proven: true, label: null, baseline: exactOf(100), hasteAssumed: 40, elapsedMs: 250 },
+        };
+        const kitOf = ["w90003@4", "w80816@4", "w90009@4", "w90009@4", ...new Array(17).fill(null), "w80113@4"];
+        const bestKit = { v: 1, type: "result", id: 4, kind: "scenario", mode: "best-kit", status: "optimal", proven: true, label: null, F: "41952357833/2200000", value: 41952357833 / 2200000, kit: kitOf, buffs: [1453], hasteAssumed: 44, elapsedMs: 12.5 };
+        const cases = [
+          ["Equip now (index 0)", equipNow, { ...equipNow, belowHaste: true }, onPath],
+          ["a step (index 1)", stepOne, { ...stepOne, belowHaste: true }, onPath],
+          ["a best set", bestSet, { ...bestSet, belowHaste: true }, inSets],
+          ["an entry of the additions of a best set", bestSet, { ...bestSet, acquired: [{ ...bestSet.acquired[0], belowHaste: true }, bestSet.acquired[1]] }, inSets],
+          ["a best kit", bestKit, { ...bestKit, belowHaste: true }, { id: 4, kind: "scenario", mode: "best-kit" }],
+        ];
+        for (const [what, plain, marked, held] of cases) {
+          expect(() => validateFromWorker(plain, held), `${what} is accepted without the mark`).not.toThrow();
+          expect(() => validateFromWorker(marked, held), `${what} with belowHaste: true`).toThrow(/protocol/);
+        }
+      });
     });
   });
 });

@@ -31,6 +31,7 @@ FIXTURE = REPO / "fixtures" / "backstab" / "parity.json"
 if __name__ == "__main__":  # run as a script: the test helpers and the package are found beside it
     sys.path[:0] = [str(HERE), str(REPO / "pipeline")]
 
+import frozen  # noqa: E402
 from backstab_helpers import best_where, groups_of_kit, meets, piercerize, with_piercers  # noqa: E402
 from trioforge.classes import CLASS_CODES  # noqa: E402
 from trioforge.export import brute  # noqa: E402
@@ -162,16 +163,17 @@ def _cases() -> list[dict]:
     return [_case(kind, number, mode) for kind, number in (*plain, *ranged, *truthful, *refused) for mode in MODES]
 
 
-def document() -> dict:
-    """The whole file, as the data it holds."""
-    return {
-        "format": 1,
-        "constants": {
-            "skills": list(wp.PIERCING_SKILLS), "class": wp.BACKSTAB_CLASS, "modes": list(wp.BACKSTAB_MODES),
-            "groups": {mode: list(wp.backstab_groups(mode)) for mode in wp.BACKSTAB_MODES},
-        },  # fmt: skip
-        "cases": _cases(),
-    }
+def document(root=frozen.ROOT) -> dict:
+    """The whole file, as the data it holds. The instances are made from the rules and client tables of ``root``: the frozen level-50 world, which the committed file was made in."""
+    with brute.tables_root(root):
+        return {
+            "format": 1,
+            "constants": {
+                "skills": list(wp.PIERCING_SKILLS), "class": wp.BACKSTAB_CLASS, "modes": list(wp.BACKSTAB_MODES),
+                "groups": {mode: list(wp.backstab_groups(mode)) for mode in wp.BACKSTAB_MODES},
+            },  # fmt: skip
+            "cases": _cases(),
+        }
 
 
 def text() -> str:

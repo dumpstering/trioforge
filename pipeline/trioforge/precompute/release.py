@@ -43,6 +43,9 @@ this in order:
    * :func:`check_grid`: every trio of the grid present, none partial, each at its default scope, each readable by the site build; a release is the whole
      grid (a build of some trios is a trial);
    * :func:`check_item_rows`: an item has the same row in every shard of every trio (the report of the changes compares one row for an item);
+   * :func:`check_held_items_hidden` (before any hour is spent): no item of the held list is at ``wiki`` or ``strict`` level in the public catalog, which the runner-ups, the donors and the kit service draw from;
+   * :func:`check_no_held_item`: no file of the release names an item of the held list (every kit of every shard, the runner-ups, the donors and the rest; see the function), nor an item the catalog does not have; no kit holds an item of the held list (``rules/held.json``: an item that its zones hold, or whose key is listed), read from the
+     sources of the catalog and not from its evidence;
    * :func:`check_invariants`: the invariants of the design hold in the shipped shards (and no run reported a violation);
    * :func:`check_bundles`: every bundle is the one the exporter writes from the public catalog, and its strict setups are the shard
      headers';
@@ -99,6 +102,7 @@ from trioforge import precompute
 from trioforge import rules as rules_module
 from trioforge.checks_dir import checks_dir as folder_of_the_checks
 from trioforge.data import catalog as catalog_module
+from trioforge.data import evidence as evidence_module
 from trioforge.data.jsonio import MAX_FILE_BYTES, JsonFileError, load_strict, loads_strict, render
 from trioforge.effects import derive as effects_derive
 from trioforge.effects import files as effects_files
@@ -148,8 +152,10 @@ __all__ = [
     "check_consistent",
     "check_file_count",
     "check_grid",
+    "check_held_items_hidden",
     "check_invariants",
     "check_item_rows",
+    "check_no_held_item",
     "check_no_local_paths",
     "check_eqlegendstools_source",
     "check_no_strict_item",
@@ -160,6 +166,8 @@ __all__ = [
     "clear_leftovers",
     "clear_unfinished",
     "hashed_modules",
+    "HeldRead",
+    "held_items",
     "parity_sample",
     "parity_stride_ceiling",
     "parity_stride_limit",
@@ -427,7 +435,7 @@ def write_effects(
         return False
     try:
         rules = rules_module.load(Path(tables_root) / "rules" / "rules.json")
-        book = effects_spells.SpellBook.load(spell_file)
+        book = effects_spells.SpellBook.load(spell_file, learn_cap=rules_module.learn_limit(rules))
         book.check_names(effects_derive.effect_names(dict(catalog)))  # (the catalog may not name an effect the file was not derived for: it would count 0, in silence)
         built = effects_files.build(dict(catalog), book, effects_judgment.Judgment.from_rules(rules), rules.version)
         sizes = effects_files.write_release(results, trios, built)
@@ -577,7 +585,8 @@ def check_consistent(facts: Sequence[TrioFacts]) -> None:
 
 
 def check_grid(
-    folder: str | os.PathLike[str], trios: Sequence[str], *, scopes: Mapping[str, Sequence[int]] | None = None, on_trio: Callable[[data.TrioResults], None] | None = None
+    folder: str | os.PathLike[str], trios: Sequence[str], *, tables_root: str | os.PathLike[str], scopes: Mapping[str, Sequence[int]] | None = None,
+    on_trio: Callable[[data.TrioResults], None] | None = None,
 ) -> list[TrioFacts]:
     """Every trio of ``trios`` is in ``folder``, complete, not partial, at its default scope (``scopes`` names another for a sample), and read by the site build.
 
@@ -587,6 +596,7 @@ def check_grid(
     Returns the facts of each trio, in order."""
     base = Path(folder)
     trios = list(dict.fromkeys(trios))
+    rules_version = rules_module.load(Path(tables_root) / "rules" / "rules.json").version  # (the results are held to the rules of the tables root they were made from, not to the checkout's)
     gaps = {slug: _incomplete(base, slug) for slug in trios}
     missing = [slug if gap == ["folder"] else f"{slug} (no {', no '.join(gap)})" for slug, gap in gaps.items() if gap]
     if missing:
@@ -608,9 +618,9 @@ def check_grid(
         tiers = _json(base / slug / "wiki-own.json").get("tiers", [])
         try:
             build.check_scope(slug, tiers, (scopes or {}).get(slug))
-            trio = data.load_trio(base / slug)
+            trio = data.load_trio(base / slug, rules_version=rules_version)
             build.check_scopes([trio], {slug: scopes[slug]} if scopes and slug in scopes else None)
-            build.check_defaults(trio)
+            build.check_defaults(trio, tables_root)
         except (data.ResultsError, build.BuildError) as error:
             what = "cannot be read by the site build" if isinstance(error, data.ResultsError) else "is refused by the site build"
             raise ReleaseRefused(f"{slug} {what}: {error}") from None
@@ -635,10 +645,11 @@ class ExaltReaderCheck:
     effect, a list row of another kind, a shared file of another run than the item table). The site build refuses what its reader refuses, so the release must too: it does not
     ship a folder that the build of the site would refuse. The reader is given one trio at a time (it reads the shared file again each time, a few milliseconds), so that
     no more than one trio is held. The first refusal is kept, and :meth:`result` raises it, after the checks of the effects module have had their say. The shared file is read
-    for the first trio whether or not it has a file, and then for the trios that have one."""
+    for the first trio whether or not it has a file, and then for the trios that have one. ``rules_version`` is the version the files are held to (the rules of the tables root the release is made from)."""
 
-    def __init__(self, folder: str | os.PathLike[str]) -> None:
+    def __init__(self, folder: str | os.PathLike[str], rules_version: str) -> None:
         self.folder = Path(folder)
+        self.rules_version = rules_version
         self.error: str | None = None
         self.reads = 0
         self._items: Mapping[str, Any] | None = None
@@ -658,7 +669,7 @@ class ExaltReaderCheck:
                 return
         self.reads += 1
         try:
-            data.load_exalt(self.folder, [trio], self._items)
+            data.load_exalt(self.folder, [trio], self._items, rules_version=self.rules_version)
         except data.ResultsError as error:
             self.error = f"the site's reader refuses the effects files: {error}"
         except (KeyError, TypeError, AttributeError, ValueError, IndexError) as error:  # (a table of the wrong shape, which the reader meets as a crash and not as a refusal)
@@ -695,15 +706,20 @@ def check_item_rows(folder: str | os.PathLike[str], trios: Sequence[str]) -> int
 def check_invariants(folder: str | os.PathLike[str], trios: Sequence[str], outcomes: Iterable[TrioOutcome] = ()) -> int:
     """The invariants of the design hold in the shipped shards (:func:`trioforge.precompute.shards.check_invariants`, read from values of two decimals, so with the
     slack of that rounding) and the naked character's value is one number for each race, role and buff set; no run of a trio reported a violation either.
+    The builds that the rule ``haste.wear_best`` holds are read from the shards (``build_options.wear_best_haste``): a shard holds the total of haste a kit counts and the ids of its buffs, not the spell haste or the worn haste on their own, so
+    for those builds the claim that strict is never worth more than wiki is not made here (see :func:`trioforge.precompute.shards.check_invariants`); the run of the trio, which has both, made it where it follows.
     Returns the number of trios checked."""
     base = Path(folder)
     problems = [f"{outcome.slug}: {violation}" for outcome in outcomes for violation in outcome.violations]
     for slug in trios:
         values: dict[tuple[str, str, str, str, int, str], float] = {}
         naked: dict[tuple[str, str, str], list[float]] = defaultdict(list)
+        held: set[str] = set()
         for name in shards.SHARD_NAMES:
             evidence, buffs = name.removesuffix(".json").split("-")
-            for race, role, tier, setup, _kit, value, gain, *_ in _json(base / slug / name)["scenarios"]:
+            shard = _json(base / slug / name)
+            held.update(shard.get("build_options", {}).get("wear_best_haste", ()))
+            for race, role, tier, setup, _kit, value, gain, *_ in shard["scenarios"]:
                 values[(evidence, buffs, role, setup, tier, race)] = value
                 naked[(race, role, buffs)].append(round(value - gain, 2))
         bases: dict[tuple[str, str, str], float] = {}
@@ -711,10 +727,490 @@ def check_invariants(folder: str | os.PathLike[str], trios: Sequence[str], outco
             if max(found) - min(found) > INVARIANT_SLACK:
                 problems.append(f"{slug}: the naked character's value is not one number for {key[0]} {key[1]} with {key[2]} buffs: {min(found)} to {max(found)}")
             bases[key] = sum(found) / len(found)
-        problems += [f"{slug}: {text}" for text in shards.check_invariants(values, bases, slack=INVARIANT_SLACK)]
+        problems += [f"{slug}: {text}" for text in shards.check_invariants(values, bases, slack=INVARIANT_SLACK, held=held)]
     if problems:
         raise ReleaseRefused(f"the invariants of the design do not hold ({len(problems)}): " + _more(problems, 3))
     return len(list(trios))
+
+
+def _need(path: Path, what: str, why: str) -> Path:
+    if not path.is_file():
+        raise ReleaseRefused(f"the checkout has no {what}, which {why}: a release cannot be held to the held list without it")
+    return path
+
+
+def _text_or_none(value: Any) -> bool:
+    return value is None or isinstance(value, str)
+
+
+def _list_of(value: Any, check: Callable[[Any], bool]) -> bool:
+    return value is None or (isinstance(value, list) and all(check(entry) for entry in value))
+
+
+def _source_shape_problem(item: Any) -> str | None:
+    """Why an item of the catalog is not in the form the ladder reads its sources and tags in, or None. The readers of the ladder skip what they do not understand (a list where an object is due, text where
+    a list is due), so an item that has such a field would drop out of the held set without a word: the check says what the field is. A field that is absent or null is none of its kind."""
+    if not isinstance(item, Mapping) or not isinstance(item.get("key"), str):
+        return "is not an object with a key"
+    sources = item.get("sources")
+    if sources is not None and not isinstance(sources, Mapping):
+        return "has sources that are not an object"
+    sources = sources or {}
+    for field in ("drops", "foraged", "sold_by"):
+        if not _list_of(sources.get(field), lambda entry: isinstance(entry, Mapping) and _text_or_none(entry.get("zone"))):
+            return f"has {field} that are not a list of objects with a zone that is text"
+    if not _list_of(sources.get("quests"), lambda entry: isinstance(entry, str)):
+        return "has quests that are not a list of text"
+    if not _list_of(sources.get("quest_labels"), lambda entry: isinstance(entry, Mapping) and _text_or_none(entry.get("title")) and _text_or_none(entry.get("label"))):
+        return "has quest labels that are not a list of objects with a title and a label that are text"
+    if not _list_of(sources.get("crafted"), lambda entry: isinstance(entry, Mapping) and _text_or_none(entry.get("container")) and _list_of(entry.get("ingredients"), lambda name: isinstance(name, str))):
+        return "has recipes that are not a list of objects with a container that is text and ingredients that are a list of text"
+    if not _list_of(item.get("era_tags"), lambda tag: isinstance(tag, str)):
+        return "has era tags that are not a list of text"
+    wiki = item.get("wiki")
+    if wiki is not None and not (isinstance(wiki, Mapping) and _text_or_none(wiki.get("title"))):
+        return "has a wiki record that is not an object with a title that is text"
+    if not _text_or_none(item.get("name")):
+        return "has a name that is not text"
+    return None
+
+
+def held_items(rules: str | os.PathLike[str], derived: str | os.PathLike[str], document: Mapping[str, Any]) -> dict[str, str]:
+    """The items that no kit of a release may hold, from the held list of the checkout (``rules/held.json``) and the catalog the release is built from: ``{item key: why}``.
+
+    An item is held by its zones if at least one of its sources is in a held zone and none of its sources is open (:func:`trioforge.data.evidence.held_by_zones`, the function the ladder
+    holds an item by): the ladder's own functions give the status of a source, read with the checkout's client table, aliases, hand lists and quest table and from the sources of the items in
+    the catalog, never from the evidence the catalog records, so a catalog made without the list, or before it, is held to it as well. Every held id counts whether the client flags it
+    or not (before the patch the held zones are unflagged, and they are not open here either), and a held zone wins over the exists lists. An item is held by its era if it carries a tag of
+    the list's ``eras`` and none of its sources is open (:func:`trioforge.data.evidence.held_by_era`). An item is held as well if its own key is on the list.
+
+    It fails closed. A checkout with no ``rules/held.json`` is refused (an empty list is a file with no zone, no era and no item). A list that holds zones or eras is read with ``rules/zone-aliases.json``,
+    ``rules/hand-lists.json`` (the era lists, the cultural containers and the exists lists), ``derived/quests.json`` and the client's zone table (``derived/client``), and each of them missing is
+    refused; so is a quest table with no quests (the set would shrink and say nothing), a client table that does not parse or has no rows, a held zone that is no row of the client's table, a held item
+    key that the catalog does not have (so that a rename on the day of a patch is seen), an item of the catalog whose sources, tags or name are in a form that the ladder does not read, a file that
+    cannot be read, and an error while the sources of the catalog are read."""
+    folder = Path(rules)
+    path = _need(folder / "held.json", "rules/held.json", "says which zones, eras and items are kept out of every kit")
+    items = document.get("items") if isinstance(document, Mapping) else None
+    if not isinstance(items, list):
+        raise ReleaseRefused("the catalog has no list of items, so no kit can be held to the held list")
+    try:
+        held = evidence_module.load_held_lists(path)
+        found: dict[str, str] = {}
+        if held.zones or held.eras:
+            holds = "is read to place the zones and eras of the held list"
+            aliases_path = _need(folder / "zone-aliases.json", "rules/zone-aliases.json", holds)
+            hand_path = _need(folder / "hand-lists.json", "rules/hand-lists.json", holds)
+            quests_path = _need(Path(derived) / "quests.json", "derived/quests.json", holds)
+            client = catalog_module.check_client(Path(derived) / "client")  # (a missing or damaged client table is refused here)
+            if not client.ids:
+                raise ReleaseRefused("the client's zone table has no rows, so no zone can be held or flagged: a release cannot be held to the held list without it")
+            held = evidence_module.load_held_lists(path, zone_ids=client.ids)
+            for item in items:  # (the ladder's readers skip what they do not understand: an item in another form is refused before they read it)
+                shape = _source_shape_problem(item)
+                if shape is not None:
+                    named = item.get("key") if isinstance(item, Mapping) and isinstance(item.get("key"), str) else "an item with no key"
+                    raise ReleaseRefused(f"the sources of the catalog cannot be read for the held list: {named} {shape}")
+            context = evidence_module.context_for(
+                items,
+                flagged=client.flagged | held.zone_ids,  # (every held id counts, flagged or not)
+                aliases=evidence_module.load_aliases(aliases_path, zone_ids=client.ids),
+                hand=evidence_module.load_hand_lists(hand_path),
+                quests=evidence_module.QuestTable.from_data(load_strict(quests_path), "quests.json"),
+                held=held,
+            )
+            if not len(context.quests):
+                raise ReleaseRefused("the quest table has no quests, so the places of the quests are not read and the items they hold would drop out of the held set: a release cannot be held to the held list without it")
+            for item in items:
+                zones, eras = evidence_module.held_by_zones(item, context), evidence_module.held_by_era(item, context)
+                why = f"held by its zones ({', '.join(zones)})" if zones else ""
+                if eras:
+                    why = f"{why} and by its era tag ({', '.join(eras)})" if why else f"held by its era tag ({', '.join(eras)})"
+                if why:
+                    found[item["key"]] = why
+        keys = {item["key"] for item in items}
+    except (evidence_module.EvidenceError, catalog_module.BuildError, JsonFileError, OSError) as error:
+        raise ReleaseRefused(f"the held list cannot be read: {' '.join(str(error).split())[:200]}") from None
+    except (KeyError, TypeError, AttributeError) as error:
+        raise ReleaseRefused(f"the sources of the catalog cannot be read for the held list ({type(error).__name__}): an item is not in the form of the catalog") from None
+    absent = sorted(key for key in held.items if key not in keys)
+    if absent:
+        raise ReleaseRefused(f"the held list names {len(absent)} item{'' if len(absent) == 1 else 's'} that the catalog does not have: {_more(absent, 5)}")
+    for key in held.items:
+        found[key] = f"{found[key]} and on the held list of items" if key in found else "on the held list of items"
+    return dict(sorted(found.items()))
+
+
+def check_held_items_hidden(document: Mapping[str, Any], held: Mapping[str, str]) -> int:
+    """No item of ``held`` (:func:`held_items`) is at ``strict`` or ``wiki`` level in the public catalog of the release: all its items are read, the hidden and the disputed ones too.
+
+    The runner-ups, the effect and exalt donors and the kit service all draw their items from the catalog by its levels, so an item that the catalog keeps at ``hidden`` or ``disputed`` is in
+    none of them, and this one check holds them. Returns the number of items read; :class:`ReleaseRefused` naming each item found (its key, why it is held and its level), or for an item
+    that has no evidence level (which cannot be shown to be out)."""
+    items = document.get("items") if isinstance(document, Mapping) else None
+    if not isinstance(items, list):
+        raise ReleaseRefused("the catalog has no list of items, so it cannot be held to the held list")
+    problems: list[str] = []
+    for item in items:
+        evidence = item.get("evidence") if isinstance(item, Mapping) else None
+        level = evidence.get("level") if isinstance(evidence, Mapping) else None
+        key = item.get("key") if isinstance(item, Mapping) else None
+        if not isinstance(key, str) or key not in held:
+            continue
+        if level not in ("strict", "wiki", "disputed", "hidden"):
+            problems.append(f"{key} ({held[key]}) has no evidence level")
+        elif level in ("strict", "wiki"):
+            problems.append(f"{key} ({held[key]}) is {level}")
+    if problems:
+        raise ReleaseRefused(
+            f"the public catalog has {len(problems)} item{'' if len(problems) == 1 else 's'} at wiki or strict level that the held list keeps out of every kit "
+            f"(the runner-ups, the donors of the effects and the kit service all take their items from it): {_more(problems, 3)}"
+        )
+    return len(items)
+
+
+@dataclass(frozen=True)
+class HeldRead:
+    """What :func:`check_no_held_item` read, counted from what it opened: every kit of the four shards of every trio (whether a scenario uses it or not) and every file."""
+
+    kits: int
+    files: int
+
+
+def _strings_of(value: Any) -> Iterator[str]:
+    """Every string of a JSON value, the keys of its objects included."""
+    pending = [value]
+    while pending:
+        found = pending.pop()
+        if isinstance(found, str):
+            yield found
+        elif isinstance(found, list):
+            pending.extend(found)
+        elif isinstance(found, dict):
+            pending.extend(found.keys())
+            pending.extend(found.values())
+
+
+def _fold(text: str) -> str:
+    """A string as the backstop compares it with the keys: without the space around it and with its case folded (``" W178 "`` is ``w178``)."""
+    return text.strip().casefold()
+
+
+# The fields of each file kind that name an item, read by their real shapes. Each reader gives ``(values, problems)``: what stands in the key fields, and what is not as the writer writes it (a
+# container that is absent or of another type). A reader never guesses: a value that is no item key is for the caller to refuse.
+
+
+def _keys_of_effects(document: Any) -> tuple[list[Any], list[str]]:
+    """``effects[].d[][0]`` of the shared effects file."""
+    effects = document.get("effects") if isinstance(document, dict) else None
+    if not isinstance(effects, list):
+        return [], ["has no list of effects"]
+    values: list[Any] = []
+    problems: list[str] = []
+    for effect in effects:
+        donors = effect.get("d") if isinstance(effect, dict) else None
+        if not isinstance(donors, list):
+            problems.append("has an effect with no list of donors")
+            continue
+        for pair in donors:
+            if isinstance(pair, list) and pair:
+                values.append(pair[0])
+            else:
+                problems.append("has a donor that is no pair")
+    return values, problems
+
+
+def _keys_of_exalt(document: Any) -> tuple[list[Any], list[str]]:
+    """``roles.<role>.{focus,click,carry,worn,proc}[].d`` and ``.o[]``, and ``roles.<role>.plan[].d`` and ``.h`` of a trio's effects file."""
+    roles = document.get("roles") if isinstance(document, dict) else None
+    if not isinstance(roles, dict):
+        return [], ["has no roles"]
+    values: list[Any] = []
+    problems: list[str] = []
+    for entry in roles.values():
+        if not isinstance(entry, dict):
+            problems.append("has a role that is no object")
+            continue
+        for part in effects_files.LISTS:
+            rows = entry.get(part)
+            if not isinstance(rows, list):
+                problems.append(f"has a role with no list of {part} rows")
+                continue
+            for row in rows:
+                others = row.get("o") if isinstance(row, dict) else None
+                if not isinstance(others, list):
+                    problems.append(f"has a {part} row with no list of other donors")
+                    continue
+                values.append(row.get("d"))
+                values.extend(others)
+        plan = entry.get("plan")
+        if not isinstance(plan, list):
+            problems.append("has a role with no plan")
+            continue
+        for row in plan:
+            if not isinstance(row, dict):
+                problems.append("has a plan row that is no object")
+                continue
+            values.extend((row.get("d"), row.get("h")))
+    return values, problems
+
+
+def _keys_of_bundle(document: Any) -> tuple[list[Any], list[str]]:
+    """``procs.donors[][1]`` of a bundle: ``procs`` is null when the trio has no table of weapon procs, and a bundle that lacks the key or holds another type is refused."""
+    if not isinstance(document, dict) or "procs" not in document:
+        return [], ["has no procs (a table of weapon procs, or null)"]
+    procs = document["procs"]
+    if procs is None:
+        return [], []
+    donors = procs.get("donors") if isinstance(procs, dict) else None
+    if not isinstance(donors, list):
+        return [], ["has procs with no list of donors"]
+    values: list[Any] = []
+    problems: list[str] = []
+    for row in donors:
+        if isinstance(row, list) and len(row) > 1:
+            values.append(row[1])
+        else:
+            problems.append("has a proc donor that is no row of the form")
+    return values, problems
+
+
+def _keys_of_defaults(document: Any) -> tuple[list[Any], list[str]]:
+    """``why.places[].key`` of the defaults: a null place is an empty place."""
+    why = document.get("why") if isinstance(document, dict) else None
+    places = why.get("places") if isinstance(why, dict) else None
+    if not isinstance(places, list):
+        return [], ["has no list of places in its why"]
+    values: list[Any] = []
+    problems: list[str] = []
+    for place in places:
+        if place is None:
+            continue
+        if isinstance(place, dict):
+            values.append(place.get("key"))
+        else:
+            problems.append("has a place that is neither empty nor an object")
+    return values, problems
+
+
+def _no_key_field(document: Any) -> tuple[list[Any], list[str]]:
+    """The seals and the index of the runner-ups have no field that names an item: the backstop alone reads them."""
+    return [], []
+
+
+def check_no_held_item(folder: str | os.PathLike[str], trios: Sequence[str], held: Mapping[str, str], catalog_keys: Collection[str]) -> HeldRead:
+    """:func:`held_problems`, refused when it finds any: the refusal says how many, and names three. :class:`HeldRead` otherwise."""
+    read, problems = held_problems(folder, trios, held, catalog_keys)
+    if problems:
+        raise ReleaseRefused(
+            f"the release names an item that the held list keeps out of every kit, or one that the catalog does not have ({len(problems)} found, one for each item and file): {_more(problems, 3)}"
+        )
+    return read
+
+
+def held_problems(folder: str | os.PathLike[str], trios: Sequence[str], held: Mapping[str, str], catalog_keys: Collection[str]) -> tuple[HeldRead, list[str]]:
+    """No file of the release names an item of ``held`` (:func:`held_items`), and none names an item that the catalog does not have (``catalog_keys``): the zones of the expansion and the items kept
+    by key are out of every kit until their numbers are real, and the release is made from one catalog. Returns what it read (:class:`HeldRead`) and every problem it found, one for each item (or
+    fault) and file, naming the item (the key, and why it is held) and the first place that has it: for a kit the shard and the race, role, tier and weapon setup of the first scenario that uses it. A key
+    that is not a whole number in range, a row that is not in its form, a container that is absent or of another type, and a file that cannot be read are problems as well, never skipped. Every file that
+    names an item is read, and how:
+
+    * each of the four shards of every trio: every kit of ``kits`` (not only those a scenario row points to), with the place of each item checked to be ``-1`` (empty) or a whole number
+      below the length of ``items``; the kit of each scenario row, checked the same way; the key of each row of ``items``; the donor of each row of ``procs``; and ``procs["at"]``, one whole number
+      for each scenario between ``-1`` and the number of rows of ``procs`` (a shard with no ``procs`` has none);
+    * each file of ``runnerups/`` but its index: the key of each row of ``items``, and each view of ``views``, which is ``[tier, race, setup, places]`` with one list of swaps for each of the file's
+      ``places``, and each swap's place checked as for a kit (the writer writes ``[]`` for an empty place, never ``-1``);
+    * the key fields of the files that have them: ``effects[].d[][0]`` of the shared ``effects.json`` and ``roles.<role>.{focus,click,carry,worn,proc}[].d`` and ``.o[]`` and ``plan[].d`` and ``.h`` of
+      a trio's ``exalt.json`` (both also held to what :func:`trioforge.effects.files.check_release` asks of them, as the build asks it), ``procs.donors[][1]`` of the bundle (``engine-l<level>.json``)
+      and ``why.places[].key`` of ``defaults.json``: every value of a key field is a key of the catalog, whatever shape the key has;
+    * the backstop, for every one of those files, ``robust.json`` and the runner-ups' index included: every string of the file, an object's keys too, is compared whole, with no pattern, and is
+      refused if it is the key of a held item, or a key of the catalog that stands outside the key fields the file has;
+    * ``items.json``: the evidence level of each record, which no held item may have at ``wiki`` or ``strict``, and the key of each record.
+
+    Returns what it read and every problem it found."""
+    base = Path(folder)
+    known = frozenset(catalog_keys)
+    held_by_fold = {_fold(key): key for key in held if isinstance(key, str)}
+    known_by_fold = {_fold(key): key for key in known if isinstance(key, str)}
+
+    def spelled(text: Any) -> str | None:
+        """The key of the held list or of the catalog that ``text`` spells, in any case and with space around it, or None."""
+        if not isinstance(text, str):
+            return None
+        folded = _fold(text)
+        return held_by_fold.get(folded) or known_by_fold.get(folded)
+
+    problems: dict[tuple[str, str], str] = {}  # one for each (item or fault, file)
+    kits = files = 0
+
+    def fault(where: str, text: str, key: str = "") -> None:
+        problems.setdefault((key, where), text)
+
+    def read(path: Path, where: str) -> Any:
+        nonlocal files
+        try:
+            document = _json(path)
+        except (OSError, ValueError) as error:
+            fault(where, f"{where} cannot be read ({type(error).__name__})")
+            return None
+        files += 1
+        return document
+
+    def named(key: Any, where: str, how: str, detail: str = "") -> None:
+        if not isinstance(key, str) or key not in known:
+            fault(where, f"{key!r} is named in {where} and is no item of the catalog", str(key))
+        elif key in held:
+            fault(where, f"{key} ({held[key]}) {how} {where}{detail}", key)
+
+    def places(rows: Any, where: str, what: str) -> list[Any] | None:
+        if not isinstance(rows, list):
+            fault(where, f"{where} has no list of {what}")
+            return None
+        return rows
+
+    def backstop(document: Any, where: str, parsed: Mapping[str, int]) -> None:
+        """Every string of the file against the held keys and the catalog's, whatever the case and the space around it: a held key is refused wherever it stands, and a key of the catalog stands outside
+        the key fields as often as the file spells it more than the fields do. The key fields are read by the exact string (a spelling of a key in one is refused as no item), and count the spellings."""
+        stray: dict[str, int] = defaultdict(int)
+        for text in _strings_of(document):
+            if (key := spelled(text)) is not None:
+                stray[key] += 1
+        for key, count in stray.items():
+            if key in held:
+                named(key, where, "is named in")
+            elif count > parsed.get(key, 0):
+                fault(where, f"{key} is named in {where} outside the fields that name items", key)
+
+    def key_fields(document: Any, where: str, reader: Callable[[Any], tuple[list[Any], list[str]]], how: str = "is named in") -> None:
+        """The key fields of a file by their shapes, every value held to be a key of the catalog and not of the held list, and then the backstop."""
+        values, shape = reader(document)
+        for text in shape[:1]:
+            fault(where, f"{where} {text}")
+        parsed: dict[str, int] = defaultdict(int)
+        for value in values:
+            if isinstance(value, str):
+                parsed[spelled(value) or value] += 1
+            named(value, where, how)
+        backstop(document, where, parsed)
+
+    for slug in trios:
+        for file in shards.SHARD_NAMES:
+            where = f"{slug}/{file}"
+            shard = read(base / slug / file, where)
+            if shard is None:
+                continue
+            if not isinstance(shard, dict) or (rows := places(shard.get("items"), where, "items")) is None or (the_kits := places(shard.get("kits"), where, "kits")) is None or (scenarios := places(shard.get("scenarios"), where, "scenarios")) is None:
+                fault(where, f"{where} is not a shard")
+                continue
+            names = [row[0] if isinstance(row, list) and row else None for row in rows]
+            first: dict[int, str] = {}
+            for number, row in enumerate(scenarios):
+                kit = row[4] if isinstance(row, list) and len(row) > 4 else None
+                if type(kit) is not int or not 0 <= kit < len(the_kits):
+                    fault(where, f"{where}: scenario {number} names kit {kit!r}, which the shard does not have")
+                else:
+                    first.setdefault(kit, f"{row[0]} {row[1]} +{row[2]} {row[3]}")
+            kits += len(the_kits)
+            for number, kit in enumerate(the_kits):
+                if not isinstance(kit, list):
+                    fault(where, f"{where}: kit {number} is not a list of places")
+                    continue
+                for index in kit:
+                    if type(index) is not int or not -1 <= index < len(names):
+                        fault(where, f"{where}: kit {number} names the item place {index!r}, which the item list does not have")
+                    elif index >= 0:
+                        named(names[index], where, "is in a kit of" if number in first else f"is in kit {number} of", f": {first[number]}" if number in first else ", which no scenario uses")
+            parsed: dict[str, int] = defaultdict(int)
+            for name in names:
+                named(name, where, "is in the item list of")
+                if isinstance(name, str):
+                    parsed[spelled(name) or name] += 1
+            procs = shard.get("procs")
+            if procs is not None:
+                if not isinstance(procs, dict) or not isinstance(procs.get("rows"), list):
+                    fault(where, f"{where} has a proc table that is not in its form")
+                else:
+                    for proc_row in procs["rows"]:
+                        if not isinstance(proc_row, list) or not all(isinstance(entry, list) and len(entry) > 2 for entry in proc_row):
+                            fault(where, f"{where} has a proc row that is not in its form")
+                        else:
+                            for entry in proc_row:
+                                named(entry[2], where, "is named in the proc rows of")
+                                if isinstance(entry[2], str):
+                                    parsed[spelled(entry[2]) or entry[2]] += 1
+                    at = procs.get("at")
+                    if not isinstance(at, list) or len(at) != len(scenarios):
+                        fault(where, f"{where} has a proc table whose 'at' is not a list with one entry for each of the {len(scenarios)} scenarios")
+                    else:
+                        for number, entry in enumerate(at):
+                            if type(entry) is not int or not -1 <= entry < len(procs["rows"]):
+                                fault(where, f"{where}: scenario {number} names the proc row {entry!r}, which the proc table does not have")
+            backstop(shard, where, parsed)
+        folder_of_runnerups = base / slug / shards.RUNNERUP_DIR
+        for path in sorted(folder_of_runnerups.glob("*.json")):
+            where = f"{slug}/{shards.RUNNERUP_DIR}/{path.name}"
+            document = read(path, where)
+            if document is None:
+                continue
+            if path.name == "index.json":
+                key_fields(document, where, _no_key_field)
+                continue
+            rows = places(document.get("items") if isinstance(document, dict) else None, where, "items")
+            views = places(document.get("views") if isinstance(document, dict) else None, where, "views")
+            slots_of_file = places(document.get("places") if isinstance(document, dict) else None, where, "places")
+            if rows is None or views is None or slots_of_file is None:
+                continue
+            key_fields(document, where, lambda _document, rows=rows: ([row[0] if isinstance(row, list) and row else None for row in rows], []), "is in the item list of")
+            for view in views:
+                if not isinstance(view, list) or len(view) != 4:
+                    fault(where, f"{where}: a view is not [tier, race, setup, places]")
+                    continue
+                if type(view[0]) is not int or view[0] < 0 or not isinstance(view[1], str) or not isinstance(view[2], str):
+                    fault(where, f"{where}: a view's tier, race or setup is not of the form the writer gives (a whole number of at least 0, text, text)")
+                    continue
+                if not isinstance(view[3], list) or len(view[3]) != len(slots_of_file):
+                    fault(where, f"{where}: a view does not have one list of swaps for each of the {len(slots_of_file)} places of the file")
+                    continue
+                for slot in view[3]:
+                    if not isinstance(slot, list):
+                        fault(where, f"{where}: a place of a view is not a list of swaps")
+                        continue
+                    for swap in slot:
+                        index = swap[0] if isinstance(swap, list) and swap else None
+                        if type(index) is not int or not 0 <= index < len(rows):
+                            fault(where, f"{where}: a swap names the item place {index!r}, which the item list does not have")
+        trio_files: list[tuple[str, Callable[[Any], tuple[list[Any], list[str]]]]] = [("defaults.json", _keys_of_defaults), ("robust.json", _no_key_field)]
+        trio_files += [(path.name, _keys_of_bundle) for path in sorted((base / slug).glob(f"{shards.ENGINE_PREFIX}*.json"))]
+        if (base / slug / effects_files.TRIO_FILE).is_file():
+            trio_files.append((effects_files.TRIO_FILE, _keys_of_exalt))
+        for file, reader in trio_files:
+            where = f"{slug}/{file}"
+            document = read(base / slug / file, where)
+            if document is not None:
+                key_fields(document, where, reader)
+    if (base / assemble.EFFECTS_FILE).is_file():
+        document = read(base / assemble.EFFECTS_FILE, assemble.EFFECTS_FILE)
+        if document is not None:
+            key_fields(document, assemble.EFFECTS_FILE, _keys_of_effects)
+    try:
+        effects_files.check_release(base, list(trios), known)  # (the form and the donors of both effects files, as the build asks it: a donor that the catalog does not have is refused here as well)
+    except (effects_files.EffectsError, KeyError, TypeError, ValueError, AttributeError, IndexError, OSError) as error:
+        fault("effects", f"the effects files are not as the release writes them: {' '.join(str(error).split())[:200]}")
+    table = read(base / assemble.ITEMS_FILE, assemble.ITEMS_FILE) if (base / assemble.ITEMS_FILE).is_file() else None
+    if table is None:
+        fault(assemble.ITEMS_FILE, f"{assemble.ITEMS_FILE}, the item table, is not in the release")
+    else:
+        try:
+            levels = assemble.evidence_map(table)
+        except (ReleaseRefused, KeyError, TypeError, ValueError, AttributeError, IndexError) as error:
+            fault(assemble.ITEMS_FILE, f"{assemble.ITEMS_FILE} cannot be read: {' '.join(str(error).split())[:200]}")
+        else:
+            for key, level in levels.items():
+                if key not in known:
+                    named(key, assemble.ITEMS_FILE, "is named in")
+                elif key in held and level in ("strict", "wiki"):
+                    fault(assemble.ITEMS_FILE, f"{key} ({held[key]}) is {level} in the item table", key)
+    return HeldRead(kits, files), list(problems.values())
 
 
 COMMUNITY_INPUT = "rules/community-seen.json"  # how the provenance of the public catalog names the list of reports it was built from
@@ -907,7 +1403,7 @@ def clear_unfinished(base: str | os.PathLike[str], out_dir: str | os.PathLike[st
 
 
 def check_bundles(
-    folder: str | os.PathLike[str], trios: Sequence[str], *, catalog: str | os.PathLike[str], tables_root: str | os.PathLike[str] | None = None,
+    folder: str | os.PathLike[str], trios: Sequence[str], *, catalog: str | os.PathLike[str], tables_root: str | os.PathLike[str],
     scratch: str | os.PathLike[str] | None = None,
 ) -> int:
     """Every bundle of the release is what the exporter writes from the public catalog, and its weapon setups follow the shard headers.
@@ -925,9 +1421,7 @@ def check_bundles(
     except (OSError, JsonFileError) as error:
         raise ReleaseRefused(f"the catalog cannot be read: {error}") from None
     with _scratch_folder(base.parent, Path(scratch) if scratch is not None else None) as made:
-        argv = ["--out", str(made), "--catalog", str(catalog)]
-        if tables_root is not None:
-            argv += ["--root", str(tables_root)]
+        argv = ["--out", str(made), "--catalog", str(catalog), "--root", str(tables_root)]
         for slug in trios:
             argv += ["--trio", slug]
         errors = io.StringIO()
@@ -1353,8 +1847,9 @@ def check_build_folder(folder: str | os.PathLike[str], git: Any) -> None:
 @dataclass(frozen=True)
 class Start:
     """What was true when the build began and must be true when it ends: the two code hashes, the state of the checkout (:meth:`Git.state`), the rules (as
-    ``release.json`` keeps them) and the SHA-256 of the file of the rules and of the public catalog (what the check at the end compares). ``release.json`` is written
-    from these values, never from a new reading."""
+    ``release.json`` keeps them), the SHA-256 of the file of the rules and of the public catalog (what the check at the end compares) and the options of the builder that
+    those rules make (:func:`trioforge.precompute.grid.build_info`, which ``release.json`` records beside them). ``release.json`` is written from these values, never from a new reading:
+    the rules it embeds and the options it records are the rules of the start."""
 
     chunk_code: str
     writer_code: str
@@ -1362,6 +1857,7 @@ class Start:
     rules: Mapping[str, Mapping[str, Any]]
     rules_sha256: str
     catalog_sha256: str
+    build_options: Mapping[str, Any]
 
 
 def check_code_unchanged(start: Start, *, git: Any, tables: Path, public: Path) -> None:
@@ -1931,6 +2427,9 @@ def build_release(
         raise ReleaseRefused(f"the public catalog cannot be read: {error}") from None
     check_no_strict_item(public_document)  # (wiki is the one evidence level: before the community entries are read, and before any hour is spent)
     check_eqlegendstools_source(base / "rules", public_document)  # (the items of a zone taken from EQ Legends Tools were put in the catalog: before any hour is spent)
+    held = held_items(base / "rules", base / "derived", public_document)  # (the items no kit may hold: read before any hour is spent, so a list that cannot be read refuses the release now)
+    catalog_read = check_held_items_hidden(public_document, held)  # (the catalog keeps them out of every pool: the runner-ups, the donors and the kit service draw from it)
+    catalog_keys = frozenset(item["key"] for item in public_document["items"])
     community_entries = read_community(base / "rules", public_document)  # (read once, here, with the catalog: release.json records these entries)
     previous_path, note = (None, None) if is_trial and previous == "auto" else resolve_previous(base, build_path, tag, previous)  # (a trial is no release to compare)
     if note:
@@ -1947,10 +2446,11 @@ def build_release(
     # 3. the precompute.
     rules_file = tables / "rules" / "rules.json"
     rules_digest = _sha256(rules_file)
-    begun = Start(*_hashes(), git.state(), _rules_snapshot(tables), rules_digest, catalog_digest)
+    begun = Start(*_hashes(), git.state(), _rules_snapshot(tables), rules_digest, catalog_digest, grid.build_info(rules_module.load(rules_file)))
     if _sha256(rules_file) != rules_digest:
         raise ReleaseRefused("the rules changed while they were read: run the build again when nothing is writing in the checkout")
     tell(f"catalog: {len(public_document['items'])} items, snapshot {public_document['version']}, no strict item: wiki is the one evidence level")
+    tell(f"catalog: {catalog_read:,} items read, none of the {len(held)} that the held list keeps out is at wiki or strict level")
     specs = [
         TrioSpec(slug, str(results), str(public), None, str(tables), robustness=robustness, chunk_code=begun.chunk_code, writer_code=begun.writer_code)
         for slug in wanted
@@ -1972,12 +2472,14 @@ def build_release(
     stage_report = assemble.stage(results, wanted, staging)
     try:
         tell(f"staged: {stage_report.files} files ({stage_report.linked} linked, {stage_report.copied} copied)")
-        exalt_reader = ExaltReaderCheck(staging)
-        facts = check_grid(staging, wanted, on_trio=exalt_reader)
+        exalt_reader = ExaltReaderCheck(staging, rules_module.load(rules_file).version)
+        facts = check_grid(staging, wanted, tables_root=tables, on_trio=exalt_reader)
         tell(f"check: {len(facts)} trios present, complete, none partial, each at its scope")
         sample = choose_parity_sample(facts, snapshot_id, stride=parity_stride)
         rows = check_item_rows(staging, wanted)
         tell(f"check: {rows} items, each with the same row in every shard and trio")
+        held_read = check_no_held_item(staging, wanted, held, catalog_keys)
+        tell(f"check: {held_read.kits:,} kits and {held_read.files:,} files read, none names one of the {len(held)} items the held list keeps out of every kit or an item the catalog does not have")
         check_invariants(staging, wanted, outcomes)
         tell("check: the invariants of the design hold")
         check_bundles(staging, wanted, catalog=public, tables_root=tables, scratch=scratch)
@@ -2006,7 +2508,7 @@ def build_release(
         spec_one = facts[0]
         document = assemble.release_document(
             tag=tag, catalog_date=public_document["version"], catalog_sha256=begun.catalog_sha256, rules_version=spec_one.rules_version, rules=begun.rules,
-            code_hash=assemble.combine_code_hashes(begun.chunk_code, begun.writer_code), solver=grid.solver_info(True), build_options=grid.build_info(),
+            code_hash=assemble.combine_code_hashes(begun.chunk_code, begun.writer_code), solver=grid.solver_info(True), build_options=begun.build_options,
             level=spec_one.level, game_patch=spec_one.game_patch, trios={f.slug: list(f.tiers) for f in facts}, evidence=evidence, community=community_entries,
             snapshot_id=snapshot_id, trial=is_trial, parity_sample=sample,
         )  # fmt: skip

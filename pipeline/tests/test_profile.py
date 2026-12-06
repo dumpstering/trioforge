@@ -37,14 +37,14 @@ from trioforge.model.buffs import Buff, own_buffs, resolve
 from trioforge.model.formulas import EvalProfile, PoolSpec, compile_profile, evaluate
 from trioforge.model.items import SLOT_INSTANCES, ItemVec, WeaponVec
 from trioforge.model.profile import HASTE_CAP_MONK_TEXT, HASTE_CAP_TEXT, Profile, eval_buffs, fixed_pools, make_profile
-from trioforge.model.tables import load
+import frozen
 from trioforge.rules import Rules
 
 F = Fraction
 REPO = Path(__file__).resolve().parents[2]
-TABLES = load()
+TABLES = frozen.tables()  # (the level-50 world, with its level-55 stratum: the tests below state numbers of the frozen rules and tables, whatever level the live files are at; the live level 55 is held by test_level55_hand_sums.py)
 RULES = TABLES.rules
-RAW = json.loads((REPO / "rules" / "rules.json").read_text(encoding="utf-8"))
+RAW = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
 PBM = ("PAL", "MNK", "BER")
 SCS = ("SHD", "CLR", "SHM")
 WME = ("WIZ", "MAG", "ENC")
@@ -56,7 +56,7 @@ TRIOS = [PBM, SCS, WME]
 
 @cache
 def spells(level):
-    return json.loads((REPO / "derived" / "client" / f"spells-l{level}.json").read_text(encoding="utf-8"))
+    return json.loads(frozen.spells(level).read_text(encoding="utf-8"))
 
 
 @cache
@@ -696,7 +696,7 @@ FIELDS = [f.name for f in dataclasses.fields(Profile)]
 
 def test_the_json_lists_every_field_and_a_format_number():
     data = json.loads(build().to_json())
-    assert list(data) == ["format", *FIELDS]
+    assert list(data) == ["format", *(name for name in FIELDS if name != "reincarnations")]  # (the count is in the JSON only when it is not 0: see test_profile_variants.py)
     assert data["format"] == 1
     for name in ("race", "trio", "level", "role", "evidence", "aa", "naked", "buff_totals", "spell_haste", "haste_cap",
                  "softcap", "cs_pct", "pe_pct", "defense_cap", "monk", "iksar_ac", "placement", "pools", "caps",

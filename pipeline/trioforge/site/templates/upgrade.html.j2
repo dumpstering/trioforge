@@ -5,7 +5,7 @@ those the expanders for the best sets, Every slot and the tier mode, in #upgrade
 is said through the second. `data-level` is the level the page is for, which a request to the optimizer names. -#}
 <section class="upgrade" id="upgrade" aria-labelledby="upgrade-h" data-trio="{{ page.slug }}" data-level="{{ page.level }}">
 <h2 id="upgrade-h" tabindex="-1">Upgrade from the gear you have</h2>
-<p class="note">Your file is read in this browser and is never uploaded.</p>
+<p class="note">{% if engine_remote %}Your file is read in this browser and is never uploaded; only the items and counts are sent, when you ask for an answer.{% else %}Your file is read in this browser and is never uploaded.{% endif %}</p>
 <noscript><p class="note">The Upgrade section needs JavaScript.</p></noscript>
 <p id="upgrade-load" class="status quiet"></p>
 <div class="ways">

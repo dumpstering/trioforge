@@ -85,10 +85,10 @@ def test_a_slower_pace_is_allowed():
 
 
 def test_the_user_agent_names_the_project_and_the_page_of_the_site_that_says_who_runs_it():
-    assert common.DEFAULT_CONTACT == "https://trioforge.pages.dev/about/"  # (the repository is private until it is made public: its issues would be a 404)
+    assert common.DEFAULT_CONTACT == "https://trioforge.app/about/"  # (the repository is private until it is made public: its issues would be a 404)
     agent = common.user_agent()
     assert agent == common.user_agent(common.DEFAULT_CONTACT)
-    assert agent.startswith("TrioForge-checks/") and "(+https://trioforge.pages.dev/about/;" in agent
+    assert agent.startswith("TrioForge-checks/") and "(+https://trioforge.app/about/;" in agent
     assert "1 request/s" in agent and "github" not in agent
     assert agent.isascii() and "\n" not in agent and len(agent) < 250
 
@@ -108,7 +108,7 @@ def test_the_request_carries_the_user_agent_and_nothing_that_identifies_a_person
 @pytest.mark.parametrize(
     "contact",
     [
-        "https://trioforge.pages.dev/about/",
+        "https://trioforge.app/about/",
         "https://example.invalid/",
         "http://127.0.0.1:8799/about/",
         "https://example.invalid:8443/a/b.html?x=1&y=2",
@@ -125,8 +125,8 @@ def test_a_contact_is_an_http_or_https_address_of_plain_ascii(contact):
         "",
         None,
         5,
-        "trioforge.pages.dev",
-        "//trioforge.pages.dev/about/",
+        "trioforge.app",
+        "//trioforge.app/about/",
         "ftp://example.invalid/",
         "javascript:alert(1)",
         "mailto:someone@example.invalid",

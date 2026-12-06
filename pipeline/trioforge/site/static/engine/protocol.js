@@ -61,12 +61,15 @@
 //                wears only what was owned and what the steps acquired. What a step acquires is at the tier of the request's tier mode (+4 for ready4, +N for fixed, +D
 //                or +0 for arrives), and so is each addition of a best set, which the set's kit wears.
 //   best-sets    {k, acquired: [{ident, kind, sourceTier, cost}], F, value, gain, gainValue, kit, buffs, status, proven, label, baseline: {F, value}, hasteAssumed,
-//                elapsedMs}: the gain is exactly the value less that of Equip now, and above 0 exactly when something is acquired
+//                elapsedMs}: the gain is exactly the value less that of Equip now, of any sign (it is 0 when nothing is acquired, and for a build that swings a weapon it can be 0 or below when something is:
+//                the kit wears the best haste it can, whatever it costs)
 //   best-kit     {status, proven, label, F, value, kit, buffs, hasteAssumed, elapsedMs}: the fields of Equip now's answer, held to the same rules. No owned set bounds the kit; the
 //                kit wears only items of the pool, which is all at one tier, so the items of a kit are all of one tier, and the request's when the page names it (`expect.tier`)
-//   every-slot   {rows: 22 of {place, index, current, swaps: [{ident, delta, deltaValue}]}, elapsedMs}: best gain first, equal gains by key and tier; `current` is the
+//   every-slot   {rows: 22 of {place, index, current, swaps: [{ident, delta, deltaValue, belowHaste?}]}, elapsedMs}: best gain first, equal gains by key and tier; `current` is the
 //                request's kit in that place, and a swap is an item the visitor owns (as owned) or one at the tier of the tier mode. An owned item that the tier mode cannot
-//                give (its tier is not the mode's) is a swap only while the visitor owns more copies of it than the request's kit wears
+//                give (its tier is not the mode's) is a swap only while the visitor owns more copies of it than the request's kit wears. `belowHaste` is there on a swap, with the value true and no other, when
+//                the swapped kit counts less worn haste than the best haste the visitor's items can count, which the kit of Equip now is held to for a build that swings a weapon: such a swap can show a
+//                gain that Equip now does not have. Only the service makes it (the browser's engine never does), and a swap without it is a swap of three fields
 // The progress of a scenario request carries a `stage` (what it is working on: "loading", "equip-now", "step" with the number of its `step`, "best-sets",
 // "every-slot" or "best-kit"), and the page checks it against the mode.
 //
@@ -1185,7 +1188,7 @@ const STOP_REASONS = ["limit", "no-gain", "time", "stopped"];
 
 /**
  * A step message of the farm path, checked and copied. Index 0 is Equip now (the answer to Equip now, checked as that is); 1 to 8 are the steps, found or not. A step
- * that was found acquires an item the kit wears, gains something, and says what the item is and what reaching its tier costs; one that was not found has nothing of
+ * that was found acquires an item the kit wears, has a gain that is exactly its value less the value before it (of any sign: 0 or below for a build that swings a weapon, whose kit wears the best haste it can), and says what the item is and what reaching its tier costs; one that was not found has nothing of
  * that, no kit and the label of a solve that ran out of time with nothing. When `expect.path` is a path watch (`createPathWatch`) the step is checked in its place in the
  * path as well.
  */
@@ -1208,8 +1211,7 @@ function checkStep(given, expect, idOf) {
       if (answer.kit === null) throw badReply("a step that was found has a kit");
       const acquisition = readAcquisition(given.get("ident"), given.get("kind"), given.get("sourceTier"), given.get("cost"), expect.tierMode);
       if (!answer.worn.has(acquisition.ident)) throw badReply("the kit does not wear the item that the step acquired");
-      const gain = readExact(given.get("gain"), given.get("gainValue"), "the gain");
-      if (gain.rational.sign() <= 0) throw badReply("a step gains something");
+      const gain = readExact(given.get("gain"), given.get("gainValue"), "the gain"); // (of any sign: the kit of a build that swings a weapon wears the best haste it can, whatever it costs)
       message = { v: PROTOCOL_VERSION, type: "step", id, index, found, ...acquisition, ...answerFields(answer), gain: gain.text, gainValue: gain.number };
     } else {
       for (const field of ["ident", "kind", "sourceTier", "cost", "F", "value", "gain", "gainValue", "kit"]) {
@@ -1309,8 +1311,8 @@ const BEST_SETS_RESULT_KEYS = ["v", "type", "id", "kind", "mode", "k", "acquired
 
 /**
  * The answer to a best sets request: the additions made at once (at most k), the kit and its exact value, the gain over Equip now and the value of Equip now. A set
- * with no value is a set that was not found in time (no kit, no gain); a set that adds nothing has the kit of Equip now and a gain of 0; a set that adds something gains
- * something, exactly its value less the value of Equip now, and its kit wears what was owned and what it acquires.
+ * with no value is a set that was not found in time (no kit, no gain); a set that adds nothing has the kit of Equip now and a gain of 0; a set that adds something has a gain that
+ * is exactly its value less the value of Equip now (of any sign), and its kit wears what was owned and what it acquires.
  */
 function checkBestSetsReply(given, expect, idOf) {
   checkKeys(given, new Set(BEST_SETS_RESULT_KEYS), BEST_SETS_RESULT_KEYS, "the result");
@@ -1340,7 +1342,7 @@ function checkBestSetsReply(given, expect, idOf) {
     if (baseline === null) throw badReply("a set has a gain over an Equip now that has no value");
     gain = readExact(given.get("gain"), given.get("gainValue"), "the gain");
     if (!gain.rational.equals(answer.exact.rational.sub(baseline.rational))) throw badReply("the gain of a set is not its value less the value of Equip now");
-    if ((acquired.length > 0) !== (gain.rational.sign() > 0) || gain.rational.sign() < 0) throw badReply("a set acquires something when it gains something, and never loses");
+    if (acquired.length === 0 && gain.rational.sign() !== 0) throw badReply("a set that acquires nothing gains nothing"); // (what it acquires may lose value, or add none, for the build that swings a weapon: its kit wears the best haste it can)
   }
   const elapsedMs = readElapsed(given);
   return {
@@ -1367,6 +1369,9 @@ export const KIT_PLACE_NAMES = Object.freeze([
   "HEAD", "FACE", "EAR", "EAR", "NECK", "SHOULDERS", "ARMS", "BACK", "WRIST", "WRIST", "HANDS", "FINGER", "FINGER", "CHEST", "LEGS", "FEET", "WAIST", "RANGE", "ANY", "ANY", "PRIMARY", "SECONDARY",
 ]); // fmt: skip
 
+/** The fields of a swap of Every slot: three, and `belowHaste` (true) on a swap whose kit counts less worn haste than the owned items can (see the comment of the mode at the head of the file). */
+const SWAP_KEYS = new Set(["ident", "delta", "deltaValue", "belowHaste"]);
+
 /**
  * One row of Every slot: the place, its index, the item worn there and the best swaps there, best first (equal gains by key and tier). `held` says what the request had:
  * `kit` (the item worn there is the one the request's kit has in that place) with `worn` (how many of each ident the kit wears), and `owned` with `tierMode` (a swap offers an
@@ -1385,7 +1390,9 @@ function readRow(raw, at, limit, held) {
   const seen = new Set();
   let previous = null;
   for (const entry of denseList(row.get("swaps"), "the swaps of a place", limit)) {
-    const swap = exactFields(entry, ["ident", "delta", "deltaValue"], "a swap");
+    const swap = new Map(plainEntries(entry, (detail) => badReply(`a swap ${detail}`)));
+    checkKeys(swap, SWAP_KEYS, ["ident", "delta", "deltaValue"], "a swap");
+    if (swap.has("belowHaste") && swap.get("belowHaste") !== true) throw badReply("a swap that says it is below the best haste says it with true, and a swap that is not says nothing");
     const ident = swap.get("ident");
     if (!isItemIdent(ident)) throw badReply("a swap does not name an item by an ident of the form key@tier");
     if (ident === current || seen.has(ident)) throw badReply("a place offers an item once, and not the one worn in it");
@@ -1403,7 +1410,7 @@ function readRow(raw, at, limit, held) {
       if (order < 0 || (order === 0 && !identBefore(previous.ident, ident))) throw badReply("the swaps of a place are not in order: best first, equal gains by key and tier");
     }
     previous = { ident, delta: delta.rational };
-    swaps.push({ ident, delta: delta.text, deltaValue: delta.number });
+    swaps.push({ ident, delta: delta.text, deltaValue: delta.number, ...(swap.has("belowHaste") ? { belowHaste: true } : {}) });
   }
   return { place: KIT_PLACE_NAMES[at], index: at, current, swaps };
 }

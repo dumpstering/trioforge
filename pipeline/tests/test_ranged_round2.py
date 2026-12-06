@@ -145,9 +145,11 @@ def test_the_space_of_kits_has_a_bow_in_the_range_place_of_every_kit_of_the_bow_
     place = space.group_names.index("RANGE")
     assert len(space.kits) > 0 and all(len(space.options[place][combo[place]]) == 1 for combo in space.kits)
     # and the export's own enumeration (the family that the browser's engine is held to) is the same
+    import frozen
     from trioforge.export import brute
 
-    mine = brute.Space(brute.ranged_instance(__import__("random").Random(5), trio_index=0))
+    with brute.tables_root(frozen.ROOT):  # (level 50: the frozen world's tables)
+        mine = brute.Space(brute.ranged_instance(__import__("random").Random(5), trio_index=0))
     gi = mine.group_names.index("RANGE")
     assert all(len(mine.options[gi][combo[gi]]) == 1 for combo in mine.kits)
 

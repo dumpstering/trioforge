@@ -31,6 +31,15 @@ their relaxations were too loose to leave a level out.)
 
 ``haste_assumed`` given in the options keeps its old meaning: one program at that constant, no levels, no row. A scenario
 that scores no weapon has one program too (see :func:`weapon_term_is_on`).
+
+**The bar** (the rule ``haste.wear_best``, ``BuildOptions.wear_best_haste``). A solve for a build that the options hold to the rule (:func:`~trioforge.solver.model.held_to_best_haste`: the ``role`` of the profile is one of
+the builds, whatever its weights are) returns a kit that counts at least ``min(H*, room)`` of worn haste, and among the kits that do, the best one by the objective. ``H*`` is the highest worn haste that **any feasible kit** of this very
+program counts (:func:`~trioforge.solver.model.best_worn_haste`): the feasible kits are the ones that meet everything the program holds a kit to as a hard condition (the places, the weapon setup, Lore, the requirement, the owned-item
+options, the optional buffs, the pool it is given), and weights are the objective, never a condition, so they decide nothing about it. It is worked out by one more solve, of a small program with the same columns and the same hard rows
+and the one objective ``haste.q`` (the worn haste the kit counts, up to the room that the spell haste leaves under the cap), so it is H* by feasibility: not the highest haste of the pool (an item that no feasible kit can wear does not raise
+it), not the haste of the best kit of the solve without the rule, not a number from another program (each solve works out its own), and no bound on value skips a haste level to find it. ``room`` is the cap less the spell haste that the
+kit counts, so a kit that takes a haste spell needs only as much worn haste as is left (and none when the spell fills the cap). The bar is one row of every program of the levels (``haste.bar``), so every level, relaxation and stage of
+the canonical solve is held to it. A scenario with no item that can count a haste has no such solve and no row: it is what it was.
 """
 
 from __future__ import annotations
@@ -50,10 +59,10 @@ from trioforge.model import formulas as fm
 from trioforge.model.buffs import BuffSet
 from trioforge.model.items import ItemVec
 from trioforge.solver._highs import run_arrays
-from trioforge.solver.model import BuildOptions, LevelPrograms, Milp, build_milp
+from trioforge.solver.model import BarTimeLimit, BuildOptions, LevelPrograms, Milp, best_worn_haste, build_milp, held_to_best_haste
 from trioforge.solver.solve import EXACTNESS_TOLERANCE, Solution, revalue, solve_canonical
 
-__all__ = ["HasteSolve", "LevelRun", "solve_scenario", "weapon_term_is_on"]
+__all__ = ["HasteSolve", "LevelRun", "solve_scenario", "weapon_term_is_on"]  # (and the bar: ``HasteSolve.bar``)
 
 
 @dataclass(frozen=True)
@@ -80,7 +89,8 @@ class HasteSolve:
     program the kit came from (the same, unless the kit counts more than that program assumed; the model's value of the kit is
     its value at ``level``), ``levels`` the levels of the scenario (rising) and ``runs`` what became of each, in the order they
     were taken. ``build_seconds`` and ``solve_seconds`` add up the time of the builders and of the solver (the relaxations
-    included) over the levels."""
+    included) over the levels. ``bar`` is the highest worn haste H* of the scenario that the kit is held to (see the module docstring: the kit counts at least ``min(bar, room)`` of worn haste), 0 for a
+    solve that is not held to the rule or has no worn haste to count; ``bar_seconds`` the time of the solve that worked it out."""
 
     solution: Solution
     milp: Milp
@@ -90,6 +100,8 @@ class HasteSolve:
     runs: tuple[LevelRun, ...]
     build_seconds: float = 0.0
     solve_seconds: float = 0.0
+    bar: int = 0
+    bar_seconds: float = 0.0
 
 
 def _counted(solution: Solution) -> int:
@@ -126,7 +138,7 @@ def weapon_term_is_on(profile: Any, setup: str | None) -> bool:
 def solve_scenario(
     profile: Any, items: Iterable[ItemVec], setup: str | None, buffset: BuffSet | None = None,
     options: BuildOptions | None = None, *, solver: Callable[..., Solution] = solve_canonical, time_limit: float | None = None,
-    bound: bool = True,
+    bound: bool = True, given_bar: int | None = None,
 ) -> HasteSolve:
     """The best kit of the scenario with the weapon term paid the haste the kit counts (see the module docstring).
 
@@ -136,30 +148,61 @@ def solve_scenario(
     off (every level is then solved). The solution's ``status`` is ``optimal`` when every level that was solved ended optimal,
     ``time_limit`` when one did not, ``infeasible`` when no level has a kit; ``nodes`` adds up the levels that were solved.
     A scenario whose objective scores no weapon (no damage weight, or a setup that scores none) has one program, since the haste
-    it assumes decides nothing; the kit's haste is still the one it counts."""
+    it assumes decides nothing; the kit's haste is still the one it counts.
+
+    ``time_limit`` is given to every solve this function makes (each program of a level, the solve that works out the bar), per solve, not what is left of a whole. The solve of the bar is taken only if it ended proven optimal (an infeasible program
+    gives a bar of 0): one that stopped on its time answers as a level does that stops on its time with no kit, the status ``time_limit`` and no kit, with no level program solved (and never a bar that is guessed, or a kit chosen without one).
+
+    ``given_bar`` is **the one exception to "each solve works out the H* of its own program"**: the H* to hold the solve to, instead of working it out (no solve of the bar is made then), for a build the options hold to the rule
+    (``ValueError`` for one they do not, and for a number that is not a whole percent of at least 0). Only :mod:`trioforge.upgrade` gives one: the question of whether a kit that adds nothing is worth as much as the best kit of a step, the look for an
+    earlier equal addition and the solve of the earlier addition alone are each the program of a step with some of its candidates held at none, so each is held to the bar of the step's program, which is the bar of the kits it looks for. Nothing else
+    may pass it (a test scans the package for any other mention of the keyword). A program that no kit meets under it has the status ``infeasible``. **A bar above 0 given for a pool in which no item can count any worn haste** (no item has haste, or the
+    haste of the always-on buffs, with the flat haste of Unbound Alacrity, already fills the cap) **is a** ``ValueError``: the bar is the highest worn haste of the very pool it is given for, and such a pool has none (a bar of 0 is no bar, and is accepted for any pool)."""
     opts = options or BuildOptions()
     pool = list(items)
     clock = time.perf_counter
     if opts.haste_floor is not None and opts.haste_assumed is None:
         raise ValueError("haste_floor without haste_assumed: the levels set both")
+    barred = held_to_best_haste(profile, opts)  # (the rule: by the build of the profile, whatever its weights are)
+    if given_bar is not None and not barred:
+        raise ValueError("given_bar is the bar of a build the rule holds, and this solve is not held to the rule")
+    if given_bar is not None and (type(given_bar) is not int or given_bar < 0):
+        raise ValueError(f"given_bar is a whole number of percent of at least 0, not {given_bar!r}")
     if opts.haste_assumed is not None or not weapon_term_is_on(profile, setup):
         began = clock()
         given = opts if opts.haste_assumed is not None else dataclasses.replace(opts, haste_assumed=0)
-        milp = build_milp(profile, pool, setup, buffset, given)
+        try:
+            bar = (given_bar if given_bar is not None else best_worn_haste(profile, pool, setup, buffset, opts, time_limit=time_limit)) if barred else 0
+        except BarTimeLimit:  # (no bar is known: no kit is chosen without one, as when a level stops on its time with none)
+            nothing = Solution("time_limit", None, None, (), None, 0)
+            milp = build_milp(profile, pool, setup, buffset, given)  # (for the record: it is never solved)
+            return HasteSolve(nothing, milp, milp.haste_assumed, milp.haste_assumed, (milp.haste_assumed,), (), clock() - began, 0.0, 0, clock() - began)
+        barred_for = clock() - began
+        milp = build_milp(profile, pool, setup, buffset, given, bar=bar)
         built = clock()
         solution = solver(milp) if time_limit is None else solver(milp, time_limit=time_limit)
         level = milp.haste_assumed
         if opts.haste_assumed is None and solution.kit is not None:
             # no weapon is scored, so the value is the same at any haste: the program is the same one with the haste the kit counts
             level = _counted(solution)
-            milp = build_milp(profile, pool, setup, buffset, dataclasses.replace(opts, haste_assumed=level))
+            milp = build_milp(profile, pool, setup, buffset, dataclasses.replace(opts, haste_assumed=level), bar=bar)
             solution = revalue(milp, solution, level)
         run = LevelRun(level, "solved", solution.status, solution.F, None, None, clock() - began)
-        return HasteSolve(solution, milp, level, level, (level,), (run,), built - began, clock() - built)
+        return HasteSolve(solution, milp, level, level, (level,), (run,), built - began, clock() - built, bar, barred_for)
     began = clock()
     shared = LevelPrograms(profile, pool, setup, buffset, opts)  # the level programs share one build
     levels = shared.levels
     build_time = clock() - began
+    bar, bar_time = 0, 0.0
+    if barred:
+        started = clock()
+        try:
+            bar = given_bar if given_bar is not None else best_worn_haste(profile, pool, setup, buffset, opts, time_limit=time_limit)  # H* of this very program: its own pool, its own hard conditions (a number carried from another program is never used, but for ``given_bar``)
+        except BarTimeLimit:  # (no bar is known: no level program is solved and no kit is chosen, as when a level stops on its time with none)
+            nothing = Solution("time_limit", None, None, (), None, 0)
+            return HasteSolve(nothing, shared.program_for(levels[-1]), levels[-1], levels[-1], levels, (), build_time, 0.0, 0, clock() - started)  # (the program is for the record: it is never solved)
+        shared.set_bar(bar)
+        bar_time = clock() - started
     runs: list[LevelRun] = []
     won: tuple[Any, Solution, Milp, int] | None = None  # (key, solution at the haste it counts, program, level)
     nodes = 0
@@ -227,10 +270,10 @@ def solve_scenario(
         # no level has a kit: every level is infeasible, or one stopped on its time with none (then the answer says so)
         if last is None:
             nothing = Solution("infeasible", None, None, (), None, 0)
-            return HasteSolve(nothing, first_milp, levels[-1], levels[-1], levels, tuple(runs), build_time, solve_time)
+            return HasteSolve(nothing, first_milp, levels[-1], levels[-1], levels, tuple(runs), build_time, solve_time, bar, bar_time)
         solution, milp, level = last
         solution = dataclasses.replace(solution, nodes=nodes, status="time_limit" if stopped else solution.status)
-        return HasteSolve(solution, milp, milp.haste_assumed, level, levels, tuple(runs), build_time, solve_time)
+        return HasteSolve(solution, milp, milp.haste_assumed, level, levels, tuple(runs), build_time, solve_time, bar, bar_time)
     _, solution, milp, level = won
     solution = dataclasses.replace(solution, nodes=nodes, status="time_limit" if stopped else solution.status)
-    return HasteSolve(solution, milp, milp.haste_assumed, level, levels, tuple(runs), build_time, solve_time)
+    return HasteSolve(solution, milp, milp.haste_assumed, level, levels, tuple(runs), build_time, solve_time, bar, bar_time)

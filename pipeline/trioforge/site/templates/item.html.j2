@@ -46,7 +46,7 @@ in view), so the page itself is never wider than the window; the region is named
 {% endif %}
 </dl>
 {{ tier_table("weapon-tiers", "Damage and delay of " ~ page.name ~ " at each tier, +0 to +10", page.tiers, page.weapon.rows) }}
-<p class="rules">The damage rises by this rule; the delay and the bonus do not change: <a href="/rules/#{{ page.weapon.rule.id }}">{{ page.weapon.rule.title }}</a> {{ rule_seal(page.weapon.rule) }}</p>
+<p class="rules">The damage rises by this rule; the delay{% if page.weapon.bonus_counts %} and the bonus do{% else %} does{% endif %} not change: <a href="/rules/#{{ page.weapon.rule.id }}">{{ page.weapon.rule.title }}</a> {{ rule_seal(page.weapon.rule) }}</p>
 </section>
 {% endif %}
 

@@ -19,7 +19,7 @@ export { FixtureSet };
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** How the full set is made (the seed is the one CI uses). */
-export const MAKE_FULL = "PYTHONPATH=pipeline python -m trioforge.export.fixtures --out build/fixtures --seed 20261014";
+export const MAKE_FULL = "PYTHONPATH=pipeline python -m trioforge.export.fixtures --out build/fixtures --seed 20261014 --root fixtures/frozen-level-50 --catalog fixtures/frozen-level-50/derived/catalog.json";
 /** The environment variable that says the full set must be there. */
 export const FULL_REQUIRED = process.env.TRIOFORGE_FULL_FIXTURES === "1";
 

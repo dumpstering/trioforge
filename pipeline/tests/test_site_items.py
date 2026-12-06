@@ -17,6 +17,7 @@ from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
+import frozen
 import pytest
 from after_an_add import AfterAnAdd, strict_without_a_report
 from unpaged_case import with_an_unpaged_wearable
@@ -293,12 +294,32 @@ def test_damage_grows_by_ten_percent_of_the_base_a_tier_with_no_minimum_and_the_
     rows = {row.key: row for row in page.weapon.rows}
     assert [number(c) for c in rows["DAMAGE"].cells] == [36, 39, 43, 46, 50, 54, 57, 61, 64, 68, 72]  # dmg + dmg * n * 10 // 100
     assert rows["DELAY"].cells == ("38",) * 11 and page.weapon.two_handed is True and page.weapon.skill == "2H Slashing"
-    assert page.weapon.bonus == "22"  # the damage bonus the page lists does not change either
+    assert page.weapon.bonus is None  # (the table lists a bonus of 22; the live rules do not count a listed bonus, so the page states none: it would be a number the valuation does not use)
+
+
+def test_a_listed_damage_bonus_is_stated_by_a_page_only_where_the_rules_count_it(world):
+    """The record lists a bonus of 22. Under the frozen rules (a document that is not strict: a listed bonus counts as it is) the page states it, and it is the same number at every tier; under the live rules it does not."""
+    assert world.records["w80524"]["weapon"]["bonus"] == 22
+    old = view.item_page(world.records["w80524"], defaults=world.table["defaults"], rules=frozen.rules(), book=frozen.rulebook(), wiki=("A wiki page", 4242))
+    assert old.weapon.bonus == "22"
+    assert page_of(world, "w80524").weapon.bonus is None
 
 
 def test_a_shield_and_an_item_that_is_no_weapon_have_no_weapon_table(world):
     assert page_of(world, "w80583").weapon is None  # a targe
     assert page_of(world, "w90001").weapon is None  # a helm
+
+
+def test_the_weapon_table_carries_the_one_fact_of_the_rules_whether_a_listed_bonus_counts_whatever_the_weapon_lists(world):
+    """The sentence under the weapon table depends on the rules, not on the weapon: a document in which a listed bonus counts (the frozen one) says it for every weapon, one that does not count it (the live one)
+    for none. The view hands the template that fact, :func:`trioforge.rules.listed_bonus_counts`; the template does not ask the weapon."""
+    listed = [key for key in ("w80113", "w80524") if world.records[key]["weapon"].get("bonus")]
+    unlisted = [key for key in ("w80923", "w80988", "w90038") if not world.records[key]["weapon"].get("bonus")]
+    assert listed == ["w80113", "w80524"] and unlisted == ["w80923", "w80988", "w90038"]  # (weapons that list a bonus, and weapons that list none, a bow among them)
+    for key in (*listed, *unlisted):
+        old = view.item_page(world.records[key], defaults=world.table["defaults"], rules=frozen.rules(), book=frozen.rulebook(), wiki=("A wiki page", 4242))
+        assert old.weapon.bonus_counts is True is rules_module.listed_bonus_counts(frozen.rules()), key
+        assert page_of(world, key).weapon.bonus_counts is False is rules_module.listed_bonus_counts(world.rules), key
 
 
 def test_a_weapon_that_names_no_skill_still_has_its_table_and_says_nothing_of_a_bonus_it_does_not_have():
@@ -543,7 +564,7 @@ def test_at_most_twenty_trios_are_listed_and_the_rest_are_counted(world, count, 
 
 
 def test_the_default_answer_of_a_trio_wears_the_items_of_the_default_scenario_and_no_other():
-    results = data.load_trio(RESULTS / "pal-mnk-ber")
+    results = frozen.load_trio(RESULTS / "pal-mnk-ber")
     # read the plain way, from the compact data the page fetches: the scenario the defaults name, and the items of its kit
     shard = json.loads((RESULTS / "pal-mnk-ber" / "strict-own.json").read_text(encoding="utf-8"))
     defaults = json.loads((RESULTS / "pal-mnk-ber" / "defaults.json").read_text(encoding="utf-8"))

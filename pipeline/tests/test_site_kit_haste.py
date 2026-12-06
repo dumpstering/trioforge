@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import json
 
+import frozen
 import pytest
 from site_helpers import parse
 from test_site_content import render_trio
@@ -20,7 +21,7 @@ from trioforge.model.tables import REPO
 from trioforge.site import build, content, data, view
 
 RESULTS = REPO / "fixtures" / "site" / "results"
-RULES = REPO / "rules" / "rules.json"
+RULES = frozen.RULES_FILE  # (the fixture results were made with the frozen rules)
 HOOP = "w90008"  # Gold Hoop of Haste: 15 worn haste at +0, one more for each tier
 HASTE_SLOT = 3  # the second ear, where the fixture's melee views wear it
 
@@ -32,7 +33,7 @@ class World:
 @pytest.fixture(scope="module")
 def world():
     w = World()
-    w.results = data.load_trio(RESULTS / "pal-mnk-ber")
+    w.results = frozen.load_trio(RESULTS / "pal-mnk-ber")
     w.table = json.loads((RESULTS / "items.json").read_text(encoding="utf-8"))
     w.records = {browser.record_key(r): r for r in w.table["items"]}
     w.rules = rules_module.load(RULES)
@@ -47,8 +48,8 @@ def model_haste(world, key, tier):
 
 
 def page_of(world, results):
-    caps = view.trio_caps(results.meta.trio, results.meta.level, world.rules)
-    return view.trio_page(results, world.book, caps, world.pages, world.vecs)
+    caps = view.trio_caps(results.meta.trio, results.meta.level, world.rules, frozen.ROOT)
+    return frozen.trio_page(results, world.book, caps, world.pages, world.vecs)
 
 
 def results_wearing_the_hoop(world):
@@ -123,7 +124,7 @@ def test_the_chip_is_in_the_name_cell_before_the_stats_toggle_and_only_in_a_row_
 
 
 def test_a_page_given_no_stats_has_no_chip_to_fill(world):
-    page = view.trio_page(world.results, world.book, view.trio_caps(world.results.meta.trio, world.results.meta.level, world.rules), world.pages)
+    page = frozen.trio_page(world.results, world.book, view.trio_caps(world.results.meta.trio, world.results.meta.level, world.rules, frozen.ROOT), world.pages)
     html = render_trio(page, world.book)
     assert "kit-haste" not in html
 
@@ -161,8 +162,8 @@ def test_the_note_is_what_the_model_does_with_worn_haste():
 def test_the_page_carries_the_step_of_worn_haste_a_tier_from_the_rule_and_it_is_the_bundles(world):
     """The rows an answer of the optimizer fills have no stats text: the page code makes the chip from the record's haste and this step (``data-haste-tier`` of the main element,
     ``trio.js``), by the one function ``atTier`` calls too (tests-js/kit-haste-answer.test.mjs)."""
-    caps = view.trio_caps(world.results.meta.trio, world.results.meta.level, world.rules)
-    page = view.trio_page(world.results, world.book, caps, world.pages, world.vecs)
+    caps = view.trio_caps(world.results.meta.trio, world.results.meta.level, world.rules, frozen.ROOT)
+    page = frozen.trio_page(world.results, world.book, caps, world.pages, world.vecs)
     bundle = json.loads((RESULTS / "pal-mnk-ber" / "engine-l50.json").read_text(encoding="utf-8"))
     top, _, bottom = str(bundle["tier_rules"]["haste_per_tier"]).partition("/")
     assert page.haste_per_tier == caps.haste_per_tier == int(top) // int(bottom or 1) == int(world.rules.get("haste.worn_per_tier"))

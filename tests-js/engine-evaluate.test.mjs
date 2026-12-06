@@ -998,6 +998,12 @@ describe("malformed input", () => {
       expect(BUNDLE.monk_bins.bonus).toHaveLength(HARD + MONK_STONES_PAST_HARDCAP + 1);
       for (const alternative of BUNDLE.monk_bins.alternatives) expect(alternative.bonus).toHaveLength(HARD + MONK_STONES_PAST_HARDCAP + 1);
     });
+    it("are read with no alternative at all, as the bins of a strict rules document are made (it holds none of a per-level rule), and give the bonus of the main table", () => {
+      const none = binsWith((b) => { b.alternatives = []; });
+      expect(BUNDLE.monk_bins.alternatives.length).toBeGreaterThan(0); // (the level-50 bundle holds one; the bundle of the live level holds none)
+      for (const weight10 of [0, 100, 250, 400, 600, 1000]) expect(bonusAt(weight10, none)).toBe(bonusAt(weight10));
+      expect(bonusAt(600, none)).toBe("-24/1");
+    });
     it("give the bonus of 60 stones (-24) and, past the table, the bonus of its last stone", () => {
       expect(bonusAt(600)).toBe("-24/1");
       const last = BUNDLE.monk_bins.bonus[BUNDLE.monk_bins.bonus.length - 1];

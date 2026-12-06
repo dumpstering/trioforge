@@ -1,10 +1,11 @@
 {
-  "version": "2026-11-19",
+  "version": "2026-12-08",
+  "strict_levels": true,
   "rules": [
     {
       "id": "level.current",
       "title": "Current level cap",
-      "value": 50,
+      "value": 55,
       "unit": "level",
       "seal": "developer",
       "source": [
@@ -12,6 +13,19 @@
       ],
       "date": "2026-10-13",
       "status": "active"
+    },
+    {
+      "id": "level.spell_knowledge",
+      "title": "Highest level a known spell is learned at",
+      "value": 50,
+      "unit": "level",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-12-02",
+      "status": "active",
+      "notes": "A character of the level in level.current casts as a caster of that level and has its hit points, mana, endurance, caps, skills and damage bonus, but knows only the spells that are learned at this level or below. The first release at the new level keeps the spell knowledge of the old one, because about one in seven of the spells the client holds for the new levels has no confirmed source in the game yet. A document without this rule knows the spells of its own level."
     },
     {
       "id": "naked.cap",
@@ -101,7 +115,8 @@
         {"kind": "client-file", "ref": "Resources/basedata.txt"}
       ],
       "date": "2026-10-13",
-      "status": "active"
+      "status": "active",
+      "notes": "The number of the client's table at level 50. The engine takes the mana of a level from that table and does not read this rule."
     },
     {
       "id": "mana.per_stat_l50",
@@ -113,7 +128,8 @@
         {"kind": "client-file", "ref": "Resources/basedata.txt"}
       ],
       "date": "2026-10-13",
-      "status": "active"
+      "status": "active",
+      "notes": "The number of the client's table at level 50. The engine takes the mana of a level from that table and does not read this rule."
     },
     {
       "id": "mana.wis_bands",
@@ -433,6 +449,19 @@
       "notes": "A judgment, not a measurement. A trio may or may not have a hasting class awake, so with false a kit is chosen on gear haste alone: the haste of a spell is left out of the profile (the spell haste of the profile is the Monk's flat haste alone) and a worn haste item is then worth its full value, up to the cap. With true the haste of the buffs enters the profile as it did before, and the kit is chosen as if the best haste spell were always on. A reader who does have a haste spell ticks the box \"I have a haste spell\" under Buffs on a trio page: the kit is then worked out in the browser with the buff set that keeps the haste of the spells (a twin of each buff set in the bundle), which is what the rule true gives."
     },
     {
+      "id": "haste.wear_best",
+      "title": "A kit for a build that swings a weapon wears the best haste",
+      "value": true,
+      "unit": "true when the kit of a build that swings a weapon always wears the highest worn haste it can use",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-12-03",
+      "status": "active",
+      "notes": "A judgment, not a measurement. A kit for a build that swings a weapon (the Tank, Melee damage and Archer builds: the builds whose weapon damage counts, see the rule Weapon damage factor of each build) always wears the highest worn haste it can use, even when another kit would score higher. The rule has no limit on what it may cost. The highest worn haste is the highest that any kit allowed by everything else the view asks could wear (the places, the weapon setup, Lore, the classes, the race, the pool of the evidence level and of the tier, and the gear a visitor limits the kit to): an item whose haste no such kit can wear does not raise it. Only the best worn haste counts, so any item, or any mix of items, that gives it will do, and among the kits that wear it the best one by the weights is the answer, whatever the weights are. A haste spell that the kit counts takes its own haste off first: the kit then wears only as much worn haste as still counts under the cap of the level (the cap is higher with a Monk in the trio). A build that carries a stat stick instead of a weapon (Shield caster, Caster tank and Caster) is not held to it, and neither is a kit that is only valued (a shared link, a value asked for): a kit below the best haste is valued as it is. A document that does not hold this rule (the level-50 one) does not apply it."
+    },
+    {
       "id": "regen.gear_caps",
       "title": "Regen caps from gear",
       "value": {"HP": 30, "MANA": 15, "END": 15},
@@ -549,7 +578,7 @@
       "date": "2026-10-22",
       "status": "active",
       "test": "B5",
-      "notes": "Damage at tier n is dmg + dmg*n*10//100 with no minimum of 1 a tier. Player client reads: a weapon of base damage 6 reads 8 at +4 and 9 at +5. Delay and the listed damage bonus do not change. The in-game test B5 can still confirm it; the robustness runs try the alternative.",
+      "notes": "Damage at tier n is dmg + dmg*n*10//100 with no minimum of 1 a tier. Player client reads: a weapon of base damage 6 reads 8 at +4 and 9 at +5. Delay does not change; the damage bonus of a main hand follows the damage at the tier once that is above the level (the rule Main-hand damage bonus). The in-game test B5 can still confirm it; the robustness runs try the alternative.",
       "alternatives": [
         {
           "value": 5,
@@ -653,7 +682,7 @@
     {
       "id": "monk.weight_curve",
       "title": "Monk worn-weight bonus curve",
-      "value": {"softcap_stones": 17, "hardcap_stones": 36, "full_bonus_ac": 73, "shape": "EQEmu fade"},
+      "value": {"softcap_stones": 20, "hardcap_stones": 40, "full_bonus_ac": 80, "shape": "EQEmu fade"},
       "unit": "stones and AC",
       "seal": "model",
       "source": [
@@ -661,18 +690,8 @@
       ],
       "date": "2026-10-13",
       "status": "open",
-      "levels": {"55": {"softcap_stones": 20, "hardcap_stones": 40, "full_bonus_ac": 80, "shape": "EQEmu fade"}},
       "test": "B9",
-      "notes": "EQL Tools' threshold of about 34 read as the end of the bonus",
-      "alternatives": [
-        {
-          "value": {"full_until_stones": 34},
-          "seal": "developer",
-          "source": [
-            {"kind": "url", "ref": "https://eqltools.com/combat"}
-          ]
-        }
-      ]
+      "notes": "EQL Tools' threshold of about 34 read as the end of the bonus. The value is the reading for level 55 (20 and 40 stones, the full bonus 80); no measurement of it has been made. At level 50 this rule had one alternative, the full bonus up to 34 stones; it is not kept for level 55, because an alternative of a per-level rule would have to say its level."
     },
     {
       "id": "monk.bonus_placement",
@@ -822,7 +841,7 @@
     },
     {
       "id": "weapons.fallback_bonus",
-      "title": "Main-hand damage bonus when the item lists none",
+      "title": "Main-hand damage bonus",
       "value": {"from_level": 28, "one_handed": 0.8, "two_handed": 1.1, "delay_cap": 50},
       "unit": "the level from which a main hand has the bonus, the factor of a one-hander and of a two-hander, and the most delay that counts",
       "seal": "measured",
@@ -831,7 +850,20 @@
       ],
       "date": "2026-11-22",
       "status": "active",
-      "notes": "bonus = (level / 100) x max(damage, level) x factor x min(delay, 50) / 40, from level 28 on, for the main hand of an item that lists no bonus (a listed bonus counts as it is, and a listed zero counts as none). At level 50, for a weapon whose damage is at most 50, this is half the delay for a one-hander and 0.6875 x min(delay, 50) for a two-hander. The client rounds the bonus down to a whole number when it shows it; the model keeps the exact value, as it always did. The off hand has no bonus."
+      "notes": "bonus = (level / 100) x max(damage, level) x factor x min(delay, 50) / 40, from level 28 on, with the damage the weapon has at its tier. This is the bonus of every main hand: the number that an item page lists is not read (the rule Damage bonus an item page lists). At level 55, for a weapon whose damage at its tier is at most 55, this is 0.605 x the delay for a one-hander and 0.831875 x min(delay, 50) for a two-hander (the delay counts at most 50 for a one-hander too). The client rounds the bonus down to a whole number when it shows it; the model keeps the exact value, as it always did. The off hand and a bow have no bonus."
+    },
+    {
+      "id": "weapons.listed_bonus",
+      "title": "Damage bonus an item page lists",
+      "value": false,
+      "unit": "true when the damage bonus that an item page lists counts, false when only the formula of the level does",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"}
+      ],
+      "date": "2026-12-03",
+      "status": "active",
+      "notes": "A damage bonus that an item page lists does not count. The game client works the bonus out for the item window from the level of the character who looks at the item (the rule Main-hand damage bonus), with the item at tier 0, so a listed number is what one character saw at its own level: it is stale at any other level and it ignores the tier (a two-hander whose damage at +10 is above the level keeps the number of tier 0). Of the 60 weapons of the catalog that list a bonus with a damage and a delay, 58 give the listed number when the formula is worked out for some level from 39 to 52 (37 of them for level 50); the two others are hidden items whose numbers no level gives. So the bonus of every main hand is worked out from the character's level, the weapon's damage at its tier and its delay, and the number on the page is not read: a listed zero, a listed number above the formula and the number of a hidden item are treated alike. A document that does not hold this rule (the level-50 one) takes a listed bonus as it is."
     },
     {
       "id": "weapons.damage_weight",
@@ -850,7 +882,7 @@
     {
       "id": "weapons.dual_wield_factor",
       "title": "Dual-wield off-hand factor",
-      "value": {"with_monk": 0.83, "without_monk": 0.69},
+      "value": {"with_monk": 0.83, "without_monk": 0.76},
       "unit": "fraction, by whether the trio has a Monk",
       "seal": "model",
       "source": [
@@ -859,7 +891,7 @@
       "date": "2026-10-22",
       "status": "open",
       "test": "B5",
-      "notes": "The share of the off hand's damage that counts in the weapon index. Derivation: min(1, best Dual Wield skill / 400 x 1.32), with the Dual Wield skill at 252 for a Monk and 210 for the other dual wielders, and Ambidexterity as the x1.32: 0.83 with a Monk in the trio, 0.69 without. The source calls this a working model, not a measured figure, so the rule stays open."
+      "notes": "The share of the off hand's damage that counts in the weapon index. Derivation: min(1, best Dual Wield skill / 400 x 1.32), rounded to two places, with the Dual Wield skill of the client's table at the level of the document and Ambidexterity as the x1.32: at level 55 the skill is 252 for a Monk and 230 for the other dual wielders, which gives 0.83 with a Monk in the trio and 0.76 without (at level 50 the skills were 252 and 210, which gave 0.83 and 0.69). The source calls this a working model, not a measured figure, so the rule stays open."
     },
     {
       "id": "weapons.ranged_factor",

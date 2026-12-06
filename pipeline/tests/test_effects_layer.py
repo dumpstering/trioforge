@@ -7,6 +7,7 @@ from fractions import Fraction
 from itertools import combinations
 from pathlib import Path
 
+import frozen
 import pytest
 
 from trioforge.classes import CLASS_CODES
@@ -16,13 +17,13 @@ from trioforge.effects import spells as sp
 from trioforge.model.roles import roles_for
 
 REPO = Path(__file__).resolve().parents[2]
-J = judgment.default()
+J = frozen.judgment()  # (the numbers of this file are written for level 50: the judgment of the frozen rules, whatever the live rules' level is)
 
 
 @pytest.fixture(scope="module")
 def built():
-    catalog = json.loads((REPO / "derived" / "catalog.json").read_text(encoding="utf-8"))
-    return files.build(catalog, sp.SpellBook.load(), J, "test")
+    catalog = json.loads(frozen.CATALOG.read_text(encoding="utf-8"))
+    return files.build(catalog, frozen.spell_book(), J, "test")
 
 
 def lists(built, slug, role, **kwargs):
@@ -213,7 +214,7 @@ def test_the_scale_of_a_full_proc_is_the_size_of_heat_blood_and_exact(built):
     # the procs of the table that do damage: the 90th percentile of their sizes, the size being the value a minute over 57/40 (a value of 0 is no proc of the table and measures nothing)
     from trioforge.effects.value import damage_record_value
 
-    book = sp.SpellBook.load()
+    book = frozen.spell_book()
     sizes = sorted(
         size
         for size in (damage_record_value(e, book, J) / PER_PROC for e in built.effects if dn.kind_of(e) == "proc" and e.get("category") in ("damage", "dot", "lifetap") and e.get("magnitude") and layer.offerable(e, J))
@@ -231,7 +232,7 @@ def test_the_scale_is_measured_over_the_damage_spells_of_a_record_and_the_table_
     from trioforge.effects import score
     from trioforge.effects.value import damage_record_value
 
-    book = sp.SpellBook.load()
+    book = frozen.spell_book()
     ambiguous = [e for e in built.effects if dn.kind_of(e) == "proc" and e.get("category") in ("damage", "dot", "lifetap") and "ambiguous" in (e.get("unverified") or ())]
     assert len(ambiguous) >= 5
     for trio in itertools.combinations(CLASS_CODES, 3):
@@ -246,7 +247,7 @@ def test_the_scale_is_exact_end_to_end_so_that_heat_blood_is_a_full_proc_to_the_
     from trioforge.effects import score
     from trioforge.effects.value import fr
 
-    book = sp.SpellBook.load()
+    book = frozen.spell_book()
     heat = record_of(built, "Heat Blood", None)
     value = score.effect_value(heat, built.ctx, book, J, ("SHD",))
     assert isinstance(built.ctx.proc_scale, Fraction) and value / (PER_PROC * fr(built.ctx.proc_scale)) == 1
@@ -259,7 +260,7 @@ def test_the_scale_is_exact_end_to_end_so_that_heat_blood_is_a_full_proc_to_the_
 def test_the_table_values_the_named_records_as_they_are_worked_out_by_hand(built, name, cast):
     from trioforge.effects import score
 
-    book = sp.SpellBook.load()
+    book = frozen.spell_book()
     effect = record_of(built, name, cast)
     assert score.effect_value(effect, built.ctx, book, J, ("PAL", "MNK", "BER")) == HAND[(name, cast)]
     assert score.effect_value(effect, built.ctx, book, J, ("CLR", "SHD", "SHM")) == (HASTE_OF_A_TRIO_THAT_HASTENS if name == "Haste" else HAND[(name, cast)])
@@ -270,7 +271,7 @@ def test_every_proc_record_is_scored_in_the_lists_by_the_value_the_table_gives_i
     values themselves are held to the hand derivation above)."""
     from trioforge.effects import score
 
-    book = sp.SpellBook.load()
+    book = frozen.spell_book()
     checked = 0
     for trio in (("PAL", "MNK", "BER"), ("CLR", "SHD", "SHM"), ("WAR", "SHM", "ENC"), ("RNG", "SHD", "WIZ")):
         frac = max(J.score_shape["proc_melee_floor"], sum(c in layer.MELEE_CLASSES for c in trio) / len(trio))
@@ -295,7 +296,7 @@ def offered_names(built, trio):
         (e["name"], e.get("cast_level"))
         for e in built.effects
         if dn.kind_of(e) == "proc"
-        and any(d["eligible"] and dn.usable_by(d, list(trio)) and not (d["req_level"] and d["req_level"] > J.cap) for d in e["items"])
+        and any(d["eligible"] and dn.usable_by(d, list(trio)) and not (d["req_level"] and d["req_level"] > J.level) for d in e["items"])
     }
 
 
@@ -305,7 +306,7 @@ def test_no_proc_that_the_hand_derivation_leaves_out_could_be_in_the_top_of_a_li
     0.9036 for CLR/SHD/SHM: Banish Undead) must be one that is worked out by hand above: nothing the derivation has not seen can be in a list or push one out."""
     from trioforge.effects import score
 
-    book = sp.SpellBook.load()
+    book = frozen.spell_book()
     unseen = []
     for name, cast in sorted(offered_names(built, trio), key=lambda key: (key[0], key[1] or 0)):
         ratio = score.effect_value(record_of(built, name, cast), built.ctx, book, J, trio) / FULL_PROC
@@ -347,7 +348,7 @@ def test_a_poison_of_a_quarter_of_an_hour_does_not_outrank_a_proc_that_does_more
     assert disease < strong and disease / FULL_PROC == pytest.approx(0.0855, abs=0.0005) and strong / FULL_PROC == pytest.approx(0.4425, abs=0.0005)
     from trioforge.effects import score
 
-    book = sp.SpellBook.load()
+    book = frozen.spell_book()
     for name, want in (("Disease", disease), ("Strong Poison", strong)):
         (effect,) = [e for e in built.effects if dn.kind_of(e) == "proc" and e["name"] == name and e["category"] == "dot" and e.get("lasting")]
         assert score.effect_value(effect, built.ctx, book, J, ("PAL", "MNK", "BER")) == want
@@ -482,8 +483,8 @@ def kind_by_the_rule(spell):
 
 
 def test_the_effect_rows_of_the_mixed_spells_are_the_ones_the_rule_is_read_from(built):
-    book = sp.SpellBook.load()
-    by_id = {s["id"]: s for s in book.class_spells()}
+    book = frozen.spell_book()
+    by_id = {s["id"]: s for s in book.class_spells(J.level)}
     for sid, (cls, level, once, each_tick, ticks) in MIXED_ROWS.items():
         spell = by_id[sid]
         assert (spell["levels"], spell["duration_ticks"]) == ({cls: level}, ticks)
@@ -522,11 +523,11 @@ def test_the_kind_of_a_mixed_spell_changes_no_record_and_so_no_value_of_the_solv
 
 
 def test_the_table_the_derivation_starts_from_is_what_the_spell_book_says(built):
-    book = sp.SpellBook.load()
-    spells = book.class_spells()
+    book = frozen.spell_book()
+    spells = book.class_spells(J.level)
     foci = {FOCI[e["name"]]: e for e in built.effects if e["kind"] == "focus" and e["name"] in FOCI}
     for cls, table in KINDS.items():
-        late = [s for s in spells if J.late <= s["levels"].get(cls, 0) <= J.cap]
+        late = [s for s in spells if J.late <= s["levels"].get(cls, 0) <= J.learn_cap]
         kinds = {}
         for spell in late:
             kind = kind_by_the_rule(spell) or sp.classify_spell(spell, J)["category"]  # (a spell of one part has the kind of the rules for it; a mixed one, the kind of the larger part, from its rows)
@@ -537,7 +538,7 @@ def test_the_table_the_derivation_starts_from_is_what_the_spell_book_says(built)
             for focus, e in foci.items():
                 got = sum(sp.focus_weight(e["focus"]["limits"], s, s["levels"][cls]) for s in kinds[kind])
                 assert got == pytest.approx(float(touched[focus]), abs=1e-9), (cls, kind, focus)
-    assert sorted(s["id"] for s in spells if J.late <= s["levels"].get("CLR", 0) <= J.cap and kind_by_the_rule(s) == "heal") == [74004, 74005]  # (the two that make the Cleric's kind of heal six)
+    assert sorted(s["id"] for s in spells if J.late <= s["levels"].get("CLR", 0) <= J.learn_cap and kind_by_the_rule(s) == "heal") == [74004, 74005]  # (the two that make the Cleric's kind of heal six)
     for name, key in FOCI.items():
         assert (foci[key]["magnitude"], J.focus_value[foci[key]["focus"]["kind"]]) == (float(MAGNITUDE[key]), float(FOCUS_VALUE[key])), name
     for role in ("shield", "caster"):
@@ -607,9 +608,9 @@ BEFORE_THE_BUILDS = {
 
 
 def test_the_five_lists_that_the_mana_weight_of_the_templates_moved_are_the_earlier_ones_with_the_earlier_weight():
-    catalog = json.loads((REPO / "derived" / "catalog.json").read_text(encoding="utf-8"))
+    catalog = json.loads(frozen.CATALOG.read_text(encoding="utf-8"))
     earlier = judgment_with_templates(tank={"MANA": 0.5}, melee={"MANA": 0.5})  # (the mana weight of those two templates before the builds; nothing else of them)
-    made = files.build(catalog, sp.SpellBook.load(), earlier, "test")
+    made = files.build(catalog, frozen.spell_book(), earlier, "test")
     for key, was in BEFORE_THE_BUILDS.items():
         slug, role, kind = key.split("/")
         assert [o["name"] for o in lists(made, slug, role)[kind]] == was, key
@@ -700,7 +701,7 @@ def test_pillage_enchantment_is_in_the_top_3_clicks_of_every_build_of_every_trio
 def test_the_dispel_constant_is_the_one_place_that_sets_it(built):
     assert J.dispel_relevance == (0.6, 0.5, 0.7)
     lowered = dataclasses.replace(J, dispel_relevance=(0.1, 0.1, 0.1))
-    ctx = layer.build_context(built.effects, sp.SpellBook.load(), lowered)
+    ctx = layer.build_context(built.effects, frozen.spell_book(), lowered)
     names = [o["name"] for o in layer.layer(["CLR", "SHD", "SHM"], "caster", ctx, top=False)["click"]]
     assert names.index("Pillage Enchantment") + 1 > 3  # the constant, not the code, puts it in the top 3
 
@@ -906,16 +907,14 @@ def test_an_unlabelled_offensive_effect_is_a_proc_on_a_weapon_and_a_click_on_a_c
 
 def judgment_with_templates(**changes):
     """The judgment of the rules file with the templates of ``changes`` ({build: {key: number}}) put over those of the rules."""
-    from trioforge.rules import load
-
-    data = json.loads((REPO / "rules" / "rules.json").read_text(encoding="utf-8"))
+    data = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
     (templates,) = [rule for rule in data["rules"] if rule["id"] == "roles.templates"]
     for build, row in changes.items():
         templates["value"][build].update(row)
     from trioforge.rules import Rules
 
-    assert load().version == data["version"]
-    return judgment.Judgment.from_rules(Rules(data))
+    assert frozen.rules().version == data["version"]
+    return judgment.Judgment.from_rules(Rules(data))  # (level 50, as J is: the frozen rules)
 
 
 def test_the_mana_and_attack_weights_of_a_build_are_shares_of_the_largest_in_the_templates():

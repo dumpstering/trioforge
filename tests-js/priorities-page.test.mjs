@@ -61,9 +61,10 @@ afterEach(() => {
 });
 
 /** The page with its code started, a site that serves the manifests, the bundle, the item table and the evaluator, the page's own views, and the stand-in for the optimizer. */
-function open({ search = "", offline = [], engine = fakeEngine(), site = makeSite(), bundleFails = false, footer = "", loadWeights, shardRelease = null, ruleOfTank = null } = {}) {
+function open({ search = "", offline = [], engine = fakeEngine(), site = makeSite(), bundleFails = false, footer = "", loadWeights, shardRelease = null, ruleOfTank = null, rules = null } = {}) {
   mountPage(footer);
   document.getElementById("main").dataset.ev = "wiki";
+  if (rules !== null) document.getElementById("main").dataset.rulesVersion = rules; // (a remote build stamps the rules version the page was made under; no other build does)
   if (ruleOfTank !== null) Object.assign(document.querySelector('input[name="role"][value="tank"]').dataset, { rule: ruleOfTank.rule, ruleTitle: ruleOfTank.title }); // (a build that cites a rule of its own)
   window.history.replaceState(null, "", `/trio/pal-mnk-ber/${search}`);
   site.manifestJson.kitvalue = { path: EVALUATOR, bytes: SCRIPT.length, gzip: SCRIPT.length, sha256: sha256(SCRIPT) };
@@ -570,6 +571,30 @@ describe("a release of the data while the page is open", () => {
     $("#prio-rates-show").click();
     await vi.waitFor(() => expect(text("#status")).toContain(UPDATED));
     expect($("#prio-rates-text").textContent).toMatch(/could not be worked out/i);
+  });
+
+  it("is said the same when the page says its rules version and the main manifest is of other rules: a release name is the catalog's date, and two releases can share it", async () => {
+    const site = makeSite();
+    const t = open({ site, rules: "2031-01-01" }); // (the page was made under other rules than the manifest lists: the site was released again with the same release name)
+    expect(site.manifestJson.rules_version).not.toBe("2031-01-01");
+    await wikiView(t);
+    pick("ac", "h");
+    await vi.waitFor(() => expect(text("#status")).toContain(UPDATED));
+    expect([...$$("#status button")].map((button) => button.textContent)).toEqual(["Reload"]);
+    expect(t.engine.runs).toHaveLength(0);
+    $("#prio-rates-show").click();
+    await vi.waitFor(() => expect($("#prio-rates-text").textContent).toMatch(/could not be worked out/i));
+  });
+
+  it("works with a page of the manifest's rules, and with a page that does not say its rules version (the builds that do not stamp one are not held to it)", async () => {
+    for (const stamped of [makeSite().manifestJson.rules_version, null]) {
+      const t = open({ rules: stamped });
+      await wikiView(t);
+      pick("ac", "h");
+      await sent(t, 1);
+      expect(text("#status")).not.toContain(UPDATED);
+      document.body.innerHTML = "";
+    }
   });
 });
 

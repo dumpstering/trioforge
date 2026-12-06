@@ -7,6 +7,7 @@ import json
 import re
 from pathlib import Path
 
+import frozen
 import pytest
 
 from trioforge.site import art, build, data, view
@@ -82,7 +83,7 @@ def test_a_role_has_a_crest_only_where_one_fits(monkeypatch):
 
 
 def _scenario():
-    trio = data.load_trio(REPO / "fixtures" / "site" / "results" / "pal-mnk-ber")
+    trio = frozen.load_trio(REPO / "fixtures" / "site" / "results" / "pal-mnk-ber")
     return next(iter(trio.shards.values())).scenarios[0]
 
 
@@ -158,9 +159,9 @@ def _trio_page():
     from trioforge import rules as rules_module
     from trioforge.site import content
 
-    results = data.load_trio(REPO / "fixtures" / "site" / "results" / "pal-mnk-ber")
-    book = content.load_rulebook(REPO / "rules" / "rules.json")
-    return results, book, view.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, rules_module.load()))
+    results = frozen.load_trio(REPO / "fixtures" / "site" / "results" / "pal-mnk-ber")
+    book = frozen.rulebook()
+    return results, book, frozen.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, frozen.rules(), frozen.ROOT))
 
 
 def test_the_picture_of_a_trio_page_follows_its_static_best_race_and_not_the_race_the_visitor_picks():

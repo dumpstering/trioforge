@@ -1,6 +1,6 @@
 // Spend your motes: in which order to spend void-touched motes on a kit, drawn in the Upgrade section of a trio page.
 //
-//   createMotes(root, {records, listed, trio, level, view, onView, words, announce, doc, win, fetchImpl, base, stallMs, bodyMs, loadEngine, track, reload}) -> {setGear(source, pending), destroy()} | null
+//   createMotes(root, {records, listed, trio, level, view, onView, words, announce, doc, win, fetchImpl, base, stallMs, bodyMs, loadEngine, track, reload, onUpdated}) -> {setGear(source, pending), destroy()} | null
 //
 // A void-touched mote raises any one item by one whole tier, at any tier, up to +10, with no limit on the motes one item takes (the rule `tier.void_mote`). The order is greedy: each line
 // is the best run after the lines before it, never a proven best plan for the motes a visitor has; the panel says so. A line is a RUN of motes on one item: usually one mote, but a gain can sit
@@ -31,12 +31,15 @@
 // Everything is text (textContent, never markup). The panel has no live region of its own. The focus is never moved.
 
 import { ImportTimeout, fetchBytes, importWithin, sameOriginUrl, sha256Hex } from "../engine/download.js";
+import { FALLBACK, isRemote, readGate } from "./gate.js";
 
 const PLACES = 22;
 /** How long one slice of the work may take before the page gets a turn, in milliseconds. */
 const SLICE_MS = 12;
 /** The pause in typing after which what the box says is taken and said. */
 const TYPING_MS = 500;
+/** The pause in typing after which a remote build asks the service for the number in the box (the pause of the sliders, PAUSE_MS of weights.js: a test holds the two equal). */
+const ASK_PAUSE_MS = 300;
 /** The pause that lets a change of the page's kit settle (the rows of Wear this are written in one go) before the order is worked out again. */
 const SETTLE_MS = 120;
 /** The numbers of motes kept for one kit: more are let go, the oldest first. */
@@ -49,15 +52,18 @@ const SCRIPT_FILE = Object.freeze({
 const FOR_GEAR = "your gear (the kit Equip now wears)";
 const NO_GEAR = "There is no kit from Equip now yet. Add your gear above: the order is worked out for the kit Equip now finds.";
 const WAITING_GEAR = "Waiting for Equip now's kit for your gear…";
-const NO_PUBLISHED = "The kit shown here is the optimizer's answer for these buffs or weights, not a published one. Choose your gear, or the own or group buffs with the role's own weights.";
+const noPublished = (who) => `The kit shown here is ${who} answer for these buffs or weights, not a published one. Choose your gear, or the own or group buffs with the role's own weights.`;
 /** The same for a view with a count of reincarnations or a backstab requirement: the own buffs and the role's own weights are no way out of it, so the words name what is: no reincarnations, no backstab requirement, or both. */
-const noPublishedFor = (reincarnations, backstab) => {
+/** The same two sentences for a remote build (the kit service answers, so the optimizer's answer is the calculation's): `who` is "the optimizer's" or "the calculation's". */
+const noPublishedFor = (reincarnations, backstab, who = "the optimizer's") => {
   const parts = ["the role's own weights", ...(reincarnations ? ["no reincarnations"] : []), ...(backstab ? ["no backstab requirement"] : [])]; // (listed as the page's other notes list what to change back: "a, b and c", as `andList` of trio.js does)
-  return `The kit shown here is the optimizer's answer for these settings, not a published one. Choose your gear, or the own or group buffs with ${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}.`;
+  return `The kit shown here is ${who} answer for these settings, not a published one. Choose your gear, or the own or group buffs with ${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}.`;
 };
 const NO_READ = "The kit shown on this page could not be read here.";
 const NO_EVALUATOR = "The order of motes could not be worked out here.";
 const NO_EVALUATOR_RELOAD = "The order of motes could not be worked out here. Reload the page to try again.";
+/** The release of the data changed while the order was asked for (a remote build's service says so): only a reload helps. */
+const UPDATED = "Data updated, reload the page to see this order.";
 const WORKING = "Working out the order of motes…";
 const BAD_NUMBER = "Use a whole number of motes from 1, or leave the box empty.";
 const LEAD =
@@ -157,11 +163,13 @@ export function createMotes(root, env) {
   let speaking = null; // the summary that waits to be said
   let typing = null; // the word about a number that is no number, which waits to be said
   let settling = null; // the pause that lets a change of the page's kit settle
+  let asking = null; // the pause in typing after which a remote build asks for the number in the box
   const clearTimers = () => {
     win.clearTimeout(speaking);
     win.clearTimeout(typing);
     win.clearTimeout(settling);
-    speaking = typing = settling = null;
+    win.clearTimeout(asking);
+    speaking = typing = settling = asking = null;
   };
   /** Say what the panel shows, once, after `delay` (a number being typed settles first); a later call takes the place of one that waits. */
   function speakSoon(delay) {
@@ -228,8 +236,9 @@ export function createMotes(root, env) {
       };
     }
     const shown = view();
-    if (shown.reincarnations || shown.backstab) return { words: noPublishedFor(shown.reincarnations, shown.backstab) };
-    if (shown.weights || (shown.buffs !== "own" && shown.buffs !== "group")) return { words: NO_PUBLISHED };
+    const who = doc.querySelector('[data-engine="remote"]') === null ? "the optimizer's" : "the calculation's"; // (a remote build asks the kit service, not the optimizer)
+    if (shown.reincarnations || shown.backstab) return { words: noPublishedFor(shown.reincarnations, shown.backstab, who) };
+    if (shown.weights || (shown.buffs !== "own" && shown.buffs !== "group")) return { words: noPublished(who) };
     const places = shownKit();
     if (places === null) return { words: NO_READ };
     const raceName = typeof words.raceName === "function" ? words.raceName(shown.race) : shown.race;
@@ -292,6 +301,7 @@ export function createMotes(root, env) {
   /** The order that is on the page is no more: what the session had is gone, and so is its work in flight. */
   function stop() {
     generation += 1;
+    session?.controller.abort(); // (a remote evaluator ends the call of an order that is not wanted any more; a browser's ignores the signal)
     session = null;
     drawn = null;
     drawnCount = 0;
@@ -369,6 +379,12 @@ export function createMotes(root, env) {
   function fail(mine, error) {
     if (mine.id !== generation) return;
     mine.failed = true;
+    if (error?.dataUpdated === true) {
+      setState(UPDATED, { label: "Reload", action: () => (typeof env.reload === "function" ? env.reload() : win.location.reload()) });
+      say(UPDATED);
+      if (typeof env.onUpdated === "function") env.onUpdated(); // (the page says so at the top as well)
+      return;
+    }
     const late = error instanceof ImportTimeout;
     setState(late ? NO_EVALUATOR_RELOAD : NO_EVALUATOR, late ? { label: "Reload", action: () => (typeof env.reload === "function" ? env.reload() : win.location.reload()) } : { label: "Try again", action: () => start(true) });
     say(late ? NO_EVALUATOR_RELOAD : NO_EVALUATOR);
@@ -410,12 +426,49 @@ export function createMotes(root, env) {
     }
   }
 
+  const newRun = (walk) => ({ walk, steps: [], done: false, ending: null, left: null, spent: 0, nextRun: null, pumping: false });
+
   /** Put up the order for the number of motes in the box (the whole order when it is empty): the one that was worked out, or a new walk. */
   function showRun(mine) {
     if (mine.id !== generation || mine.failed || mine.make === null) return;
     let run = mine.runs.get(limit);
     if (run === undefined) {
-      run = { walk: mine.make(limit), steps: [], done: false, ending: null, left: null, spent: 0, nextRun: null, pumping: false };
+      if (mine.asking.has(limit)) return; // (a remote build: the order for this number is on its way)
+      // a remote build ends the request of a number that is no longer the one in the box (its own signal, which the session's ends too); the browser's evaluator ignores a signal, and is given the session's
+      let request = null;
+      if (isRemote(doc)) {
+        request = new AbortController();
+        mine.controller.signal.addEventListener("abort", () => request.abort(), { once: true });
+      }
+      const made = request === null ? mine.make(limit) : mine.make(limit, request.signal);
+      if (typeof made?.then === "function") {
+        // a remote build: the service works the order out, so the walk comes in a moment (one request for a number at a time; the state line says that it works)
+        const asked = limit;
+        mine.asking.add(asked);
+        if (request !== null) mine.pending.set(asked, request);
+        const settled = () => {
+          mine.asking.delete(asked);
+          mine.pending.delete(asked);
+        };
+        made.then(
+          (walk) => {
+            if (request?.signal.aborted) return; // (the number was left: its order is not wanted, and its place was given up when it was)
+            settled();
+            if (mine.id !== generation || mine.failed) return;
+            mine.runs.set(asked, newRun(walk));
+            if (mine.runs.size > KEPT) mine.runs.delete(mine.runs.keys().next().value);
+            if (limit === asked) showRun(mine);
+          },
+          (error) => {
+            if (request?.signal.aborted) return;
+            settled();
+            if (mine.id !== generation || mine.failed || limit !== asked) return; // (the failure of a number that is no longer shown is forgotten: it must not undo the answer that is)
+            fail(mine, error);
+          },
+        );
+        return;
+      }
+      run = newRun(made);
       mine.runs.set(limit, run);
       if (mine.runs.size > KEPT) mine.runs.delete(mine.runs.keys().next().value);
     }
@@ -434,7 +487,7 @@ export function createMotes(root, env) {
       setState(target.words);
       return;
     }
-    const mine = { id: generation, key: target.key, about: target.about, items: target.places.length, announce: byVisitor, failed: false, exact: true, make: null, runs: new Map(), run: undefined };
+    const mine = { id: generation, key: target.key, about: target.about, items: target.places.length, announce: byVisitor, failed: false, exact: true, make: null, runs: new Map(), asking: new Set(), pending: new Map(), run: undefined, controller: new AbortController() };
     session = mine;
     setState(WORKING);
     const work = (async () => {
@@ -442,17 +495,37 @@ export function createMotes(root, env) {
         const [bundle, engine] = await Promise.all([getBundle(), getEngine()]);
         await tick(); // (the data and the script came in: the page gets a turn before the work begins, and again before each stage of it)
         if (mine.id !== generation) return;
+        // a remote build asks the kit service, and nothing leaves the page before the visitor has agreed: the sentence for the visitor's own gear and settings, and the button that says yes (the browser's evaluator has no consent, and asks nothing)
+        // (a gate that cannot be read is no yes, in a remote build: nothing is sent, and the line is said with no button)
+        const check = readGate(engine, isRemote(doc));
+        if (!check.go) {
+          const sentence = check.gate === null ? FALLBACK.own : check.gate.words.own;
+          setState(
+            sentence,
+            check.gate === null
+              ? null
+              : {
+                  label: check.gate.words.button,
+                  action: () => {
+                    check.gate.grant();
+                    start(true);
+                  },
+                },
+          );
+          if (mine.announce) say(sentence);
+          return;
+        }
         const { scenario, weights, places } = target;
         const shared = { bundle, records, race: scenario.race, role: scenario.role, buffs: scenario.buffs, evidence: scenario.evidence, deity: null, weights, setup: scenario.setup, places, ...(scenario.reincarnations ? { reincarnations: scenario.reincarnations } : {}) };
         let chosen = target.chosen;
         if (chosen === null) {
-          const found = engine.bestBuffsOfKit(shared);
+          const found = await engine.bestBuffsOfKit(shared, { signal: mine.controller.signal }); // (a promise in a remote build, where the service works it out)
           chosen = found.buffs;
           mine.exact = found.exact;
           await tick();
           if (mine.id !== generation) return;
         }
-        mine.make = (motes) => engine.moteWalkOf({ ...shared, chosen, motes });
+        mine.make = (motes, signal = mine.controller.signal) => engine.moteWalkOf({ ...shared, chosen, motes }, { signal });
         showRun(mine);
       } catch (error) {
         fail(mine, error);
@@ -514,7 +587,24 @@ export function createMotes(root, env) {
     const mine = session;
     if (mine === null || mine.failed || mine.make === null) return; // (nothing is worked out yet, or it failed, and stays so: the box is read when there is something to read it)
     mine.announce = true; // (a number is the visitor's: what it makes is said)
-    showRun(mine);
+    if (isRemote(doc)) {
+      // the request for a number that is gone is ended at once, and the service is asked for the one that is shown once the visitor has stopped typing (an order that is known is shown at once)
+      for (const [asked, request] of mine.pending) {
+        if (asked === limit) continue;
+        request.abort();
+        mine.pending.delete(asked);
+        mine.asking.delete(asked);
+      }
+      win.clearTimeout(asking);
+      asking = null;
+      if (mine.runs.has(limit) || mine.asking.has(limit)) showRun(mine);
+      else {
+        asking = win.setTimeout(() => {
+          asking = null;
+          if (!destroyed && session === mine && !mine.failed) showRun(mine);
+        }, ASK_PAUSE_MS);
+      }
+    } else showRun(mine);
     speakSoon(TYPING_MS);
   }
 

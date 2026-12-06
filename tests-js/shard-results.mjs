@@ -54,7 +54,8 @@ const ENGINE_FILE = /^engine-l([1-9][0-9]*)\.json$/;
 const ROW_FIELDS = 10;
 /** The most a solve may take: the precompute sets no time limit, so neither does the engine here (the test has its own timeout). */
 const BUDGET_MS = 3_600_000;
-const RACES_FILE = new URL("../rules/races.json", import.meta.url);
+// the races of the frozen level-50 world, which the committed fixture shards were made in: the order they are held to is this table's, whatever the checkout's own races say now
+const RACES_FILE = new URL("../fixtures/frozen-level-50/rules/races.json", import.meta.url);
 
 // ---- reading -----------------------------------------------------------------------------------------------------------------------------
 
@@ -68,7 +69,7 @@ function readJson(path, label) {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The races in the order of the table of races (rules/races.json), which is the order a chunk of the precompute solves them in; null when the file is not there. */
+/** The races in the order of the table of races of the frozen root (fixtures/frozen-level-50/rules/races.json), which is the order a chunk of the precompute solves them in; null when the file is not there. */
 function tableRaceOrder() {
   try {
     const document = JSON.parse(readFileSync(RACES_FILE, "utf8"));

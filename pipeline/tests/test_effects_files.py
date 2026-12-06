@@ -1,6 +1,7 @@
 """Tests for the files of the effects layer: the derived spell file, the shared ``effects.json``, the per-trio ``exalt.json``, their budgets, the release allowlist
 and the writer the release build calls."""
 
+import dataclasses
 import gzip
 import json
 import shutil
@@ -8,6 +9,7 @@ from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
 
+import frozen
 import pytest
 
 from trioforge.classes import CLASS_CODES
@@ -16,22 +18,21 @@ from trioforge.effects import derive, files, judgment, plan
 from trioforge.effects import spells as sp
 from trioforge.model.roles import roles_for
 from trioforge.precompute import assemble, release
-from trioforge.rules import load as load_rules
 from trioforge.sources import client_tables as ct
 
 REPO = Path(__file__).resolve().parents[2]
-J = judgment.default()
+J = frozen.judgment()  # (the numbers of this file are written for level 50: the judgment of the frozen rules, whatever the live rules' level is)
 PLACES = ["HEAD", "FACE", "EAR1", "EAR2", "NECK", "SHOULDERS", "ARMS", "BACK", "WRIST1", "WRIST2", "HANDS", "FINGER1", "FINGER2", "CHEST", "LEGS", "FEET", "WAIST", "RANGE", "ANY1", "ANY2", "PRIMARY", "SECONDARY"]  # fmt: skip
 
 
 @pytest.fixture(scope="module")
 def catalog():
-    return json.loads((REPO / "derived" / "catalog.json").read_text(encoding="utf-8"))
+    return json.loads(frozen.CATALOG.read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="module")
 def built(catalog):
-    return files.build(catalog, sp.SpellBook.load(), J, load_rules().version)  # (the rules version of the checkout: the site's reader refuses files of another)
+    return files.build(catalog, frozen.spell_book(), J, frozen.RULES_VERSION)  # (the rules version of the fixture results the files are written beside: the site's reader refuses files of another)
 
 
 def pseudo_kit(built, classes):
@@ -131,7 +132,7 @@ def test_generate_writes_the_file_and_keeps_the_date_the_manifest_has_for_the_sa
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["inputs"][0]["date"] == "2026-10-13"  # a copy of the file has a date of its own; the manifest keeps its
     assert [o["file"] for o in manifest["outputs"]] == ["effect-spells.json"]
-    book = sp.SpellBook.load(out / "effect-spells.json")
+    book = sp.SpellBook.load(out / "effect-spells.json", learn_cap=derive.LEARN_CAP)
     assert book.source_sha256 == digest and [r["id"] for r in book.rows] == [1] and book.by_name == {}
 
 
@@ -145,7 +146,7 @@ def test_generate_records_the_effect_names_of_the_catalog_it_was_derived_for(tmp
     out.mkdir()
     derive.generate(client, out, catalog, "2026-10-24")
     assert json.loads((out / "effect-spells.json").read_text(encoding="utf-8"))["catalog_names"] == ["Complete Heal", "Nuke"]
-    assert sp.SpellBook.load(out / "effect-spells.json").derived_for == frozenset({"Complete Heal", "Nuke"})
+    assert sp.SpellBook.load(out / "effect-spells.json", learn_cap=derive.LEARN_CAP).derived_for == frozenset({"Complete Heal", "Nuke"})
 
 
 def test_a_book_made_for_some_names_refuses_a_catalog_that_names_another(tmp_path):
@@ -161,7 +162,7 @@ def test_a_book_made_for_some_names_refuses_a_catalog_that_names_another(tmp_pat
 def test_the_committed_spell_file_passes_the_check_of_the_catalog_names_with_or_without_the_record(catalog):
     """The committed file was derived (2026-10-24) before the record was written, so it has none and nothing can be refused for it; a derive that writes the record must be for the catalog it is
     committed with (the day the file is derived again, this holds it to that)."""
-    book = sp.SpellBook.load()
+    book = frozen.spell_book()
     book.check_names(derive.effect_names(catalog))
     assert book.derived_for is None or derive.effect_names(catalog) <= book.derived_for
 
@@ -170,8 +171,8 @@ def test_write_effects_refuses_a_catalog_with_an_effect_the_spell_file_was_not_d
     root = tmp_path / "root"
     (root / "rules").mkdir(parents=True)
     (root / "derived" / "client").mkdir(parents=True)
-    shutil.copy(REPO / "rules" / "rules.json", root / "rules" / "rules.json")
-    spells = json.loads((REPO / "derived" / "client" / "effect-spells.json").read_text(encoding="utf-8"))
+    shutil.copy(frozen.RULES_FILE, root / "rules" / "rules.json")
+    spells = json.loads((frozen.CLIENT / "effect-spells.json").read_text(encoding="utf-8"))
     spells["catalog_names"] = sorted(derive.effect_names(catalog))  # (a file that was derived for this catalog: the record the derive writes)
     (root / "derived" / "client" / "effect-spells.json").write_text(json.dumps(spells), encoding="utf-8")
     newer = json.loads(json.dumps(catalog))
@@ -183,9 +184,9 @@ def test_write_effects_refuses_a_catalog_with_an_effect_the_spell_file_was_not_d
 
 
 def test_the_committed_spell_file_is_made_from_the_client_file_the_manifest_names():
-    manifest = json.loads((REPO / "derived" / "client" / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((frozen.CLIENT / "manifest.json").read_text(encoding="utf-8"))
     recorded = next(i["sha256"] for i in manifest["inputs"] if i["file"] == "spells_us.txt")
-    assert sp.SpellBook.load().source_sha256 == recorded
+    assert frozen.spell_book().source_sha256 == recorded
     assert any(o["file"] == derive.FILE and o["inputs"] == ["spells_us.txt"] for o in manifest["outputs"])
 
 
@@ -485,12 +486,12 @@ def test_the_effects_code_is_covered_by_the_code_hash_of_the_release():
 def test_write_effects_does_nothing_without_the_spell_file_and_writes_with_it(results, tmp_path, catalog):
     root = tmp_path / "root"
     (root / "rules").mkdir(parents=True)
-    shutil.copy(REPO / "rules" / "rules.json", root / "rules" / "rules.json")
+    shutil.copy(frozen.RULES_FILE, root / "rules" / "rules.json")
     said: list[str] = []
     assert release.write_effects(results, ["pal-mnk-ber"], catalog, root, said.append) is False
     assert not (results / "effects.json").exists() and said == []
     (root / "derived" / "client").mkdir(parents=True)
-    shutil.copy(REPO / "derived" / "client" / "effect-spells.json", root / "derived" / "client" / "effect-spells.json")
+    shutil.copy(frozen.CLIENT / "effect-spells.json", root / "derived" / "client" / "effect-spells.json")
     assert release.write_effects(results, ["pal-mnk-ber"], catalog, root, said.append) is True
     assert (results / "effects.json").is_file() and (results / "pal-mnk-ber" / "exalt.json").is_file() and "effects:" in said[0]
 
@@ -499,7 +500,7 @@ def test_write_effects_refuses_a_spell_file_that_is_not_one(results, tmp_path, c
     root = tmp_path / "root"
     (root / "rules").mkdir(parents=True)
     (root / "derived" / "client").mkdir(parents=True)
-    shutil.copy(REPO / "rules" / "rules.json", root / "rules" / "rules.json")
+    shutil.copy(frozen.RULES_FILE, root / "rules" / "rules.json")
     (root / "derived" / "client" / "effect-spells.json").write_text('{"nothing": 1}', encoding="utf-8")
     with pytest.raises(assemble.ReleaseRefused, match="effects files cannot be made"):
         release.write_effects(results, ["pal-mnk-ber"], catalog, root, print)
@@ -510,10 +511,10 @@ def test_the_site_reader_reads_results_with_and_without_the_effects_files(tmp_pa
 
     folder = tmp_path / "pal-mnk-ber"
     shutil.copytree(REPO / "fixtures" / "site" / "results" / "pal-mnk-ber", folder)
-    without = data.load_trio(folder)
+    without = frozen.load_trio(folder)
     files.write_release(tmp_path, ["pal-mnk-ber"], built)
     assert (folder / "exalt.json").is_file()
-    with_files = data.load_trio(folder)
+    with_files = frozen.load_trio(folder)
     assert with_files.meta == without.meta and data.list_trios(tmp_path) == ["pal-mnk-ber"]
 
 
@@ -544,7 +545,7 @@ def test_a_build_without_the_layer_after_a_run_with_it_does_not_stage_the_old_fi
     files.write_release(results, ["pal-mnk-ber", "clr-shd-shm"], built)
     root = tmp_path / "root"
     (root / "rules").mkdir(parents=True)
-    shutil.copy(REPO / "rules" / "rules.json", root / "rules" / "rules.json")  # a checkout that has no derived/client/effect-spells.json
+    shutil.copy(frozen.RULES_FILE, root / "rules" / "rules.json")  # a checkout that has no derived/client/effect-spells.json
     assert release.write_effects(results, ["pal-mnk-ber", "clr-shd-shm"], catalog, root, print) is False
     assert not (results / "effects.json").exists() and not (results / "pal-mnk-ber" / "exalt.json").exists()
     staged = assemble.stage(results, ["pal-mnk-ber", "clr-shd-shm"], tmp_path / "stage")
@@ -558,8 +559,8 @@ def test_a_build_with_the_layer_replaces_what_an_old_run_left(results, built, tm
     root = tmp_path / "root"
     (root / "rules").mkdir(parents=True)
     (root / "derived" / "client").mkdir(parents=True)
-    shutil.copy(REPO / "rules" / "rules.json", root / "rules" / "rules.json")
-    shutil.copy(REPO / "derived" / "client" / "effect-spells.json", root / "derived" / "client" / "effect-spells.json")
+    shutil.copy(frozen.RULES_FILE, root / "rules" / "rules.json")
+    shutil.copy(frozen.CLIENT / "effect-spells.json", root / "derived" / "client" / "effect-spells.json")
     assert release.write_effects(results, ["pal-mnk-ber"], catalog, root, print) is True
     assert json.loads((results / "pal-mnk-ber" / "exalt.json").read_text(encoding="utf-8"))["trio"] == "pal-mnk-ber"
 

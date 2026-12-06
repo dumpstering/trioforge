@@ -1,6 +1,6 @@
 // The smoke check of the live site, weekly and after each deploy:
 //
-//   node scripts/smoke_live.mjs [--base https://trioforge.pages.dev] [--indexable] [--analytics] [--expect-data data-YYYY-MM-DD[-N]|newest|none] [--releases-dir releases]
+//   node scripts/smoke_live.mjs [--base https://trioforge.app] [--indexable] [--analytics] [--expect-data data-YYYY-MM-DD[-N]|newest|none] [--releases-dir releases]
 //                               [--seed N] [--out DIR] [--headers-file site/_headers] [--trios 5] [--items 5] [--wait 10] [--settle 5] [--pace 0]
 //
 // Playwright (Chromium) loads 5 pages of trios and 5 pages of items of the site, and the page of an address that does not exist, and checks each:
@@ -47,7 +47,7 @@ import { parseArgs as parseCommandLine } from "node:util";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(HERE, "..");
 
-export const DEFAULT_BASE = "https://trioforge.pages.dev";
+export const DEFAULT_BASE = "https://trioforge.app";
 export const TRIO_COUNT = 5;
 export const ITEM_COUNT = 5;
 export const STAMP_NAME = "smoke-live";
@@ -234,7 +234,7 @@ export function parseArgs(argv, now = new Date(), env = process.env) {
     if (!plain) throw new Error("not an origin");
     base = address.origin;
   } catch {
-    throw new CommandLineError("--base must be an http or https address with no path, such as https://trioforge.pages.dev");
+    throw new CommandLineError("--base must be an http or https address with no path, such as https://trioforge.app");
   }
   for (const [name, what] of [["out", "folder"], ["releases-dir", "folder"], ["headers-file", "file"]]) {
     if (given[name] !== undefined && given[name].trim() === "") throw new CommandLineError(`--${name} must name a ${what}`); // (an empty one would be the working folder)
@@ -572,6 +572,7 @@ async function getJson(base, pathname, pace) {
   } catch (error) {
     throw new Problem(`${pathname} could not be fetched (${error?.cause?.code ?? error?.name ?? "error"})`);
   }
+  if (response.status >= 300 && response.status < 400) throw new Problem(`${pathname} answered ${response.status} and points ${response.headers.get("location") === null ? "nowhere" : `to ${firstLine(response.headers.get("location"))}`}`); // (the fetch is made with redirect "manual": a page that redirects says where)
   if (response.status !== 200) throw new Problem(`${pathname} answered ${response.status}`);
   try {
     return await response.json();

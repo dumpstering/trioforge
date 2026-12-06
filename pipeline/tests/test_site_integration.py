@@ -20,6 +20,7 @@ import shutil
 import time
 from pathlib import Path
 
+import frozen
 import pytest
 from site_helpers import parse
 from solver_helpers import slow
@@ -32,7 +33,7 @@ from trioforge.site import build, data
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "fixtures" / "site" / "results" / SLUG
-GRID = dict(races=("OGR", "TRL"), roles=("tank",), tiers=(0, 4, 10))  # the page needs +4, the seals +4 and +10
+GRID = dict(races=("OGR", "TRL"), roles=("tank",), tiers=(0, 4, 10), tables_root=frozen.ROOT)  # the page needs +4, the seals +4 and +10; the run is made in the frozen level-50 world (the browser engine is frozen with it)
 # a strict level that wears things, and holds an item that needs a deity (the crown), so that the runner-ups have a badge to show
 SEEN = {"w9001", "w9002", "w9003", "w9006", "w9007", "w9009", "w9011", "w9012", "w9014", "w9015", "w9021"}
 
@@ -63,7 +64,7 @@ def changelog(path: Path) -> Path:
 
 def site_from(results: Path, tmp_path: Path, manifest: Path, name: str = "dist"):
     out = tmp_path / name
-    summary = build.build(results=results, out=out, noindex=True, sources_manifest=manifest, changelog=changelog(tmp_path / f"{name}.md"))
+    summary = frozen.build_site(results=results, out=out, noindex=True, sources_manifest=manifest, changelog=changelog(tmp_path / f"{name}.md"))
     return out, summary
 
 
@@ -113,7 +114,7 @@ def test_the_fixtures_have_the_keys_a_real_run_writes_in_the_same_order(real):
 
 def test_the_reader_reads_every_file_a_real_run_writes(real):
     _, folder, _ = real
-    results = data.load_trio(folder)
+    results = frozen.load_trio(folder)
     assert results.meta.slug == SLUG and results.meta.partial is True and results.meta.data_tag == "data-2030-01-02"
     assert sorted(results.shards) == [("strict", "group"), ("strict", "own"), ("wiki", "group"), ("wiki", "own")]
     assert results.defaults.evidence == "strict" and results.defaults.strict_empty is False and results.defaults.robustness == "done"
@@ -258,7 +259,7 @@ def small_run(root, trio, **options):
     """A run that narrows nothing (every role and setup, both evidence levels and buff sets) in a world of two races."""
     catalog = write_catalog(root / "catalog.json")
     out = root / "out"
-    return out, pc.run(trio, out, catalog=catalog, processes=1, tables_root=small_world(root / "world"), **options)
+    return out, pc.run(trio, out, catalog=catalog, processes=1, tables_root=small_world(root / "world", source=frozen.ROOT), **options)
 
 
 @pytest.fixture(scope="module")
@@ -277,14 +278,14 @@ def test_a_run_of_the_default_scope_that_narrows_nothing_builds_an_indexable_sit
     need_node()
     out, summary = whole
     assert summary.partial is False and summary.tiers == (0, 4, 10) and not summary.violations
-    results = data.load_trio(out / GRID_TRIO)
+    results = frozen.load_trio(out / GRID_TRIO)
     assert results.meta.partial is False
     assert all(shard.tiers == (0, 4, 10) for shard in results.shards.values())
     roles = tuple(roles_for(("PAL", "SHD", "BER")))
     assert [(f.role, f.tiers) for f in results.runnerups.files] == [(role, (0, 4, 10)) for role in roles]
     manifest = manifest_for(tmp_path / "manifest.json", CATALOG)
     site = tmp_path / "dist"
-    built = build.build(
+    built = frozen.build_site(
         results=out, out=site, noindex=False, owner="example-owner", sources_manifest=manifest, changelog=changelog(tmp_path / "changelog.md")
     )  # an indexable build, told no scope: it refuses a partial run and a trio with other tiers than a full run of it, and this one is neither
     assert built.partial == ()
@@ -305,14 +306,14 @@ def test_a_run_of_the_milestone_trio_at_two_tiers_is_full_and_loads_but_only_a_p
     need_node()
     out, summary = short
     assert summary.partial is False and summary.tiers == (0, 4)  # a full run of the tiers it was asked for ...
-    assert data.load_trio(out / SLUG).meta.partial is False  # ... that the reader takes as complete
+    assert frozen.load_trio(out / SLUG).meta.partial is False  # ... that the reader takes as complete
     manifest = manifest_for(tmp_path / "manifest.json", CATALOG)
     arguments = dict(sources_manifest=manifest, changelog=changelog(tmp_path / "changelog.md"))
     with pytest.raises(build.BuildError) as caught:  # but not what a full run of this trio has, and an indexable site is not made from it
-        build.build(results=out, out=tmp_path / "dist", noindex=False, owner="example-owner", **arguments)
+        frozen.build_site(results=out, out=tmp_path / "dist", noindex=False, owner="example-owner", **arguments)
     assert str(caught.value).startswith(f"{SLUG}: its shards have the tiers +0, +4, but an indexable build needs +0, +1, +2, +3, +4, +5, +6, +7, +8, +9, +10 for this trio")
     assert not (tmp_path / "dist").exists()
-    preview = build.build(results=out, out=tmp_path / "preview", noindex=True, **arguments)  # a preview takes any scope
+    preview = frozen.build_site(results=out, out=tmp_path / "preview", noindex=True, **arguments)  # a preview takes any scope
     assert preview.partial == ()
     html = parse((tmp_path / "preview" / "trio" / SLUG / "index.html").read_text(encoding="utf-8"))
     assert [o.get("value") for o in html.by_id("sw-tier").find_all("option")] == ["0", "4"]
@@ -324,19 +325,17 @@ def test_a_run_of_the_milestone_trio_at_two_tiers_is_full_and_loads_but_only_a_p
 @slow  # about 40 s on a quiet machine: the real solver on the real catalog, with the seals and the flip check
 def test_a_small_run_on_the_real_catalog_builds_into_a_site(tmp_path):
     need_node()
-    catalog = grid.find_catalog()
-    if catalog is None:
-        pytest.skip("derived/catalog.json is not built")
+    catalog = frozen.CATALOG  # (the catalog of the frozen world, with its rules and tables: the browser engine is held to them)
     started = time.perf_counter()
     out = tmp_path / "results"
     summary = pc.run(
-        SLUG, out, catalog=catalog, processes=min(8, os.cpu_count() or 2), races=("OGR", "TRL"), roles=("tank",), tiers=(4,)
+        SLUG, out, catalog=catalog, processes=min(8, os.cpu_count() or 2), races=("OGR", "TRL"), roles=("tank",), tiers=(4,), tables_root=frozen.ROOT
     )
     assert summary.partial and not summary.violations and "done" == read(out / SLUG / "defaults.json")["robustness"]
     defaults = read(out / SLUG / "defaults.json")
     assert defaults["strict_pool_empty"] is True and defaults["view"]["evidence"] == "wiki"  # no seen flags: nothing is strict
     site = tmp_path / "dist"
-    result = build.build(results=out, out=site, noindex=True, changelog=changelog(tmp_path / "changelog.md"))
+    result = frozen.build_site(results=out, out=site, noindex=True, changelog=changelog(tmp_path / "changelog.md"))
     html = parse((site / "trio" / SLUG / "index.html").read_text(encoding="utf-8"))
     wiki = read(out / SLUG / "wiki-own.json")
     keys = {row[0]: row[1] for row in wiki["items"]}

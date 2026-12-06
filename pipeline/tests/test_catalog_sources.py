@@ -52,7 +52,12 @@ def quests_file(tmp_path_factory):
     return path
 
 
-def build(tmp_path, records, quests, *, rules=RULES):
+def build(tmp_path, records, quests, *, rules=None):
+    if rules is None:  # (the live rules with a held list that has none of its items: the pages of these tests are invented)
+        from test_catalog import rules_without_reports
+
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        rules = rules_without_reports(tmp_path)
     wiki = make_wiki(tmp_path / "wiki", records)
     out = tmp_path / "out"
     summary = build_catalog(wiki, CLIENT, out, quests_path=quests, rules_dir=rules, generated=DATE, workers=0)
@@ -86,6 +91,9 @@ def test_a_zone_written_as_a_bullet_is_a_zone_in_the_catalog_and_is_graded_as_on
 def test_the_build_uses_the_alias_table_of_its_own_rules_folder_to_find_zone_bullets(tmp_path, quests_file):
     rules = tmp_path / "rules"
     shutil.copytree(RULES, rules)
+    from test_catalog import with_no_held_items
+
+    with_no_held_items(rules)
     aliases = json.loads((rules / "zone-aliases.json").read_text(encoding="utf-8"))
     aliases["aliases"]["zorblax rune hollow"] = copy.deepcopy(aliases["aliases"]["plane of hate"])
     (rules / "zone-aliases.json").write_text(json.dumps(aliases), encoding="utf-8")

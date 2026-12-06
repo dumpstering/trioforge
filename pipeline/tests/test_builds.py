@@ -22,6 +22,7 @@ from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
+import frozen
 import pytest
 
 from solver_helpers import make_item
@@ -32,17 +33,20 @@ from trioforge.model import buffs as buff_model
 from trioforge.model import roles, weapons
 from trioforge.model.items import WeaponVec
 from trioforge.model.profile import make_profile
-from trioforge.model.tables import load
 from trioforge.rules import Rules
 from trioforge.rules import load as load_rules
 from trioforge.solver.haste import solve_scenario
 from trioforge.solver.model import BuildOptions
 
 REPO = Path(__file__).resolve().parents[2]
-TABLES = load()
-RULES = load_rules()
-RAW = json.loads((REPO / "rules" / "rules.json").read_text(encoding="utf-8"))
-SPELLS = load_strict(REPO / "derived" / "client" / "spells-l50.json")
+#: what the committed profile fixture (``fixtures/builds/haste-profiles-main.json``) was made with: the rules, the client's spells and the tables of the frozen level-50 root, which are also the world of the numbers written out in these
+#: tests (level 50: a build is worked out at its level, whatever the checkout's rules say now)
+FROZEN_RAW = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
+FROZEN_SPELLS = load_strict(frozen.spells())
+TABLES = frozen.tables()
+RULES = frozen.rules()
+RAW = FROZEN_RAW
+SPELLS = FROZEN_SPELLS
 TRIOS = list(itertools.combinations(CLASS_CODES, 3))
 
 TK = {"WAR", "PAL", "SHD"}
@@ -58,9 +62,9 @@ OPENING_COUNTS = {"tank": 226, "shield": 48, "ranged": 66, "melee": 101, "caster
 OPENING_COUNTS_NO_BOW = {"tank": 226, "shield": 48, "melee": 146, "castertank": 28, "caster": 112}
 
 
-def rules_with(**changes):
-    """The real rules with the value of some rules replaced (``rules_with(**{"roles.weapon_factor": ...})``)."""
-    data = copy.deepcopy(RAW)
+def rules_changed(raw, changes):
+    """The rules of the document ``raw`` with the value of some rules replaced."""
+    data = copy.deepcopy(raw)
     seen = set()
     for rule in data["rules"]:
         if rule["id"] in changes:
@@ -68,6 +72,11 @@ def rules_with(**changes):
             seen.add(rule["id"])
     assert seen == set(changes), "a rule id that the real file does not have"
     return Rules(data)
+
+
+def rules_with(**changes):
+    """The real rules with the value of some rules replaced (``rules_with(**{"roles.weapon_factor": ...})``)."""
+    return rules_changed(RAW, changes)
 
 
 def offered(trio):
@@ -188,18 +197,18 @@ def test_melee_damage_never_has_the_shield_setup_and_a_setup_still_needs_its_ski
     shield, _ = invented_pool()
     for trio in TRIOS:
         if "melee" in offered(trio):
-            assert "1h-shield" not in weapons.setups_for(trio, "melee", TABLES, items=[shield]), trio
+            assert "1h-shield" not in weapons.setups_for(trio, "melee", TABLES, level=50, items=[shield]), trio
     # no shield in the pool (or one that nobody of the trio can wear): no shield setup in any build, and the casting builds keep the stick
     wearer = make_item("it-other-shield", {"SECONDARY"}, classes=("CLR",), shield=True)
     for items in ([], [wearer]):
-        assert weapons.setups_for(("WAR", "SHM", "ENC"), "tank", TABLES, items=items) == ["2h", "dw"]
-        assert weapons.setups_for(("WAR", "SHM", "ENC"), "shield", TABLES, items=items) == ["stick"]
-        assert weapons.setups_for(("DRU", "WIZ", "ENC"), "castertank", TABLES, items=items) == ["stick"]
+        assert weapons.setups_for(("WAR", "SHM", "ENC"), "tank", TABLES, level=50, items=items) == ["2h", "dw"]
+        assert weapons.setups_for(("WAR", "SHM", "ENC"), "shield", TABLES, level=50, items=items) == ["stick"]
+        assert weapons.setups_for(("DRU", "WIZ", "ENC"), "castertank", TABLES, level=50, items=items) == ["stick"]
     # a trio with no two-hander skill has no 2h, with no dual wield skill no dw (a Monk trio of spell classes has no weapon skill but its own: the stick is what is left)
     skills = {(code, skill, 50): 100 for code, skill in (("CLR", "1H Blunt"),)}
     bare = SimpleNamespace(skillcap=skills, rules=RULES)
-    assert weapons.setups_for(("CLR", "DRU", "SHM"), "tank", bare, items=[shield]) == ["1h-shield"]
-    assert weapons.setups_for(("CLR", "DRU", "SHM"), "melee", bare, items=[shield]) == ["stick"]
+    assert weapons.setups_for(("CLR", "DRU", "SHM"), "tank", bare, level=50, items=[shield]) == ["1h-shield"]
+    assert weapons.setups_for(("CLR", "DRU", "SHM"), "melee", bare, level=50, items=[shield]) == ["stick"]
 
 
 def test_every_offered_build_has_a_setup_with_a_pool_and_with_none():
@@ -421,13 +430,20 @@ def profile_facts(trio, race, key, rules, **kwargs):
     return sets[key], profile
 
 
+def frozen_profile_facts(trio, race, key, rules):
+    """:func:`profile_facts` in the frozen world, for the tests that compare with the committed profile fixture: the frozen tables and the frozen client spells (the live ones are free to move to another level)."""
+    sets = buff_model.buffsets(trio, 50, FROZEN_SPELLS, rules, (key,))
+    profile = make_profile(race, trio, 50, roles.roles_for(trio, bow=None)[0], sets[key], None, frozen.tables(), rules)
+    return sets[key], profile
+
+
 def test_with_the_rule_true_the_profile_is_what_the_code_before_the_builds_made():
     document = json.loads((REPO / "fixtures" / "builds" / "haste-profiles-main.json").read_text(encoding="utf-8"))
-    rules = rules_with(**{"haste.assume_spell": True})
+    rules = rules_changed(FROZEN_RAW, {"haste.assume_spell": True})
     assert len(document["cases"]) >= 40
     for case in document["cases"]:
         trio = tuple(case["trio"].upper().split("-"))
-        buffset, profile = profile_facts(trio, case["race"], case["buffs"], rules)
+        buffset, profile = frozen_profile_facts(trio, case["race"], case["buffs"], rules)
         where = (case["trio"], case["race"], case["buffs"])
         assert profile.spell_haste == case["spell_haste"], where
         assert profile.haste_bonus == case["haste_bonus"], where
@@ -443,7 +459,7 @@ def test_with_the_rule_false_no_spell_haste_enters_the_profile_the_solver_or_the
     some_haste = 0
     for case in document["cases"]:
         trio = tuple(case["trio"].upper().split("-"))
-        buffset, profile = profile_facts(trio, case["race"], case["buffs"], RULES)  # (the rule as the file has it: false)
+        buffset, profile = frozen_profile_facts(trio, case["race"], case["buffs"], frozen.rules())  # (the rule as the frozen file has it: false)
         where = (case["trio"], case["race"], case["buffs"])
         assert profile.spell_haste == case["haste_bonus"], where  # the weapon-skill bonus alone: the Monk's 10, else 0
         assert profile.to_dict()["buff_totals"].get("HASTE", 0) == 0, where
@@ -518,10 +534,11 @@ EARLIER_RULES = "2026-10-13"
 BALANCED_WORDS = r"Balanced build.*no longer exists.*new results folder"
 
 
-def words_for(how):
+def words_for(how, version=None):
+    """What a refusal of an old folder says: the Balanced build is gone, or the rules are other than ``version`` (the checkout's rules' version when none is given; the folders of the fixtures are read with the frozen one)."""
     if how in BALANCED_FORMS:
         return BALANCED_WORDS
-    return rf"other rules.*rules_version {EARLIER_RULES}.*this is rules version {load_rules().version}.*new results folder"
+    return rf"other rules.*rules_version {EARLIER_RULES}.*this is rules version {version or load_rules().version}.*new results folder"
 
 
 def rewrite_version(path, version=EARLIER_RULES):
@@ -613,20 +630,20 @@ def test_the_sites_reader_refuses_an_old_folder_with_a_clear_message_and_reads_n
     from trioforge.site import data
 
     folder = old_folder(tmp_path, how)
-    with pytest.raises(data.ResultsError, match=words_for(how)):
-        data.load_trio(folder)
-    assert data.load_trio(HAND_WRITTEN / SLUG).defaults.role == "tank"  # (the folder of this release is read)
+    with pytest.raises(data.ResultsError, match=words_for(how, frozen.RULES_VERSION)):
+        frozen.load_trio(folder)
+    assert frozen.load_trio(HAND_WRITTEN / SLUG).defaults.role == "tank"  # (the folder of this release is read)
 
 
 def test_a_folder_of_the_current_rules_is_refused_by_none_of_the_three_and_a_reader_given_the_earlier_version_refuses_it(tmp_path):
     from trioforge.oldresults import stale
     from trioforge.site import data
 
-    assert load_rules().version != EARLIER_RULES
-    assert data.load_trio(HAND_WRITTEN / SLUG).meta.slug == SLUG  # (a folder of the rules file's version is read)
-    assert stale(SLUG, HAND_WRITTEN / SLUG) is None and stale(SLUG, SOLVED / SLUG) is None  # (the solved fixture holds no runner-ups, so only the test of the rules is made on it)
-    with pytest.raises(data.ResultsError, match=rf"other rules.*rules_version {load_rules().version}.*this is rules version {EARLIER_RULES}"):
-        data.load_trio(HAND_WRITTEN / SLUG, rules_version=EARLIER_RULES)
+    assert frozen.RULES_VERSION != EARLIER_RULES
+    assert frozen.load_trio(HAND_WRITTEN / SLUG).meta.slug == SLUG  # (a folder of the rules file's version is read: the frozen rules', which the fixtures were made with)
+    assert stale(SLUG, HAND_WRITTEN / SLUG, frozen.RULES_VERSION) is None and stale(SLUG, SOLVED / SLUG, frozen.RULES_VERSION) is None  # (the solved fixture holds no runner-ups, so only the test of the rules is made on it)
+    with pytest.raises(data.ResultsError, match=rf"other rules.*rules_version {frozen.RULES_VERSION}.*this is rules version {EARLIER_RULES}"):
+        frozen.load_trio(HAND_WRITTEN / SLUG, rules_version=EARLIER_RULES)
 
 
 # ---- the order of a build's setups decides a tie ------------------------------------------------------------------------------------------
@@ -714,7 +731,7 @@ def without_version(folder, how, name="wiki-own.json"):
     else:
         del document["rules_version"]
     if how == "past-the-header":  # the version is there, but after the bytes that are read for it: a file that no writer makes
-        document = {"padding": "x" * 20000, **document, "rules_version": load_rules().version}
+        document = {"padding": "x" * 20000, **document, "rules_version": frozen.RULES_VERSION}
     path.write_text(json.dumps(document), encoding="utf-8")
 
 
@@ -726,12 +743,12 @@ def test_a_trio_file_with_no_rules_version_is_old_as_the_sites_reader_and_the_ch
 
     folder = tmp_path / "results" / SLUG
     shutil.copytree(HAND_WRITTEN / SLUG, folder)
-    assert stale(SLUG, folder) is None
+    assert stale(SLUG, folder, frozen.RULES_VERSION) is None
     without_version(folder, how, name)
-    assert other_rules_files(folder, load_rules().version) == [(name, None)]
-    assert re.search(rf"other rules.*{re.escape(name)} records no rules_version.*this is rules version {load_rules().version}.*new results folder", stale(SLUG, folder))
+    assert other_rules_files(folder, frozen.RULES_VERSION) == [(name, None)]
+    assert re.search(rf"other rules.*{re.escape(name)} records no rules_version.*this is rules version {frozen.RULES_VERSION}.*new results folder", stale(SLUG, folder, frozen.RULES_VERSION))
     with pytest.raises(data.ResultsError, match=rf"other rules.*{re.escape(name)} records no rules_version"):
-        data.load_trio(folder)
+        frozen.load_trio(folder)
 
 
 def test_a_file_of_no_name_a_writer_gives_a_trio_folder_is_not_asked_for_a_rules_version(tmp_path):
@@ -740,9 +757,9 @@ def test_a_file_of_no_name_a_writer_gives_a_trio_folder_is_not_asked_for_a_rules
     folder = tmp_path / "results" / SLUG
     shutil.copytree(HAND_WRITTEN / SLUG, folder)
     (folder / "notes.json").write_text("{}", encoding="utf-8")  # (a scratch file of the person who runs the build)
-    assert stale(SLUG, folder) is None
+    assert stale(SLUG, folder, frozen.RULES_VERSION) is None
     (folder / "notes.json").write_text(json.dumps({"rules_version": EARLIER_RULES}), encoding="utf-8")  # (but one that does say other rules says it)
-    assert stale(SLUG, folder) is not None
+    assert stale(SLUG, folder, frozen.RULES_VERSION) is not None
 
 
 def test_the_builds_that_the_reader_says_never_play_the_bow_are_those_the_weapon_module_gives_no_bow_setup():
@@ -762,7 +779,7 @@ def test_the_shield_casters_mana_weight_is_a_small_one_and_its_note_says_why():
     shield = rule["notes"].split("Shield caster:")[1].split("Melee damage:")[0]
     assert "mana to spare" in shield and "armour" in shield and "resists" in shield and "0.3" in shield
     assert rule["seal"] == "model" and rule["source"] == [{"kind": "public-text", "ref": "TrioForge judgment"}] and rule["date"] == "2026-11-19"
-    assert RULES.version == "2026-11-19"  # (nothing was released under this version: it stays)
+    assert RULES.version == frozen.RULES_VERSION == "2026-11-19"  # (the rules of the builds: the version of the frozen world they were written for)
 
 
 

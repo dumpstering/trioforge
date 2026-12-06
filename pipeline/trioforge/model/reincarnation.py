@@ -18,7 +18,10 @@ from typing import Any
 
 __all__ = ["CAP_LIMIT", "CAP_PER_REINCARNATION", "MOST_ON_THE_PAGE", "PAST_CAP_SHARE", "check_count", "past_cap_share", "stat_cap"]
 
-CAP_PER_REINCARNATION = 10  # the cap of every attribute rises by this much for each reincarnation of a full trio at level 50
+# The cap of every attribute rises by this much for each reincarnation of a full trio. 10 is the reading for a reincarnation done at level 50: three classes of 50 levels are given up, 150 levels, and a point of cap
+# is given for every 15 levels given up (150 / 15 = 10). The same reading gives 11 for one done at level 55 (3 x 55 = 165 levels, 165 / 15). The page cannot know at which level a character reincarnated, so 10 is kept
+# for every count.
+CAP_PER_REINCARNATION = 10
 CAP_LIMIT = 1000  # and never rises past this
 PAST_CAP_SHARE = Fraction(1, 5)  # of what is past the cap, from the first reincarnation on, this share of a point counts
 MOST_ON_THE_PAGE = 49  # the most reincarnations the trio page offers: the first count that makes the cap CAP_LIMIT (the model takes any whole number from 0)

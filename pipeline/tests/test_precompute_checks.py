@@ -9,6 +9,7 @@ import ast
 import dataclasses
 from pathlib import Path
 
+import frozen
 import pytest
 from test_precompute import (  # noqa: F401 - tiny and fresh are fixtures
     CATALOG,
@@ -49,7 +50,7 @@ def test_each_race_is_pruned_for_itself_so_greaves_only_a_troll_wears_cannot_emp
     plain = make_item("w9028", "Test Plain Greaves", ["LEGS"], stats={"AC": 10, "STA": 5}, weight=2.0)
     items = [*CATALOG, zulu, plain]
     out = tmp_path / "out"
-    pc.run(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json", items), processes=1, **TINY)
+    frozen.precompute(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json", items), processes=1, **TINY)
     rows = expand(read(out / SLUG / "wiki-own.json"))
     assert rows[("TRL", "tank", 4, "dw")]["kit"][LEGS] == "w9027"
     assert rows[("OGR", "tank", 4, "dw")]["kit"][LEGS] == "w9028"  # not an empty place
@@ -110,7 +111,7 @@ def test_runner_ups_under_the_stick_setup_never_offer_an_off_hand_item_beside_a_
 
 
 def test_every_swap_a_run_offers_is_a_legal_kit(tiny):
-    ctx = grid.Context(grid.load_inputs(TRIO, catalog_path=tiny.catalog)[0])
+    ctx = grid.Context(grid.load_inputs(TRIO, catalog_path=tiny.catalog, tables_root=frozen.ROOT)[0])
     rows = expand(read(tiny.dir / "wiki-own.json"))
     for (role, tier), doc in runnerup_docs(tiny.dir).items():
         vecs = ctx.vecs(tier)
@@ -138,7 +139,7 @@ def test_a_model_objective_that_differs_from_the_evaluators_value_in_either_dire
 
     monkeypatch.setattr(solve_module, "solve_canonical", skewed)
     with pytest.raises(pc.PrecomputeError, match="objective re-check") as caught:
-        pc.run(SLUG, tmp_path / "out", catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **TINY)
+        frozen.precompute(SLUG, tmp_path / "out", catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **TINY)
     assert "model" in str(caught.value) and "tank role" in str(caught.value)
 
 
@@ -150,12 +151,12 @@ def test_a_model_objective_within_the_exactness_tolerance_is_no_error(tmp_path, 
         return dataclasses.replace(solution, model_F=solution.F * (1 + solve_module.EXACTNESS_TOLERANCE / 10))
 
     monkeypatch.setattr(solve_module, "solve_canonical", close)
-    summary = pc.run(SLUG, tmp_path / "out", catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **TINY)
+    summary = frozen.precompute(SLUG, tmp_path / "out", catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **TINY)
     assert summary.solved == 40 and not summary.violations
 
 
 def test_a_plain_swap_that_beats_the_kit_is_a_violation_that_stops_the_run(tiny, tmp_path):
-    config, _ = grid.load_inputs(TRIO, catalog_path=tiny.catalog)
+    config, _ = grid.load_inputs(TRIO, catalog_path=tiny.catalog, tables_root=frozen.ROOT)  # (the tiny run was made in the frozen world: its kit is judged by the frozen rules, which count a listed damage bonus)
     ctx = grid.Context(config)
     row = expand(read(tiny.dir / "wiki-own.json"))[("OGR", "tank", 4, "dw")]
     head = SLOT_INSTANCES.index("HEAD")
@@ -207,7 +208,7 @@ def test_a_deliberately_broken_prune_is_caught_by_the_run(tmp_path, monkeypatch,
     assert "w9006" in expand(read(tiny.dir / "wiki-own.json"))[("OGR", "tank", 4, "dw")]["kit"]  # the piece the break loses
     lossy_prune(monkeypatch)
     with pytest.raises(pc.PrecomputeError) as caught:
-        pc.run(SLUG, tmp_path / "out", catalog=tiny.catalog, processes=1, **TINY)
+        frozen.precompute(SLUG, tmp_path / "out", catalog=tiny.catalog, processes=1, **TINY)
     message = str(caught.value)
     assert "unpruned" in message and "wiki evidence" in message  # which chunk, and what was compared
     assert not list((tmp_path / "out" / SLUG).glob("*.json"))
@@ -217,7 +218,7 @@ def test_the_runner_ups_catch_a_broken_prune_even_when_the_audit_is_off(tmp_path
     lossy_prune(monkeypatch)
     monkeypatch.setattr(grid, "audit_race", lambda *args, **kwargs: None)
     with pytest.raises(pc.PrecomputeError, match="beats the kit"):
-        pc.run(SLUG, tmp_path / "out", catalog=tiny.catalog, processes=1, **TINY)
+        frozen.precompute(SLUG, tmp_path / "out", catalog=tiny.catalog, processes=1, **TINY)
 
 
 # ---- what the fingerprint of the chunks covers (item 6) -----------------------------------------------------------------

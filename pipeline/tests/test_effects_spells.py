@@ -1,13 +1,17 @@
 """Tests for the spell side of the effects layer: the category of a spell, focus limits, the partial credit of a focus above its maximum level, and the
 choice among spells of one name. The first part ports the tests of the private analysis tool (small synthetic spells, no game files)."""
 
+import dataclasses
+
+import frozen
+
 import pytest
 
 from trioforge.effects import judgment
 from trioforge.effects import spells as sp
 from trioforge.effects.layer import focus_coverage
 
-J = judgment.default()
+J = frozen.judgment()  # (the numbers of this file are written for level 50: the judgment of the frozen rules, whatever the live rules' level is)
 
 
 def fx(spa, base=0, limit=0, formula=100, maximum=0, value=None):
@@ -282,14 +286,14 @@ def test_mana_without_hit_points_stays_mana_and_a_drain_of_endurance_is_no_damag
 
 
 def test_the_real_cannibalize_is_mana():
-    rows = {row["id"]: row for row in sp.SpellBook.load().rows}
+    rows = {row["id"]: row for row in frozen.spell_book().rows}
     for spell_id in (265, 754):  # Cannibalize and Cannibalize II of the Shaman (the rows carry no name: nothing needs it)
         assert rows[spell_id]["fx"][0][:3] == [1, 0, rows[spell_id]["fx"][0][2]] and rows[spell_id]["fx"][0][2] < 0 and rows[spell_id]["lv"].keys() == {"SHM"}
         assert sp.classify_spell(sp.spell_from_row(rows[spell_id], 50), J)["category"] == "mana"
 
 
 def test_the_self_casts_that_spend_hit_points_for_mana_are_these_six_class_spells():
-    moved = {s["id"] for s in sp.SpellBook.load().class_spells() if sp.classify_spell(s, J)["category"] == "mana" and any(e["spa"] == 0 for e in s["effects"])}
+    moved = {s["id"] for s in frozen.spell_book().class_spells(J.level) if sp.classify_spell(s, J)["category"] == "mana" and any(e["spa"] == 0 for e in s["effects"])}
     assert moved == {265, 754, 641, 642, 643, 644}  # Cannibalize I and II, and the Necromancer's Dark Pact, Allure of Death, Call of Bones and Lich
 
 
@@ -371,13 +375,13 @@ def test_the_spell_book_finds_rows_by_name_and_keeps_the_class_spells_up_to_the_
     rows = [row(1, "A", [], {"WIZ": 40}), row(2, "A", [], {"WIZ": 60}), row(3, "B", [], {})]
     book = sp.SpellBook(rows, 50)
     assert [r["id"] for r in book.by_name["A"]] == [1, 2]
-    assert [s["id"] for s in book.class_spells()] == [1]  # level 60 is above the cap; B has no class
-    assert book.class_spells() is book.class_spells()
+    assert [s["id"] for s in book.class_spells(50)] == [1]  # level 60 is above the learn limit; B has no class
+    assert book.class_spells(50) is book.class_spells(50)
 
 
 def test_the_real_spell_file_loads_and_says_which_client_file_it_came_from():
-    book = sp.SpellBook.load()
-    assert book.cap == 50 and len(book.rows) > 1000
+    book = frozen.spell_book()
+    assert book.learn_cap == 50 and len(book.rows) > 1000
     assert book.source_sha256 and len(book.source_sha256) == 64
     assert "Spell Haste II" in book.by_name or "Cancel Magic" in book.by_name
 
@@ -408,12 +412,12 @@ def test_a_focus_with_no_skill_limit_is_not_held_to_a_skill():
 
 
 def test_the_derived_rows_carry_the_skill_and_the_bards_songs_are_the_five_instrument_and_singing_skills():
-    book = sp.SpellBook.load()
+    book = frozen.spell_book()
     songs = [r for r in book.rows if r["lv"] and set(r["lv"]) == {"BRD"}]
     assert len(songs) >= 60 and {r["sk"] for r in songs} == {12, 41, 49, 54, 70}
     rows = {r["name"]: r for r in book.rows if r["name"].endswith(("Resonance 15", "Resonance 14", "Resonance 11"))}
     for name, skill in (("Brass Resonance 15", 12), ("Wind Resonance 14", 54), ("Percussion Resonance 14", 70), ("String Resonance 11", 49)):
         focus = sp.classify_focus(sp.spell_from_row(rows[name], 50))
         assert focus["limits"]["skill"] == skill
-        covered = {s["skill"] for s in book.class_spells() if sp.focus_weight(focus["limits"], s, s["levels"].get("BRD", 0) or 50) > 0}
+        covered = {s["skill"] for s in book.class_spells(J.level) if sp.focus_weight(focus["limits"], s, s["levels"].get("BRD", 0) or 50) > 0}
         assert covered == {skill}  # only songs of its own instrument

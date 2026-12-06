@@ -60,10 +60,15 @@ import hashlib
 import json
 import sys
 from collections.abc import Mapping
+from functools import cache
 from pathlib import Path
 from typing import Any
 
+import frozen
+
 REPO = Path(__file__).resolve().parents[2]
+#: the root the fixture is made from: the rules and the client tables of the frozen level-50 world, whatever the checkout's say now (``--root`` of the command says another)
+ROOT = frozen.ROOT
 RESULTS = REPO / "fixtures" / "site" / "results"
 TRIO_FOLDER = RESULTS / "pal-mnk-ber"
 EQUIP_NOW = REPO / "fixtures" / "site" / "equip-now.json"
@@ -79,6 +84,19 @@ PROCS_ITEMS = REPO / "fixtures" / "site" / "results-procs" / "items.json"
 SLUG = "pal-mnk-ber"
 TRIO = ("PAL", "MNK", "BER")
 LEVEL = 50
+
+
+@cache
+def tables_of(root: Path):
+    """The tables of a root, read once for the process."""
+    from trioforge.model import tables as tables_module
+
+    return tables_module.load(root)
+
+
+def spells_of(root: Path, level: int = LEVEL) -> Any:
+    """The client's spell file of a root at a level."""
+    return json.loads((root / "derived" / "client" / f"spells-l{level}.json").read_text(encoding="utf-8"))
 VERSION = "2026-10-14"  # the catalog version: the data release of the shards is data-2026-10-14
 
 #: stats and the rest, by key, of every item the fixture's shards show (the name, slots, tier rule, deity and level come from the
@@ -261,7 +279,7 @@ FAMILY_PLAIN_WEAPON: dict[str, Any] = {
 
 def catalog(family: bool = False) -> dict[str, Any]:
     """The invented catalog of the fixture: its items are those of the shards (with their level and deity) and the extras (and, for the family with procs, a Lore weapon)."""
-    from test_precompute import make_item, weapon
+    from precompute_items import make_item, weapon
 
     rows = shard_items()
     missing = sorted(set(rows) - set(ITEMS))
@@ -300,11 +318,9 @@ def catalog(family: bool = False) -> dict[str, Any]:
 def documents(family: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
     """``(bundle, item table)`` of the fixture, made by the exporter from the invented catalog (no seen flags), each with the fingerprint of its inputs."""
     from trioforge.export import browser
-    from trioforge.model.tables import REPO as ROOT
-    from trioforge.model.tables import load
 
-    tables = load()
-    spells = json.loads((ROOT / "derived" / "client" / f"spells-l{LEVEL}.json").read_text(encoding="utf-8"))
+    tables = tables_of(ROOT)
+    spells = spells_of(ROOT)
     document = catalog(family)
     made = browser.bundle(TRIO, LEVEL, tables, tables.rules, spells, data_release=f"data-{VERSION}", catalog=document)
     table = browser.items(document, tables.rules)
@@ -339,13 +355,11 @@ def _make_world(spell_haste: bool | None, family: bool = False) -> Any:
     from trioforge.export import browser
     from trioforge.model import items as item_module
     from trioforge.model.buffs import BUFF_SETS, buffsets as make_buffsets
-    from trioforge.model.tables import REPO as ROOT
-    from trioforge.model.tables import load
     from trioforge.precompute import grid
 
-    tables = load()
+    tables = tables_of(ROOT)
     rules = tables.rules
-    spells = json.loads((ROOT / "derived" / "client" / f"spells-l{LEVEL}.json").read_text(encoding="utf-8"))
+    spells = spells_of(ROOT)
     made, table = documents(family)
     buffsets = make_buffsets(TRIO, LEVEL, spells, rules, BUFF_SETS, spell_haste=spell_haste)  # (no spell haste in them while the rule haste.assume_spell is false, unless asked)
     if spell_haste is None:  # (the world of the bundle: its twins of the buff sets keep the haste of the spells, which is what a reader's "I have a haste spell" solves with)
@@ -575,18 +589,13 @@ def best_kit_answers() -> dict[str, Any]:
 
 
 def _composed(profile: Any, weights: Mapping[str, Any] | None) -> Any:
-    """The profile with the weights of a request composed on its own by :func:`trioforge.model.roles.weights_override` (``mana_reachable`` from the
+    """The profile with the weights of a request composed on its own by :func:`trioforge.model.profile.with_weights` (``mana_reachable`` from the
     trio's mana pools): the profile itself when there are none."""
-    import dataclasses
-
-    from trioforge.model import roles
+    from trioforge.model.profile import with_weights
 
     if weights is None:
         return profile
-    composed = roles.weights_override(
-        profile.weights, weights.get("multipliers"), weights.get("custom"), weights.get("regenT"), mana_reachable=bool(profile.pools["MANA"]),
-    )  # fmt: skip
-    return dataclasses.replace(profile, weights=composed)
+    return with_weights(profile, weights.get("multipliers"), weights.get("custom"), weights.get("regenT"))
 
 
 def _best_kit_row(
@@ -750,9 +759,7 @@ def _candidates(world: Any, scenario: Mapping[str, Any], mode: Mapping[str, Any]
     wearable by a class of the trio; the deity-locked ones too, as ``Context.candidates`` keeps them), each at the tier of the mode."""
     from trioforge import upgrade
 
-    wanted = ("strict",) if scenario["evidence"] == "strict" else ("strict", "wiki")
-    items = [item for item in world.selection.items if world.selection.levels[item["key"]] in wanted]
-    return upgrade.scored_candidates(items, mode["mode"], world.rules, mode.get("D", 4), mode.get("N"))
+    return upgrade.mode_candidates(world.selection.items, world.selection.levels, scenario["evidence"], mode, world.rules)
 
 
 def _recorded_procs(breakdown: Any) -> dict[str, Any]:
@@ -980,7 +987,7 @@ MOTE_EXTRAS: list[dict[str, Any]] = [
 
 def mote_extra_catalog() -> list[dict[str, Any]]:
     """The catalog items of :data:`MOTE_EXTRAS` (the Python reference works from these) in the form of the catalog."""
-    from test_precompute import make_item, weapon
+    from precompute_items import make_item, weapon
 
     return [
         make_item(item["key"], item["name"], item["slots"], stats=item["stats"], weight=1.0, weapon=None if "weapon" not in item else weapon(*item["weapon"]), level="wiki", tier_rule="drop")
@@ -991,10 +998,9 @@ def mote_extra_catalog() -> list[dict[str, Any]]:
 def mote_extra_records() -> list[dict[str, Any]]:
     """The same items as records of the item table, which the browser tests add to the fixture's table (the table the page and the worker have does not hold them)."""
     from trioforge.export import browser
-    from trioforge.model.tables import load
 
     document = {"version": VERSION, "license": "CC BY-SA 4.0", "attribution": "invented", "provenance": {}, "items": mote_extra_catalog()}
-    return browser.items(document, load().rules)["items"]
+    return browser.items(document, tables_of(ROOT).rules)["items"]
 
 
 def mote_cases() -> list[dict[str, Any]]:
@@ -1164,11 +1170,9 @@ def proc_table() -> Any:
 def proc_bundle() -> dict[str, Any]:
     """The bundle of the family: the fixture's catalog and the Lore weapon, with the table of procs in it (the inputs fingerprint is that of the family's own item table: the table of procs is not an input of it)."""
     from trioforge.export import browser
-    from trioforge.model.tables import REPO as ROOT
-    from trioforge.model.tables import load
 
-    tables = load()
-    spells = json.loads((ROOT / "derived" / "client" / f"spells-l{LEVEL}.json").read_text(encoding="utf-8"))
+    tables = tables_of(ROOT)
+    spells = spells_of(ROOT)
     made = browser.bundle(TRIO, LEVEL, tables, tables.rules, spells, data_release=f"data-{VERSION}", catalog=catalog(True), procs=proc_table())
     return browser.with_inputs(made, documents(True)[0]["inputs"])
 
@@ -1241,17 +1245,35 @@ def proc_family_text(document: dict[str, Any] | None = None) -> str:
     return json.dumps(proc_family_answers() if document is None else document, indent=1, ensure_ascii=False) + "\n"
 
 
-def write_all() -> None:
+def write_all(out: Path | None = None) -> None:
+    """Write the committed files (or, with ``out``, the same files at the same places under that folder, which leaves the checkout alone)."""
     texts_made = {
         **texts(), EQUIP_NOW: equip_now_text(), KIT_VALUES: kit_values_text(), BEST_KIT: best_kit_text(), WEIGHTED: weighted_text(),
         WEAPON_RATE: weapon_rate_text(), UPGRADE_VIEW: upgrade_view_text(), MOTE_ORDERS: mote_orders_text(),
         PROCS_BUNDLE: proc_bundle_text(), PROCS_ITEMS: proc_items_text(), PROCS_FAMILY: proc_family_text(),
     }  # fmt: skip
     for path, text in texts_made.items():
+        shown = path.relative_to(REPO)
+        path = path if out is None else out / shown
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8", newline="\n")
-        print(f"wrote {path.relative_to(REPO).as_posix()} ({len(text.encode('utf-8')):,} bytes)")
+        print(f"wrote {shown.as_posix()} ({len(text.encode('utf-8')):,} bytes)")
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Write the committed files again. ``--root`` is the folder whose rules and client tables they are made from (the frozen level-50 root, which the committed files were made from); the level is :data:`LEVEL`, which
+    the names of the files (``engine-l50.json``) and the cases say."""
+    import argparse
+
+    global ROOT
+    parser = argparse.ArgumentParser(description="Write the committed engine data of the site fixture.")
+    parser.add_argument("--root", type=Path, default=ROOT, help="the folder with rules/ and derived/client/ (default: fixtures/frozen-level-50)")
+    parser.add_argument("--out", type=Path, help="write the files at their own places under this folder instead of the repository (the checkout is then not touched)")
+    args = parser.parse_args(argv)
+    ROOT = args.root
+    write_all(args.out)
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(write_all())
+    sys.exit(main())

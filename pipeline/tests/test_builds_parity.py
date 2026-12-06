@@ -11,14 +11,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import frozen
 import pytest
 
 from trioforge.export import fixture_plan, fixture_tables
 from trioforge.export.fixture_plan import MINI_STRATA, REQUIRED_STRATA, matrix_plan
-from trioforge.model.tables import load as load_tables
 
 REPO = Path(__file__).resolve().parents[2]
-TABLES = load_tables()
+TABLES = frozen.tables()  # (the plan and the sample are of the frozen level-50 world)
 PARITY = REPO / "fixtures" / "parity"
 
 
@@ -55,7 +55,7 @@ def test_a_scenario_of_the_spell_haste_stratum_has_the_haste_of_the_spells_in_it
 def inputs_real():
     from trioforge.export import fixtures
 
-    return fixtures.shared_inputs()
+    return fixtures.shared_inputs(frozen.ROOT, frozen.CATALOG)  # (the scenarios of the plan are of level 50: the frozen world's tables, rules and catalog)
 
 
 def test_the_committed_sample_shows_haste_capped_evaluations_and_castertank_and_ranged_scenarios():

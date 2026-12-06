@@ -2,13 +2,17 @@
 
 The effects, donors and hosts are small and made up here, so each rule has a case of its own; the plan of real kits is in test_effects_files.py."""
 
+import dataclasses
+
+import frozen
+
 import pytest
 
 from trioforge.effects import judgment, plan
 from trioforge.effects import spells as sp
 from trioforge.effects.layer import Context
 
-J = judgment.default()
+J = frozen.judgment()  # (the numbers of this file are written for level 50: the judgment of the frozen rules, whatever the live rules' level is)
 CLASSES = ("PAL", "MNK", "BER")
 
 

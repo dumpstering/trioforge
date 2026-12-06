@@ -494,7 +494,7 @@ def run(
         planned = {s.race for s in plan}  # a narrowed run lists only the races it has rows for
         layout = shards.Layout(
             trio=slug, classes=codes, level=config.level, data_release=meta.data_release, game_patch=meta.game_patch,
-            rules_version=meta.rules_version, solver=grid.solver_info(canonical), build_options=grid.build_info(),
+            rules_version=meta.rules_version, solver=grid.solver_info(canonical), build_options=grid.build_info(rules),
             assumptions=assumptions, races=[(code, legal) for code, legal in grid.race_order(codes, tables) if code in planned],
             roles=plan_roles, setups=layout_setups, tiers=tier_list, caps=caps,
             pools=meta.pool_sizes, default_evidence=config.default_evidence,
@@ -513,7 +513,12 @@ def run(
             (key.evidence, key.buffs, key.role, key.setup, key.tier, row["race"]): row["F"]
             for key, doc in docs.items() for row in doc["rows"]
         }  # fmt: skip
-        summary.violations = shards.check_invariants(values, bases)
+        held = grid.build_options(rules).wear_best_haste  # (the builds the rule haste.wear_best holds: for them strict against wiki is claimed only where the two kits count the same haste)
+        counted = {
+            (key.evidence, key.buffs, key.role, key.setup, key.tier, row["race"]): grid.haste_split(ctx, key, row)
+            for key, doc in docs.items() if key.role in held for row in doc["rows"]
+        }  # fmt: skip
+        summary.violations = shards.check_invariants(values, bases, held=held, counted=counted)
         summary.phases["bases"] = time.perf_counter() - mark
         mark = time.perf_counter()
 

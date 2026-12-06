@@ -6,9 +6,10 @@ import json
 import random
 from pathlib import Path
 
+import frozen
 import pytest
 
-from trioforge.effects import fixtures, judgment, layer, plan
+from trioforge.effects import files, fixtures, judgment, layer, plan
 from trioforge.effects import spells as sp
 
 REPO = Path(__file__).resolve().parents[2]
@@ -17,17 +18,28 @@ COMMITTED = REPO / "fixtures" / "effects" / "plan-parity.json"
 
 @pytest.fixture(scope="module")
 def catalog():
-    return json.loads((REPO / "derived" / "catalog.json").read_text(encoding="utf-8"))
+    """The catalog of the frozen world: the committed plan file is held to it, with the frozen spell text and judgment, whatever the live catalog holds now."""
+    return json.loads(frozen.CATALOG.read_text(encoding="utf-8"))
+
+
+def frozen_built(catalog, label="fixture"):
+    """The layer's inputs of the frozen level-50 world: the committed plan file was made with its spell text and its judgment (``effects.*`` and ``level.current`` of the frozen rules), whatever the checkout's say now."""
+    return frozen.effects_built(catalog, label)
 
 
 @pytest.fixture(scope="module")
-def text(catalog):
-    return fixtures.plan_fixture_text(catalog)
+def built(catalog):
+    return frozen_built(catalog)
 
 
-def test_the_committed_fixture_is_what_the_code_makes_and_is_the_same_every_time(catalog, text):
+@pytest.fixture(scope="module")
+def text(catalog, built):
+    return fixtures.plan_fixture_text(catalog, built)
+
+
+def test_the_committed_fixture_is_what_the_code_makes_and_is_the_same_every_time(catalog, built, text):
     assert COMMITTED.read_text(encoding="utf-8") == text
-    assert fixtures.plan_fixture_text(catalog) == text  # (seeded: a second run is the same bytes)
+    assert fixtures.plan_fixture_text(catalog, frozen_built(catalog)) == text  # (seeded: a second run, from inputs read again, is the same bytes)
 
 
 def test_the_fixture_holds_what_the_browser_has_and_every_case_is_the_plan_python_makes(text):
@@ -47,9 +59,7 @@ def test_the_fixture_holds_what_the_browser_has_and_every_case_is_the_plan_pytho
 
 def test_a_case_rebuilt_from_the_fixture_alone_gives_the_expected_rows(catalog):
     """The rows in the file are the ones plan_kit gives for the kit of the case with the real context (a check of the exporter, not only of the file)."""
-    from trioforge.effects import files
-
-    built = files.build(catalog, sp.SpellBook.load(), judgment.default(), "x")
+    built = frozen_built(catalog, "x")
     doc = fixtures.build_fixture(catalog, built)
     case = doc["cases"][7]
     list_ = doc["lists"][case["lists"]]
@@ -66,27 +76,37 @@ def test_the_site_fixture_is_not_written_into_the_canonical_fixture_results(caps
     canonical = REPO / "fixtures" / "site" / "results"
     before = sorted(p.name for p in canonical.rglob("*") if p.is_file())
     with pytest.raises(SystemExit):
-        fixtures.main(["--site", str(canonical)])
+        fixtures.main(["--site", str(canonical), "--root", str(frozen.ROOT)])
     with pytest.raises(SystemExit):
-        fixtures.main(["--site", str(canonical / ".." / "results")])
+        fixtures.main(["--site", str(canonical / ".." / "results"), "--root", str(frozen.ROOT)])
     assert "effects.json" not in before and sorted(p.name for p in canonical.rglob("*") if p.is_file()) == before
 
 
-def test_the_check_compares_bytes_so_a_file_with_other_line_ends_is_not_up_to_date(tmp_path, catalog, text):
+def test_the_check_compares_bytes_so_a_file_with_other_line_ends_is_not_up_to_date(tmp_path, text):
+    """The real command, on the frozen root: no stand-in for the text it makes (the command itself holds the frozen inputs, and the checkout's rules are no part of it)."""
     out = tmp_path / "plan-parity.json"
     out.write_bytes(text.encode("utf-8"))
-    assert fixtures.main(["--out", str(out), "--check"]) == 0
+    assert fixtures.main(["--out", str(out), "--check", "--root", str(frozen.ROOT)]) == 0
     out.write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
-    assert fixtures.main(["--out", str(out), "--check"]) == 1
+    assert fixtures.main(["--out", str(out), "--check", "--root", str(frozen.ROOT)]) == 1
+
+
+def test_the_command_checks_the_committed_file_on_the_frozen_root_and_has_no_default_root(tmp_path, capsys):
+    assert fixtures.main(["--check", "--root", str(frozen.ROOT)]) == 0  # (the committed file, with the root's own catalog: nothing else is named)
+    with pytest.raises(SystemExit):
+        fixtures.main(["--check"])  # (no root: the command refuses, and reads no checkout)
+    assert "--root" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        fixtures.main(["--root", str(REPO)])  # (the committed file is made from the frozen root: any other root needs another --out)
+    assert "frozen-level-50" in capsys.readouterr().err
+    out = tmp_path / "elsewhere.json"
+    assert fixtures.main(["--root", str(frozen.ROOT), "--out", str(out)]) == 0 and out.read_bytes() == COMMITTED.read_bytes()  # (a write elsewhere, from the frozen root: the committed bytes)
 
 
 def test_the_rules_version_the_plans_are_built_with_is_a_label_and_changes_no_plan(catalog):
     """The fixtures are built with the label "fixture"; the rules version only goes into the documents (the constants of the judgment come from rules.json), so the plans are the same under any."""
-    from trioforge.effects import files
-
-    j = judgment.default()
-    one = files.build(catalog, sp.SpellBook.load(), j, "fixture")
-    other = files.build(catalog, sp.SpellBook.load(), j, "2026-10-13")
+    one = frozen_built(catalog, "fixture")
+    other = frozen_built(catalog, "2026-10-13")
     kit = fixtures.random_kit(random.Random(3), one.items, ["PAL", "MNK", "BER"])
     kits = {role: kit for role in ("tank", "melee")}
     a = files.trio_document(one, "pal-mnk-ber", "OGR", 4, kits)
@@ -95,3 +115,9 @@ def test_the_rules_version_the_plans_are_built_with_is_a_label_and_changes_no_pl
     assert {k: v for k, v in a.items() if k != "rules_version"} == {k: v for k, v in b.items() if k != "rules_version"}
     assert files.shared_document(one)["effects"] == files.shared_document(other)["effects"]
     assert a["roles"]["tank"]["plan"]  # (and the plans are not empty ones)
+
+
+def test_the_text_of_the_module_does_not_say_the_sample_of_trios_twice_in_a_row():
+    text = " ".join(fixtures.__doc__.split())
+    phrase = "For a sample of trios and every role they are offered"
+    assert text.count(phrase) == 1 and text.lower().count("for a sample of trios and every role they are offered") == 1

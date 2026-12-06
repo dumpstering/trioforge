@@ -1,11 +1,15 @@
 """Tests for the effects of the catalog's items as records: the wiki's effect text, click modes, source cost, and the donors of an effect."""
 
+import dataclasses
+
+import frozen
+
 from trioforge.model.roles import roles_for
 from trioforge.effects import donors as dn
 from trioforge.effects import judgment
 from trioforge.effects import spells as sp
 
-J = judgment.default()
+J = frozen.judgment()  # (the numbers of this file are written for level 50: the judgment of the frozen rules, whatever the live rules' level is)
 
 
 def test_parse_raw_levels_cooldown_rate():
@@ -162,9 +166,9 @@ def test_the_real_catalog_gives_the_effects_the_analysis_found():
     import json
     from pathlib import Path
 
-    catalog = json.loads((Path(__file__).resolve().parents[2] / "derived" / "catalog.json").read_text(encoding="utf-8"))
+    catalog = json.loads(frozen.CATALOG.read_text(encoding="utf-8"))
     pool = [i for i in catalog["items"] if i["evidence"]["level"] == "wiki"]
-    effects, misses = dn.build_effects(pool, sp.SpellBook.load(), J)
+    effects, misses = dn.build_effects(pool, frozen.spell_book(), J)
     # 9 misses on the catalog of 2026-10-14, 17 on the one of 2026-10-27: the 8 more are effects whose name is no spell of the client, from items that came or changed in that data. New items: Schemer's
     # Guise (Illusion: Half Dark Elf), Signet Ring of Lord Everling and The Unbreakable Word (Mana Preservation III), Doll's Fang (Lifedraw), Gamblers Gambit (Supernova). Changed items: Unfinished Brass
     # Trumpet (Brass Resonance 1, a focus the item did not have), Alluring Horn (Brass Resonance 9) and Unicorn Horn (Wind Resonance 12), which now name a focus where they gave an instrument mod, and

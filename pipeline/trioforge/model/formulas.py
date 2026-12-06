@@ -652,7 +652,7 @@ def weapon_index(
 ) -> Fraction:
     """One hand's damage index under a setup, the definition of :mod:`trioforge.model.weapons` written out again.
 
-    * The **primary** hand scores ``(dmg + bonus) / delay x (1 + haste/100)``: the bonus is the one the page lists, else the client's formula of the level (:func:`fallback_bonus`: at
+    * The **primary** hand scores ``(dmg + bonus) / delay x (1 + haste/100)``: the bonus is the one the vector carries (the number its page lists, where the rules count a listed bonus: :func:`trioforge.model.items.counted_bonus` makes the vector), else the client's formula of the level (:func:`fallback_bonus`: at
       level 50 half the delay for a one-hander and 0.6875 x the delay, at most 50, for a two-hander, where the damage is no more than the level) (a listed bonus of 0 counts as not
       listed). The bonus belongs to the primary hand alone.
     * The **secondary** hand scores ``dmg / delay x (1 + haste/100) x dw_factor``: no bonus, and only dual wield

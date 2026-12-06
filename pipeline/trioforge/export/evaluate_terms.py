@@ -542,11 +542,12 @@ def _empty_case(out: _Cases, base: Profile) -> None:
 # ---- the document -------------------------------------------------------------------------------------------------------------
 
 
-def build() -> dict[str, Any]:
-    """The document: the same one for the same rules, client tables and code."""
-    tables = load_tables()
+def build(root: Path, level: int | None = None) -> dict[str, Any]:
+    """The document: the same one for the same rules, client tables and code. ``root`` is the folder whose rules and client tables it is made from (the repository; the committed file is made from the frozen
+    level-50 root, ``fixtures/frozen-level-50``) and ``level`` the character level (the ``level.current`` of those rules when none is given)."""
+    tables = load_tables(root)
     rules = tables.rules
-    level = rules.get("level.current")
+    level = rules.get("level.current") if level is None else level
 
     def make(trio: tuple[str, ...], race: str = "HUM") -> Profile:
         return make_profile(race, trio, level, "melee", None, None, tables, rules)
@@ -601,9 +602,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         description="Write the term cases of the exact evaluator (fixtures/evaluate-terms.json), or check that the file is current.",
     )
     parser.add_argument("--out", type=Path, default=PATH, help=f"the file (default {PATH.relative_to(REPO).as_posix()})")
+    parser.add_argument("--root", required=True, type=Path, help="the folder with rules/ and derived/client/ the cases are made from (no default; the committed file is made from fixtures/frozen-level-50)")
+    parser.add_argument("--level", type=int, help="the character level (default: the level.current of the rules of --root)")
     parser.add_argument("--check", action="store_true", help="do not write: say whether the file is what the script makes now")
     args = parser.parse_args(argv)
-    text = render(build())
+    text = render(build(args.root, args.level))
     if args.check:
         try:
             current = args.out.read_text(encoding="ascii")

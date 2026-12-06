@@ -21,12 +21,16 @@ placeholder AA choices: the instance gives the percents the choices would have m
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import dataclasses
 import itertools
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -72,10 +76,34 @@ STAT_MENU = ("AC", "STR", "STA", "AGI", "DEX", "WIS", "INT", "CHA", "HP", "MANA"
 WEIGHT_MENU = ("HP", "AC", "MANA", "ATK", "DEX", "HASTE", "END", "CHA", "HPREG", "MANAREG", "ENDREG", "DMG", "SV")
 
 
-@lru_cache(maxsize=1)
+#: the levels of the random instances: the level-50 world's, and one instance in five at level 55 (the committed fixtures are made with exactly this stream of draws on the frozen root)
+LEVELS = (50, 55)
+
+_ROOT: contextvars.ContextVar[Path | None] = contextvars.ContextVar("brute_tables_root", default=None)  # the root of the tables the instances are made from, as the block of :func:`tables_root` says
+
+
+@lru_cache(maxsize=4)
+def _tables_of(root: Path) -> Tables:
+    return load(root)
+
+
 def tables() -> Tables:
-    """The model tables of this checkout (read once)."""
-    return load()
+    """The model tables of the root :func:`tables_root` names (read once for each root, so that blocks of two roots in any order read what they read in a process of their own).
+    There is no root until a block names one: a caller that forgets it fails here, and does not read the checkout."""
+    root = _ROOT.get()
+    if root is None:
+        raise RuntimeError("no tables root: the instances of this module are made inside `with tables_root(root):`")
+    return _tables_of(root)
+
+
+@contextlib.contextmanager
+def tables_root(root: str | Path) -> Iterator[None]:
+    """Within the block the instances and profiles of this module are made from the rules and client tables of ``root`` (a folder laid out like the checkout: the frozen level-50 root, for the fixtures), and from no root after it."""
+    token = _ROOT.set(Path(root).resolve())
+    try:
+        yield
+    finally:
+        _ROOT.reset(token)
 
 
 # ---- small builders ------------------------------------------------------------------------------------------
@@ -244,7 +272,7 @@ class Instance:
     any_rule: str = "all"
     trio: tuple[str, ...] = ()
     race: str = ""
-    level: int = 50
+    level: int = field(kw_only=True)  # (the level of the profile: an instance says the level it was made at)
     notes: dict = field(default_factory=dict)
     procs: Any = None  # the :class:`~trioforge.model.procs.ProcTable` the weapon term counts (None: no proc), which the evaluator, the builder and the pruning are given
 
@@ -252,7 +280,7 @@ class Instance:
         return {"any_rule": self.any_rule, "haste_assumed": self.haste_assumed, "procs": self.procs}
 
 
-def best_softcap(trio, level=50):
+def best_softcap(trio, level):
     """The softcap of a trio as the profile makes it: the larger of the floor and the best class cap, and the larger of the floor and the best class rate (``ac.softcap.base_floor``, ``rate_floor``)."""
     rules = tables().rules
     return (
@@ -261,7 +289,7 @@ def best_softcap(trio, level=50):
     )
 
 
-def make_profile(trio, race, weights, *, level=50, buff_totals=None, spell_haste=None, setup=None, **changes) -> Profile:
+def make_profile(trio, race, weights, *, level, buff_totals=None, spell_haste=None, setup=None, **changes) -> Profile:
     """A profile of a real trio from the client tables with the given weights (the fields of
     :class:`~trioforge.model.formulas.EvalProfile` that are not given take the values below; ``changes`` overrides
     them). ``setup`` becomes the profile's one weapon setup."""
@@ -412,11 +440,12 @@ def random_pools(rng, trio):
     return {"HP": hp, "MANA": mana, "END": end}
 
 
-def random_instance(rng, *, trio_index=None, with_buffs=None, any_rule=None, monk_curve=None, setup=None, haste_buffs=False):
-    """One small random instance: 4 to 6 groups of 2 to 4 items, a real trio, random weights, optional buffs."""
+def random_instance(rng, *, trio_index=None, with_buffs=None, any_rule=None, monk_curve=None, setup=None, haste_buffs=False, levels=LEVELS):
+    """One small random instance: 4 to 6 groups of 2 to 4 items, a real trio, random weights, optional buffs. The level is ``levels[1]`` for one draw in five and ``levels[0]`` else (the draw is made
+    whatever the levels are, so that the stream of the other draws is the same)."""
     race, trio = rng.choice(TRIO_MENU) if trio_index is None else TRIO_MENU[trio_index]
     monk = "MNK" in trio
-    level = 55 if rng.random() < 0.2 else 50
+    level = levels[1] if rng.random() < 0.2 else levels[0]
     if any_rule is None:
         any_rule = "all" if rng.random() < 0.3 else "explicit"
     menu = ["HEAD", "NECK", "CHEST", "LEGS", "ARMS", "EAR", "FINGER", "WRIST", "PRIMARY", "SECONDARY", "HANDS"]

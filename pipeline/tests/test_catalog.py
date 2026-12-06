@@ -35,7 +35,9 @@ from trioforge.data.catalog import (
     read_wiki,
     validate_catalog,
 )
+from trioforge.data.evidence import era_key
 from trioforge.privacy.scan import scan_bytes
+from trioforge.site.content import load_manifest
 from trioforge.sources.eqlwiki import fixture_slug, page_records
 
 REPO = Path(__file__).resolve().parents[2]
@@ -122,14 +124,23 @@ def quests_file(tmp_path_factory):
     return path
 
 
+def with_no_held_items(rules):
+    """The folder of rules with the held list's zones and eras and none of its items: a catalog made from a few invented pages cannot have the items of the live list, and the build refuses a held key that no item has."""
+    path = Path(rules) / "held.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["items"] = []
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return Path(rules)
+
+
 def rules_without_reports(tmp_path):
     """The hand-written rules of the checkout and no list of reports. A catalog built from a fixture is built from these, whatever reports the checkout has accepted: the first one
     would otherwise be an input of every such build (its file in the provenance, its key among the unknown ones), and these tests are about the fixture."""
     folder = tmp_path / "rules-without-reports"
     folder.mkdir(exist_ok=True)
-    for name in ("hand-lists.json", "zone-aliases.json"):
+    for name in ("hand-lists.json", "zone-aliases.json", "held.json"):
         shutil.copy(RULES / name, folder / name)
-    return folder
+    return with_no_held_items(folder)
 
 
 def build(tmp_path, records, quests, *, out=None, client=CLIENT, rules=None, **kwargs):
@@ -194,8 +205,14 @@ def test_the_provenance_names_every_input_with_its_hash_and_date(tmp_path, quest
         "derived/client/zones.json",
         "derived/quests.json",
         "rules/hand-lists.json",
+        "rules/held.json",
         "rules/zone-aliases.json",
     }
+    held_file = tmp_path / "rules-without-reports" / "held.json"  # (the held list the build was given: the live one without its items)
+    assert by_file["rules/held.json"]["sha256"] == held_content_hash(read_json(held_file))  # (what the list holds, not its bytes: its notes are not an input of the catalog)
+    assert by_file["rules/held.json"]["sha256"] != hashlib.sha256(held_file.read_bytes()).hexdigest()
+    assert by_file["rules/held.json"]["hash_of"] == "zone ids, era tags, item keys and seals" and by_file["rules/held.json"]["date"] == read_json(held_file)["version"]
+    assert all("hash_of" not in record for name, record in by_file.items() if name != "rules/held.json")
     assert by_file["derived/client/zones.json"]["sha256"] == hashlib.sha256((CLIENT / "zones.json").read_bytes()).hexdigest()
     assert by_file["derived/client/zones.json"]["date"] == "2026-11-09"  # the date of ZoneNames.txt, the patch
     assert by_file["rules/hand-lists.json"]["sha256"] == hashlib.sha256((RULES / "hand-lists.json").read_bytes()).hexdigest()
@@ -205,6 +222,124 @@ def test_the_provenance_names_every_input_with_its_hash_and_date(tmp_path, quest
         assert len(record["sha256"]) == 64
     for name in ("catalog-summary.json", "catalog-warnings.json", "sources-manifest.json"):
         assert read_json(out / name)["provenance"] == provenance
+
+
+def held_content_hash(document):
+    """The SHA-256 that the catalog records for a held list, worked out from the file as written and not through the loader: the zone ids, the era tags in the ladder's form and each item's key with its seal, in one
+    canonical text (sorted, compact, ASCII), hashed as UTF-8."""
+    eras = sorted({era_key(tag) for tag in document.get("eras", [])})
+    items = sorted([entry["key"], entry["seal"]] for entry in document["items"])
+    zones = sorted(entry["id"] for entry in document["zones"])
+    text = json.dumps({"eras": eras, "items": items, "zones": zones}, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+ZORBLAX_PAGES = [
+    synthetic_record(10001, "Zorblax Ring", statsblock="Slot: FINGER", dropsfrom="[[Plane of Hate]]"),
+    synthetic_record(10002, "Zorblax Band", statsblock="Slot: FINGER", dropsfrom="[[Plane of Hate]]"),
+]
+
+
+def zorblax_entry(key="w10001", name="Zorblax Ring", **changes):
+    return {"key": key, "name": name, "note": "kept out by its key", "seal": "model", "source": [{"kind": "public-text", "ref": "a note of the developers"}], "date": "2026-12-04", **changes}
+
+
+def zorblax_held(**changes):
+    """A held list of invented content over two invented pages (w10001 and w10002), with the live zone ids 78 and 79."""
+    document = {
+        "version": "2026-12-04",
+        "notes": ["a note at the top"],
+        "zones": [{"id": 78, "name": "The Field of Bone"}, {"id": 79, "name": "The Warsliks Woods"}],
+        "eras": ["Kunark Era"],
+        "items": [zorblax_entry()],
+    }
+    return {**document, **changes}
+
+
+def build_with_held(tmp_path, quests, name, document):
+    """The catalog of the two invented pages under this held list and the live alias and hand lists: the files it wrote, by name."""
+    folder = tmp_path / name
+    rules = folder / "rules"
+    rules.mkdir(parents=True)
+    for file in ("hand-lists.json", "zone-aliases.json"):
+        shutil.copy(RULES / file, rules / file)
+    (rules / "held.json").write_text(json.dumps(document), encoding="utf-8")
+    _, out = build(folder, ZORBLAX_PAGES, quests, rules=rules)
+    return {file: (out / file).read_bytes() for file in OUTPUT_FILES}
+
+
+def held_record(files):
+    """The provenance record of the held list in the catalog that ``files`` hold."""
+    return next(record for record in json.loads(files["catalog.json"])["provenance"]["inputs"] if record["file"] == "rules/held.json")
+
+
+def edited(document, **changes):
+    return {**copy.deepcopy(document), **changes}
+
+
+def test_what_the_held_list_says_and_not_what_it_holds_does_not_reach_the_catalog(tmp_path, quests_file):
+    """The notes, the names, the sources and the dates of the list are for its reader, and so are the order of its entries and the spelling of an era tag: a catalog made from a list that differs in these only is the
+    same four files, byte for byte (so mending a note after the day of a patch costs no kit)."""
+    base = zorblax_held(items=[zorblax_entry(), zorblax_entry("w10002", "Zorblax Band")])
+    first = build_with_held(tmp_path, quests_file, "base", base)
+    assert b"held-until-real" in first["catalog.json"]  # (the list acts on both items)
+    same = {
+        "notes": edited(base, notes=["another note", "and a second one"]),
+        "no notes": {key: value for key, value in base.items() if key != "notes"},
+        "a zone name": edited(base, zones=[{"id": 78, "name": "Another Name"}, {"id": 79, "name": "The Warsliks Woods"}]),
+        "an item name": edited(base, items=[zorblax_entry(name="Another Name"), zorblax_entry("w10002", "Zorblax Band")]),
+        "an item note": edited(base, items=[zorblax_entry(note="another reason"), zorblax_entry("w10002", "Zorblax Band")]),
+        "an item source": edited(base, items=[zorblax_entry(source=[{"kind": "public-text", "ref": "another"}]), zorblax_entry("w10002", "Zorblax Band")]),
+        "an item date": edited(base, items=[zorblax_entry(date="2026-12-05"), zorblax_entry("w10002", "Zorblax Band")]),
+        "the order of the entries": edited(base, items=base["items"][::-1], zones=base["zones"][::-1]),
+        "the spelling of an era tag": edited(base, eras=["KUNARK  era"]),
+    }
+    for number, (what, document) in enumerate(same.items()):
+        files = build_with_held(tmp_path, quests_file, f"same-{number}", document)
+        assert files == first, what
+
+
+def test_a_zone_an_era_tag_a_key_or_a_seal_of_the_held_list_changes_what_the_catalog_records(tmp_path, quests_file):
+    base = zorblax_held()
+    different = {
+        "a zone added": edited(base, zones=[*base["zones"], {"id": 81, "name": "Something"}]),
+        "a zone taken out": edited(base, zones=base["zones"][:1]),
+        "a zone id changed": edited(base, zones=[{"id": 78, "name": "The Field of Bone"}, {"id": 80, "name": "The Warsliks Woods"}]),
+        "an era tag added": edited(base, eras=["Kunark Era", "Chardok Era"]),
+        "an era tag taken out": edited(base, eras=[]),
+        "an item key added": edited(base, items=[*base["items"], zorblax_entry("w10002", "Zorblax Band")]),
+        "an item key taken out": edited(base, items=[]),
+        "an item key changed": edited(base, items=[zorblax_entry("w10002", "Zorblax Band")]),
+        "a seal changed": edited(base, items=[zorblax_entry(seal="developer")]),
+    }
+    hashes = {held_content_hash(document) for document in different.values()}
+    assert len(hashes) == len(different) and held_content_hash(base) not in hashes  # (each change is a hash of its own)
+    first = build_with_held(tmp_path, quests_file, "base", base)
+    assert held_record(first)["sha256"] == held_content_hash(base)
+    for number, (what, document) in enumerate(different.items()):
+        files = build_with_held(tmp_path, quests_file, f"different-{number}", document)
+        assert held_record(files)["sha256"] == held_content_hash(document) != held_record(first)["sha256"], what
+        assert files["catalog.json"] != first["catalog.json"], what
+
+
+def test_the_day_the_list_is_versioned_is_the_date_of_its_record_and_changes_nothing_else(tmp_path, quests_file):
+    first = build_with_held(tmp_path, quests_file, "base", zorblax_held())
+    later = build_with_held(tmp_path, quests_file, "later", zorblax_held(version="2026-12-05"))
+    one, two = (json.loads(files["catalog.json"]) for files in (first, later))
+    assert (held_record(first)["date"], held_record(later)["date"]) == ("2026-12-04", "2026-12-05") and held_record(first)["sha256"] == held_record(later)["sha256"]
+    one["provenance"]["inputs"] = [record for record in one["provenance"]["inputs"] if record["file"] != "rules/held.json"]
+    two["provenance"]["inputs"] = [record for record in two["provenance"]["inputs"] if record["file"] != "rules/held.json"]
+    assert one == two  # (nothing else of the catalog moved)
+
+
+def test_the_sources_manifest_with_the_content_hash_record_loads_and_names_the_list(tmp_path, quests_file):
+    files = build_with_held(tmp_path, quests_file, "base", zorblax_held())
+    (tmp_path / "base" / "manifest-copy").mkdir()
+    path = tmp_path / "base" / "manifest-copy" / "sources-manifest.json"
+    path.write_bytes(files["sources-manifest.json"])
+    assert any(record.get("hash_of") for record in json.loads(files["sources-manifest.json"])["provenance"]["inputs"])
+    manifest = load_manifest(path)
+    assert ("rules/held.json", "2026-12-04") in manifest.inputs and set(manifest.items) == {"w10001", "w10002"}
 
 
 def test_the_sources_manifest_maps_each_key_to_its_page_title_and_revision(tmp_path, quests_file):
@@ -425,6 +560,7 @@ def shield_rules(tmp_path, shields=(), not_shields=()):
     """A copy of the committed rules whose shield lists hold exactly these ``(key, name)`` pairs."""
     rules = tmp_path / "rules"
     shutil.copytree(RULES, rules)
+    with_no_held_items(rules)
 
     def entries(pairs):
         return [
@@ -732,6 +868,7 @@ def test_the_invented_items_are_no_item_of_the_committed_catalog():
 def test_community_reports_make_items_strict_and_unknown_keys_are_counted(tmp_path, quests_file):
     rules = tmp_path / "rules"
     shutil.copytree(RULES, rules)
+    with_no_held_items(rules)
     report = {"version": DATE, "reports": [
         {"key": FLAGGED_KEY, "kind": "seen", "issue": 1, "date": DATE, "check": "item-window-screenshot"},
         {"key": "w999999", "kind": "tier", "issue": 2, "date": DATE, "check": "item-window-screenshot"},
@@ -751,6 +888,7 @@ def test_community_reports_make_items_strict_and_unknown_keys_are_counted(tmp_pa
 def test_a_report_for_an_item_the_wiki_marks_as_gone_leaves_it_hidden_and_a_report_for_a_live_item_makes_it_strict(tmp_path, quests_file):
     rules = tmp_path / "rules"
     shutil.copytree(RULES, rules)
+    with_no_held_items(rules)
     marked = plain_record(FLAGGED_PAGE, "Zorblax Signet", "{{delete}}\n" + flagged_record()["content"])  # a live source, and the banner that says the page was deleted
     removed = synthetic_record(910003, "Blarg Signet", statsblock="Slot: FINGER", dropsfrom="ITEM REMOVED FROM GAME")
     live = bystander_record()
@@ -877,7 +1015,7 @@ def test_without_seen_flags_the_output_may_be_anywhere(tmp_path, quests_file, fa
 
 def test_the_default_output_of_a_seen_build_is_build_catalog_with_seen(tmp_path, quests_file, fake_repo, capsys):
     wiki = make_wiki(tmp_path / "wiki", [flagged_record()])
-    argv = ["--wiki", str(wiki), "--client", str(CLIENT), "--quests", str(quests_file), "--rules", str(RULES), "--date", DATE, "--workers", "0"]
+    argv = ["--wiki", str(wiki), "--client", str(CLIENT), "--quests", str(quests_file), "--rules", str(rules_without_reports(tmp_path)), "--date", DATE, "--workers", "0"]
     assert main([*argv, "--seen", str(seen_file(tmp_path))]) == 0
     assert (fake_repo / "build" / "catalog-with-seen" / "catalog.json").is_file()
     assert list((fake_repo / "derived").iterdir()) == []
@@ -890,7 +1028,7 @@ def test_the_default_output_of_a_seen_build_is_build_catalog_with_seen(tmp_path,
 
 def test_the_default_output_without_seen_flags_is_derived(tmp_path, quests_file, fake_repo):
     wiki = make_wiki(tmp_path / "wiki", [fixture_record("Engineer's Ring")])
-    argv = ["--wiki", str(wiki), "--client", str(CLIENT), "--quests", str(quests_file), "--rules", str(RULES), "--date", DATE, "--workers", "0"]
+    argv = ["--wiki", str(wiki), "--client", str(CLIENT), "--quests", str(quests_file), "--rules", str(rules_without_reports(tmp_path)), "--date", DATE, "--workers", "0"]
     assert main(argv) == 0
     assert sorted(p.name for p in (fake_repo / "derived").iterdir()) == sorted(OUTPUT_FILES)
 
@@ -1224,7 +1362,7 @@ def test_the_wiki_snapshot_hash_depends_on_every_batch_and_the_member_list(tmp_p
     assert first.date == DATE and first.category == "Category:Items" and len(first.pages) == 60
 
 
-@pytest.mark.parametrize("missing", ["quests", "hand-lists", "aliases"])
+@pytest.mark.parametrize("missing", ["quests", "hand-lists", "aliases", "held"])
 def test_a_missing_derived_or_rules_input_is_refused(tmp_path, quests_file, missing):
     rules = tmp_path / "rules"
     shutil.copytree(RULES, rules)
@@ -1233,11 +1371,34 @@ def test_a_missing_derived_or_rules_input_is_refused(tmp_path, quests_file, miss
         quests = tmp_path / "nothing.json"
     elif missing == "hand-lists":
         (rules / "hand-lists.json").unlink()
+    elif missing == "held":
+        (rules / "held.json").unlink()
     else:
         (rules / "zone-aliases.json").unlink()
     with pytest.raises(BuildError, match="missing"):
         build(tmp_path, [fixture_record("Engineer's Ring")], quests, rules=rules)
     assert not (tmp_path / "out").exists()
+
+
+def test_a_held_item_that_no_item_of_the_catalog_has_is_refused_naming_the_keys(tmp_path, quests_file):
+    """A page that the wiki renames or removes on the day of a patch leaves a key on the held list that holds nothing: the build says so, before the catalog is made."""
+    record = synthetic_record(10001, "Zorblax Ring")
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    for name in ("hand-lists.json", "zone-aliases.json"):
+        shutil.copy(RULES / name, rules / name)
+    entry = {"name": "Zorblax Ring", "note": "kept out by its key", "seal": "model", "source": [{"kind": "public-text", "ref": "a note of the developers"}], "date": "2026-12-04"}
+    held = {"version": "2026-12-04", "zones": [], "items": [{**entry, "key": "w10001"}, {**entry, "key": "w424242"}, {**entry, "key": "w424243"}]}
+    (rules / "held.json").write_text(json.dumps(held), encoding="utf-8")
+    with pytest.raises(BuildError, match=r"held list .*2 items that no item of the catalog has: w424242, w424243") as raised:
+        build(tmp_path, [record], quests_file, rules=rules)
+    assert "w10001" not in str(raised.value)
+    assert not (tmp_path / "out").exists()
+    held["items"] = held["items"][:1]  # (the control: a list whose every key is an item of the catalog builds)
+    (rules / "held.json").write_text(json.dumps(held), encoding="utf-8")
+    shutil.rmtree(tmp_path / "wiki")
+    build(tmp_path, [record], quests_file, rules=rules)
+    assert (tmp_path / "out" / "catalog.json").is_file()
 
 
 def test_an_alias_to_a_zone_the_client_does_not_have_is_refused(tmp_path, quests_file):
@@ -1306,7 +1467,7 @@ def test_the_build_gives_identical_bytes_whatever_the_hash_seed_and_the_worker_c
         env = dict(os.environ, PYTHONHASHSEED=seed, PYTHONPATH=str(REPO / "pipeline"))
         result = subprocess.run(
             [sys.executable, "-m", "trioforge.data.catalog", "--wiki", str(wiki), "--client", str(CLIENT), "--out", str(out),
-             "--quests", str(quests_file), "--date", DATE, "--workers", workers],
+             "--quests", str(quests_file), "--rules", str(rules_without_reports(tmp_path)), "--date", DATE, "--workers", workers],
             cwd=REPO, env=env, capture_output=True, text=True, timeout=600,
         )  # fmt: skip
         assert result.returncode == 0, result.stderr
@@ -1347,7 +1508,7 @@ def test_markup_in_names_never_reaches_the_files(tmp_path, quests_file):
 
 def test_the_command_line_prints_totals_and_no_item_names(tmp_path, quests_file, capsys):
     wiki = make_wiki(tmp_path / "wiki", [fixture_record("Engineer's Ring"), fixture_record("Girdle of Faith"), fixture_record("Rusty Dagger")])
-    code = main(["--wiki", str(wiki), "--client", str(CLIENT), "--out", str(tmp_path / "out"), "--quests", str(quests_file), "--date", DATE, "--workers", "0"])
+    code = main(["--wiki", str(wiki), "--client", str(CLIENT), "--out", str(tmp_path / "out"), "--quests", str(quests_file), "--rules", str(rules_without_reports(tmp_path)), "--date", DATE, "--workers", "0"])
     printed = capsys.readouterr().out
     assert code == 0
     assert "3 items" in printed and "by level: strict 0, wiki 3, disputed 0, hidden 0" in printed

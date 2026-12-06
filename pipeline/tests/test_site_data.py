@@ -17,6 +17,7 @@ import math
 import shutil
 from pathlib import Path
 
+import frozen
 import pytest
 
 from trioforge.data import races as races_module
@@ -34,7 +35,7 @@ SHARDS = ("strict-own", "strict-group", "wiki-own", "wiki-group")
 
 @pytest.fixture(scope="module")
 def results():
-    return data.load_trio(FIXTURE)
+    return frozen.load_trio(FIXTURE)
 
 
 @pytest.fixture
@@ -318,7 +319,7 @@ def test_the_seals_of_a_page_whose_default_answer_is_the_wiki_level_are_for_that
         raw = (scratch / "runnerups" / entry["file"]).read_bytes()
         entry.update(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest())
     index_path.write_text(json.dumps(index), encoding="utf-8")
-    robust = data.load_trio(scratch).robust
+    robust = frozen.load_trio(scratch).robust
     assert robust.sealed("tank", 4).evidence == "wiki"
     assert robust.labels_for("OGR", "tank", 4, robust.sealed("tank", 4).setup, "strict", "own") is None
 
@@ -329,7 +330,7 @@ def test_rounding_to_three_decimals_happens_in_the_reader(broken):
         document["scenarios"][0][6] = 1.0004999
 
     root = broken("strict-own", change)
-    scenario = data.load_trio(root).shards[("strict", "own")].scenarios[0]
+    scenario = frozen.load_trio(root).shards[("strict", "own")].scenarios[0]
     assert scenario.value == 10720.123
     assert scenario.gain == 1.0
 
@@ -345,7 +346,7 @@ def test_a_total_may_be_negative(broken):
         document["totals"][0][index] = -3
         document["totals"][0][data.TOTALS_KEYS.index("fire")] = -20
 
-    totals = data.load_trio(broken("strict-own", change)).shards[("strict", "own")].scenarios[0].totals
+    totals = frozen.load_trio(broken("strict-own", change)).shards[("strict", "own")].scenarios[0].totals
     assert totals.regen[1] == -3 and totals.resists[data.SCHOOLS.index("FIRE")] == -20
 
 
@@ -357,7 +358,7 @@ def test_an_item_may_list_slots_that_no_place_of_a_kit_has(broken):
         assert shot[2] == ["RANGE"]
         shot[2] = ["RANGE", "AMMO"]
 
-    shard = data.load_trio(broken("strict-own", change)).shards[("strict", "own")]
+    shard = frozen.load_trio(broken("strict-own", change)).shards[("strict", "own")]
     assert shard.scenario("OGR", "tank", 4, "dw").kit[17].slots == ("RANGE", "AMMO")
 
 
@@ -366,7 +367,7 @@ def test_a_summoned_item_has_no_arrival_tier_and_the_browser_file_says_null(brok
         document["items"][0][3] = "spell"
         document["items"][0][4] = None
 
-    shard = data.load_trio(broken("strict-own", change)).shards[("strict", "own")]
+    shard = frozen.load_trio(broken("strict-own", change)).shards[("strict", "own")]
     item = shard.items[0]
     assert (item.tier_rule, item.arrival) == ("spell", None)
     row = next(row for row in json.loads(data.site_shard_json(shard, CREDIT))["items"] if row[0] == item.key)
@@ -391,7 +392,7 @@ def test_the_default_evidence_can_be_wiki_while_nothing_is_strict(broken):
     broken("defaults", wiki)
     # the runner-ups are for the default evidence level: they say so, and the reader checks that they agree
     with pytest.raises(data.ResultsError, match=r"runnerups/index\.json: evidence: must be 'wiki'"):
-        data.load_trio(root)
+        frozen.load_trio(root)
     folder = root / "runnerups"
     index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
     for entry in index["files"]:
@@ -402,7 +403,7 @@ def test_the_default_evidence_can_be_wiki_while_nothing_is_strict(broken):
         entry.update(bytes=len(body), sha256=hashlib.sha256(body).hexdigest())
     index.update(evidence="wiki", evidence_fallback=True)
     (folder / "index.json").write_text(json.dumps(index), encoding="utf-8")
-    results = data.load_trio(root)
+    results = frozen.load_trio(root)
     assert (results.defaults.evidence, results.defaults.strict_empty) == ("wiki", True)
 
 
@@ -437,7 +438,7 @@ def no_strict_shield(broken, broken_runnerup):
 
 
 def test_a_level_whose_pool_has_no_shield_has_fewer_setups_than_the_wiki_level(no_strict_shield):
-    results = data.load_trio(no_strict_shield)
+    results = frozen.load_trio(no_strict_shield)
     for buffs in ("own", "group"):
         strict, wiki = results.shards[("strict", buffs)], results.shards[("wiki", buffs)]
         assert [strict.setups_for(role) for role in strict.roles] == [("2h", "dw")] * 2
@@ -454,7 +455,7 @@ def test_every_shard_carries_its_own_setups_and_none_is_compared_with_another(br
     setups it has rows for, so the page offers a switch only the setups of the shard it shows."""
     broken("strict-group", lambda document: drop_setup(document, "1h-shield"))  # one buff set of a level lacks the setup ...
     root = broken("wiki-own", lambda document: drop_setup(document, "dw"))  # ... and a wiki shard lacks another
-    results = data.load_trio(root)
+    results = frozen.load_trio(root)
     seen = {key: [shard.setups_for(role) for role in shard.roles] for key, shard in results.shards.items()}
     assert seen[("strict", "own")] == [("1h-shield", "2h", "dw"), ("2h", "dw")]
     assert seen[("strict", "group")] == [("2h", "dw")] * 2
@@ -469,7 +470,7 @@ def test_every_shard_carries_its_own_setups_and_none_is_compared_with_another(br
 def test_a_default_answer_with_a_setup_its_own_level_does_not_have_is_refused(no_strict_shield):
     rewrite(no_strict_shield, "defaults", lambda document: document.update(setup="1h-shield"))  # the default view is the strict level's
     with pytest.raises(data.ResultsError, match=r"defaults\.json: setup: must be one of 2h, dw"):
-        data.load_trio(no_strict_shield)
+        frozen.load_trio(no_strict_shield)
 
 
 def test_the_default_answer_and_the_runner_ups_are_read_against_the_level_of_the_default_view(no_strict_shield, broken_runnerup):
@@ -483,10 +484,10 @@ def test_the_default_answer_and_the_runner_ups_are_read_against_the_level_of_the
     for role in ("tank", "melee"):
         broken_runnerup(f"{role}.json", lambda document: document.update(evidence="wiki", evidence_fallback=True))
     edit_index(root, lambda document: document.update(evidence="wiki", evidence_fallback=True))
-    results = data.load_trio(root)  # the strict level has no 1h-shield, and the answer of the wiki level may have it
+    results = frozen.load_trio(root)  # the strict level has no 1h-shield, and the answer of the wiki level may have it
     assert (results.defaults.evidence, results.defaults.role, results.defaults.setup) == ("wiki", "tank", "1h-shield")
     broken_runnerup("tank.json", lambda document: [view.__setitem__(2, "1h-shield") for view in document["views"]])
-    assert data.load_trio(root).runnerups.view("OGR", "tank", 4).setup == "1h-shield"
+    assert frozen.load_trio(root).runnerups.view("OGR", "tank", 4).setup == "1h-shield"
 
 
 # ---- the browser format --------------------------------------------------------------------------------------------
@@ -576,18 +577,18 @@ def test_every_browser_file_starts_with_the_release_the_licence_and_the_attribut
 def test_a_missing_file_is_named(broken):
     (broken.root / "wiki-own.json").unlink()
     with pytest.raises(data.ResultsError, match=r"wiki-own\.json"):
-        data.load_trio(broken.root)
+        frozen.load_trio(broken.root)
 
 
 def test_a_directory_must_hold_a_known_trio_slug(tmp_path):
     other = tmp_path / "pal-pal-ber"
     shutil.copytree(FIXTURE, other)
     with pytest.raises(data.ResultsError, match="pal-pal-ber"):
-        data.load_trio(other)
+        frozen.load_trio(other)
     wrong_order = tmp_path / "ber-mnk-pal"
     shutil.copytree(FIXTURE, wrong_order)
     with pytest.raises(data.ResultsError, match="class-id order"):
-        data.load_trio(wrong_order)
+        frozen.load_trio(wrong_order)
 
 
 @pytest.mark.parametrize(
@@ -691,7 +692,7 @@ def test_a_directory_must_hold_a_known_trio_slug(tmp_path):
 def test_a_bad_value_is_refused_with_the_file_and_field_named(broken, name, change, message):
     root = broken(name, change)
     with pytest.raises(data.ResultsError) as caught:
-        data.load_trio(root)
+        frozen.load_trio(root)
     text = str(caught.value)
     assert f"{name}.json" in text
     assert message in text
@@ -725,7 +726,7 @@ RUNNERUP_CHANGES = [
 def test_a_bad_runner_up_file_is_refused_with_the_file_and_field_named(broken_runnerup, change, message):
     root = broken_runnerup("tank.json", change)
     with pytest.raises(data.ResultsError) as caught:
-        data.load_trio(root)
+        frozen.load_trio(root)
     text = str(caught.value)
     assert "runnerups/tank.json" in text and message in text and "\n" not in text
 
@@ -753,7 +754,7 @@ TIER_CHANGES = [
 def test_a_runner_up_file_with_a_tier_outside_the_scope_a_missing_tier_or_a_duplicate_one_is_refused(broken_runnerup, change, message):
     root = broken_runnerup("tank.json", change)
     with pytest.raises(data.ResultsError, match=message) as caught:
-        data.load_trio(root)
+        frozen.load_trio(root)
     text = str(caught.value)
     assert text.startswith("pal-mnk-ber/runnerups/tank.json: ") and "\n" not in text
 
@@ -767,19 +768,19 @@ def test_the_scope_is_whatever_tiers_the_shards_record(broken, broken_runnerup):
     for role in ("tank", "melee"):
         broken_runnerup(f"{role}.json", lambda d: d.update(tiers=[0, 10], views=[v for v in d["views"] if v[0] != 4]))
     edit_index(broken.root, lambda d: [entry.update(tiers=[0, 10]) for entry in d["files"]])
-    results = data.load_trio(broken.root)
+    results = frozen.load_trio(broken.root)
     assert results.shards[("wiki", "own")].tiers == (0, 10) and not results.meta.partial
     assert [f.tiers for f in results.runnerups.files] == [(0, 10)] * 2 and results.runnerups.view("OGR", "tank", 4) is None
     assert results.runnerups.view("OGR", "tank", 10) is not None
     broken_runnerup("tank.json", lambda d: d.update(tiers=[0, 4, 10]))  # the file of a role with a tier that this run does not have
     with pytest.raises(data.ResultsError, match=r"tank\.json: tiers\[1\]: \+4 is not a tier of the run"):
-        data.load_trio(broken.root)
+        frozen.load_trio(broken.root)
 
 
 def test_a_shard_that_lost_a_whole_tier_is_refused_by_the_tiers_it_records(broken):
     root = broken("wiki-own", lambda d: d.update(scenarios=[row for row in d["scenarios"] if row[2] != 4]))  # the rows of +4 are gone, the tiers still say +4
     with pytest.raises(data.ResultsError, match=r"wiki-own\.json: tiers: .*\+4") as caught:
-        data.load_trio(root)
+        frozen.load_trio(root)
     assert "\n" not in str(caught.value)
 
 
@@ -794,7 +795,7 @@ def test_more_than_one_runner_up_that_needs_a_deity_in_a_slot_is_refused(broken_
 
     root = broken_runnerup("tank.json", change)
     with pytest.raises(data.ResultsError, match="more than one runner-up that needs a deity"):
-        data.load_trio(root)
+        frozen.load_trio(root)
 
 
 def test_one_that_needs_a_deity_beside_three_that_do_not_is_fine(broken_runnerup):
@@ -805,7 +806,7 @@ def test_one_that_needs_a_deity_beside_three_that_do_not_is_fine(broken_runnerup
         view[3][0] = [[i, 4.5]] + [[n, -1.0 * (k + 1)] for k, n in enumerate(free)]
 
     root = broken_runnerup("tank.json", change)
-    swaps = data.load_trio(root).runnerups.view("OGR", "tank", 4).slots[0]
+    swaps = frozen.load_trio(root).runnerups.view("OGR", "tank", 4).slots[0]
     assert len(swaps) == 4 and swaps[0].item.deity is not None and swaps[0].delta == 4.5  # better than the pick, and allowed
 
 
@@ -815,13 +816,13 @@ def test_a_swap_of_an_item_that_needs_no_deity_may_tie_the_pick_but_not_beat_it(
         next(v for v in document["views"] if v[:2] == [4, "OGR"])[3][0] = [[free, 0.0]]
 
     root = broken_runnerup("tank.json", tie)
-    assert data.load_trio(root).runnerups.view("OGR", "tank", 4).slots[0][0].delta == 0.0
+    assert frozen.load_trio(root).runnerups.view("OGR", "tank", 4).slots[0][0].delta == 0.0
 
 
 def test_the_same_item_must_read_the_same_in_every_runner_up_file(broken_runnerup):
     root = broken_runnerup("tank.json", lambda d: d["items"][0].__setitem__(1, "Another Name"))
     with pytest.raises(data.ResultsError, match="not the same as in another"):
-        data.load_trio(root)
+        frozen.load_trio(root)
 
 
 def test_the_index_must_match_the_files(broken_runnerup):
@@ -830,14 +831,14 @@ def test_the_index_must_match_the_files(broken_runnerup):
     original = path.read_bytes()
     path.write_bytes(original + b" ")  # one byte longer than the index says
     with pytest.raises(data.ResultsError, match=r"runnerups/tank\.json: is \d+ bytes, but the index says"):
-        data.load_trio(root)
+        frozen.load_trio(root)
     changed = bytearray(original)
     changed[changed.index(b"T")] ^= 0x01  # the same length, one other byte (a T becomes a U)
     path.write_bytes(bytes(changed))
     with pytest.raises(data.ResultsError, match="sha256 differs from the index"):
-        data.load_trio(root)
+        frozen.load_trio(root)
     path.write_bytes(original)
-    assert data.load_trio(root).runnerups.pairs()  # and the untouched folder reads
+    assert frozen.load_trio(root).runnerups.pairs()  # and the untouched folder reads
 
 
 def test_a_file_the_index_does_not_list_is_refused(broken_runnerup):
@@ -845,14 +846,14 @@ def test_a_file_the_index_does_not_list_is_refused(broken_runnerup):
     version = json.loads((root / "runnerups" / "index.json").read_text(encoding="utf-8"))["rules_version"]
     (root / "runnerups" / "extra.json").write_text(json.dumps({"rules_version": version}), encoding="utf-8")  # (a file of this run: one that records no rules version is refused earlier, as old)
     with pytest.raises(data.ResultsError, match=r"runnerups/index\.json: files: extra\.json is in the folder but not in the index"):
-        data.load_trio(root)
+        frozen.load_trio(root)
 
 
 def test_a_listed_file_that_is_missing_is_refused(broken_runnerup):
     root = broken_runnerup.root
     (root / "runnerups" / "melee.json").unlink()
     with pytest.raises(data.ResultsError, match=r"runnerups/melee\.json: file is missing"):
-        data.load_trio(root)
+        frozen.load_trio(root)
 
 
 def _bad_name(name):
@@ -894,7 +895,7 @@ def test_a_bad_index_is_refused_with_the_field_named(broken_runnerup, change, me
     root = broken_runnerup.root
     edit_index(root, change)
     with pytest.raises(data.ResultsError) as caught:
-        data.load_trio(root)
+        frozen.load_trio(root)
     text = str(caught.value)
     assert "runnerups/index.json" in text and message in text and "\n" not in text
 
@@ -902,7 +903,7 @@ def test_a_bad_index_is_refused_with_the_field_named(broken_runnerup, change, me
 def test_a_missing_index_is_refused(broken_runnerup):
     (broken_runnerup.root / "runnerups" / "index.json").unlink()
     with pytest.raises(data.ResultsError, match=r"runnerups/index\.json: file is missing"):
-        data.load_trio(broken_runnerup.root)
+        frozen.load_trio(broken_runnerup.root)
 
 
 def test_an_item_in_a_slot_it_does_not_fit_is_refused(broken):
@@ -912,7 +913,7 @@ def test_an_item_in_a_slot_it_does_not_fit_is_refused(broken):
 
     root = broken("strict-own", change)
     with pytest.raises(data.ResultsError, match=r"HEAD"):
-        data.load_trio(root)
+        frozen.load_trio(root)
 
 
 def test_the_any_slots_take_any_item(results):
@@ -923,14 +924,14 @@ def test_the_any_slots_take_any_item(results):
 def test_the_grid_must_be_complete(broken):
     root = broken("wiki-group", lambda d: d["scenarios"].__delitem__(slice(0, 8)))  # some of one race's rows
     with pytest.raises(data.ResultsError, match="grid") as caught:
-        data.load_trio(root)
+        frozen.load_trio(root)
     assert "wiki-group.json" in str(caught.value) and "missing" in str(caught.value)
 
 
 def test_every_shard_must_have_the_same_grid(broken):
     root = broken("wiki-group", lambda d: d["scenarios"].__delitem__(slice(0, 15)))  # one whole race (three tiers of five pairs of a build and a setup)
     with pytest.raises(data.ResultsError, match="grid") as caught:
-        data.load_trio(root)
+        frozen.load_trio(root)
     assert "wiki-group.json" in str(caught.value) and "strict-own.json" in str(caught.value)
 
 
@@ -948,7 +949,7 @@ def test_shards_that_list_other_tiers_than_the_rest_are_refused_whichever_is_the
     reader, reference = (SHARDS[1], FIRST_SHARD) if odd == FIRST_SHARD else (odd, FIRST_SHARD)
     mine, there = ("+0, +4, +10", listed) if odd == FIRST_SHARD else (listed, "+0, +4, +10")
     with pytest.raises(data.ResultsError) as caught:
-        data.load_trio(root)
+        frozen.load_trio(root)
     assert str(caught.value) == (
         f"pal-mnk-ber/{reader}.json: the grid (races, roles, tiers) differs from {reference}.json: its tiers are {mine}, and {reference}.json's are {there}"
     )
@@ -968,7 +969,7 @@ GRID_DIFFERENCES = [
 def test_shards_that_differ_in_their_races_or_their_roles_are_told_so_by_name(broken, change, difference):
     root = broken("wiki-group", change)
     with pytest.raises(data.ResultsError) as caught:
-        data.load_trio(root)
+        frozen.load_trio(root)
     assert str(caught.value) == f"pal-mnk-ber/wiki-group.json: the grid (races, roles, tiers) differs from strict-own.json: {difference}"
 
 
@@ -1013,7 +1014,7 @@ ROBUST_TIER_CHANGES = [
 def test_robust_json_must_list_tiers_of_the_run_that_it_has_labels_for_and_no_others(broken, change, message):
     root = broken("robust", change)
     with pytest.raises(data.ResultsError, match=message) as caught:
-        data.load_trio(root)
+        frozen.load_trio(root)
     assert str(caught.value).startswith("pal-mnk-ber/robust.json: ") and "\n" not in str(caught.value)
 
 
@@ -1031,24 +1032,24 @@ STAMPS = [0, 2, 99, -1, True, False, "1", None, [1], {"v": 1}]
 def test_a_runner_up_file_of_the_new_shape_stamped_with_another_format_number_is_refused(broken_runnerup, stamp):
     root = broken_runnerup("tank.json", lambda d: d.update(version=stamp))
     with pytest.raises(data.ResultsError, match=r"^pal-mnk-ber/runnerups/tank\.json: version: must be 1$"):
-        data.load_trio(root)
+        frozen.load_trio(root)
 
 
 @pytest.mark.parametrize("stamp", STAMPS)
 def test_the_runner_up_index_stamped_with_another_format_number_is_refused(broken_runnerup, stamp):
     edit_index(broken_runnerup.root, lambda d: d.update(version=stamp))
     with pytest.raises(data.ResultsError, match=r"^pal-mnk-ber/runnerups/index\.json: version: must be 1$"):
-        data.load_trio(broken_runnerup.root)
+        frozen.load_trio(broken_runnerup.root)
 
 
 def test_a_runner_up_file_or_the_index_without_a_format_number_is_refused(broken_runnerup):
     root = broken_runnerup("tank.json", lambda d: d.pop("version"))
     with pytest.raises(data.ResultsError, match=r"^pal-mnk-ber/runnerups/tank\.json: version: is missing$"):
-        data.load_trio(root)
+        frozen.load_trio(root)
     broken_runnerup("tank.json", lambda d: d.update(version=data.FORMAT_VERSION))
     edit_index(root, lambda d: d.pop("version"))
     with pytest.raises(data.ResultsError, match=r"^pal-mnk-ber/runnerups/index\.json: version: is missing$"):
-        data.load_trio(root)
+        frozen.load_trio(root)
 
 
 def test_the_files_of_the_fixture_carry_the_number_the_reader_and_the_writer_ask_for(results):
@@ -1060,13 +1061,13 @@ def test_the_files_of_the_fixture_carry_the_number_the_reader_and_the_writer_ask
 def test_shards_from_different_releases_are_refused(broken):
     root = broken("wiki-own", lambda d: d.update(data_release="data-2026-10-20"))
     with pytest.raises(data.ResultsError, match="data_release"):
-        data.load_trio(root)
+        frozen.load_trio(root)
 
 
 def test_a_game_patch_that_differs_between_shards_is_refused(broken):
     root = broken("wiki-own", lambda d: d.update(game_patch="2026-09-23"))
     with pytest.raises(data.ResultsError, match="game_patch") as caught:
-        data.load_trio(root)
+        frozen.load_trio(root)
     assert "wiki-own.json" in str(caught.value) and "strict-own.json" in str(caught.value)
 
 
@@ -1074,10 +1075,10 @@ def test_json_that_other_readers_would_misread_is_refused(broken):
     path = broken.root / "defaults.json"
     path.write_text('{"version": 1, "version": 1}', encoding="utf-8")
     with pytest.raises(data.ResultsError, match=r"defaults\.json"):
-        data.load_trio(broken.root)
+        frozen.load_trio(broken.root)
     path.write_text('{"version": 1, "margin": NaN}', encoding="utf-8")
     with pytest.raises(data.ResultsError, match=r"defaults\.json"):
-        data.load_trio(broken.root)
+        frozen.load_trio(broken.root)
 
 
 def test_values_are_finite(broken):
@@ -1085,7 +1086,7 @@ def test_values_are_finite(broken):
     path = root / "strict-own.json"
     path.write_text(path.read_text(encoding="utf-8").replace("Infinity", "1e999"), encoding="utf-8")  # a valid number that overflows
     with pytest.raises(data.ResultsError, match="value"):
-        data.load_trio(root)
+        frozen.load_trio(root)
 
 
 def test_list_trios_finds_directories_with_shards(tmp_path):

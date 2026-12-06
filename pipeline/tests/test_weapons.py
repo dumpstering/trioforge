@@ -129,7 +129,7 @@ def test_availability_is_read_at_the_level_asked_for_and_a_zero_cap_is_no_skill(
     trio = ("PAL", "CLR", "DRU")
     assert wp.setups_for(trio, "melee", tables, level=50) == ["2h"]
     assert wp.setups_for(trio, "melee", tables, level=55) == ["dw"]
-    assert wp.setups_for(trio, "melee", tables) == ["2h"]  # the level defaults to the rules' current level (50)
+    assert wp.setups_for(trio, "melee", tables) == wp.setups_for(trio, "melee", tables, level=RULES.get("level.current"))  # the level defaults to the rules' current level
 
 
 def test_a_role_with_nothing_available_still_gets_the_stick():
@@ -300,8 +300,14 @@ def test_the_dual_wield_factor_can_be_given_or_comes_from_a_rule_when_the_rules_
     with pytest.raises(ValueError, match="dual_wield_factor"):  # the real rule has a value for each kind of trio
         wp.damage_index_exact(w, "secondary", "dw", 0, RULES)
     no_rule = SimpleNamespace(get=lambda rule_id, level=50: {}[rule_id])
-    assert wp.damage_index_exact(w, "secondary", "dw", 0, no_rule) == third * Fraction(4, 5)  # no such rule: the default
-    assert wp.damage_index_exact(w, "secondary", "dw", 0) == third * Fraction(4, 5)  # no rules at all
+    with pytest.raises(KeyError, match="dual_wield_factor"):  # rules that lack the rule are not a reason to answer: the constant is for no rules at all
+        wp.damage_index_exact(w, "secondary", "dw", 0, no_rule)
+    with pytest.raises(ValueError, match="no factor for the off hand"):  # no rules object and no factor: nothing to answer with, and no constant answers in silence
+        wp.damage_index_exact(w, "secondary", "dw", 0)
+    with pytest.raises(ValueError, match="no factor for the off hand"):  # (the float reader too)
+        wp.damage_index(w, "secondary", "dw", 0)
+    assert wp.damage_index_exact(w, "secondary", "dw", 0, dw_factor=Fraction(4, 5)) == third * Fraction(4, 5)  # a factor given is the answer
+    assert wp.damage_index_exact(w, "primary", "dw", 0) == Fraction(20, 30) + wp._bonus(w.weapon, 50) / 30  # a main hand has no off-hand factor to ask for
 
 
 @pytest.mark.parametrize(

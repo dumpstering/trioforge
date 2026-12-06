@@ -97,8 +97,10 @@ def base_items(sets_per_list: int = 2) -> list[dict[str, Any]]:
 
 @lru_cache(maxsize=1)
 def checkout_rules_version() -> str:
-    """The version of the rules of this checkout: the one a folder of results is made with unless a test says another."""
-    return rules_module.load().version
+    """The version of the frozen rules (the world these results are made in, level 50): the one a folder of results is made with unless a test says another."""
+    import frozen
+
+    return frozen.rules().version
 
 
 def items_document(records: Sequence[Mapping[str, Any]], rules_version: str | None = None) -> dict[str, Any]:
@@ -122,17 +124,17 @@ def row(role: str, tier: int, kit: Mapping[str, str | None], *, race: str = "HUM
 def evaluator_parts(records: Sequence[Mapping[str, Any]], slug: str, race: str, role: str, tier: int, kit: Mapping[str, str | None]) -> tuple[Any, list[Any], dict[str, Any]]:
     """What ``trioforge.model.formulas.evaluate_truthful`` takes for a kit: the compiled profile of the trio, race and role, the 22 items at the tier (None for an empty place),
     and the totals of the own buffs that are always on. Only model code is used (the item records become catalog items by ``export.browser.item_to_catalog``)."""
-    from trioforge.data.jsonio import load_strict
+    import frozen
     from trioforge.export.browser import item_to_catalog
     from trioforge.model import formulas as fm
-    from trioforge.model import tables as tables_module
     from trioforge.model.buffs import buffsets
     from trioforge.model.items import at_tier
     from trioforge.model.profile import eval_buffs, make_profile
+    from trioforge.sources.client_spells import known_spells
 
-    tables = tables_module.load(REPO)
+    tables = frozen.tables()  # (the results of these tests are level 50: the tables, rules and spell text of the frozen world)
     codes = parse_trio(slug)
-    spells = load_strict(REPO / "derived" / "client" / "spells-l50.json")
+    spells = known_spells(frozen.CLIENT, tables.rules, 50)
     buffset = buffsets(codes, 50, spells, tables.rules, ("own",))["own"]
     by_name = {record["name"]: item_to_catalog(record, DEFAULTS) for record in records}
     vecs = [None if not kit.get(place) else at_tier(by_name[kit[place]], tier, tables.rules) for place in PLACE_NAMES]
@@ -150,12 +152,12 @@ def evaluator_value(records: Sequence[Mapping[str, Any]], slug: str, race: str, 
 
 def make_results(
     root: Path, records: Sequence[Mapping[str, Any]], trios: Mapping[str, Sequence[dict[str, Any]]], *, race: str = "HUM", softcap: int = 400, rules_version: str | None = None,
-    trio_rules_version: str | None = None,
+    trio_rules_version: str | None = None, level: int = 50,
 ) -> Path:
     """Write a results folder under ``root``: ``items.json`` and, for each trio slug of ``trios`` (with its scenario rows from :func:`row`), ``defaults.json`` (the default
     race ``race``, the view at the wiki level) and ``wiki-own.json`` (the shard: the items worn, the kits, the totals and the scenarios, in the format of
     ``trioforge.precompute.shards``). The setups that a role lists are those its rows use, in the order they first appear. Every file of a trio records the rules version, as the
-    writers of them do: that of ``items.json`` (``rules_version``, the checkout's by default) unless ``trio_rules_version`` says another."""
+    writers of them do: that of ``items.json`` (``rules_version``, the checkout's by default) unless ``trio_rules_version`` says another. ``level`` is the level of every shard (the frozen world's 50 unless a test of the live level says another)."""
     root.mkdir(parents=True, exist_ok=True)
     document = items_document(records, rules_version)
     (root / "items.json").write_text(json.dumps(document), encoding="utf-8")
@@ -185,7 +187,7 @@ def make_results(
             value = r["value"] if r["value"] is not None else evaluator_value(records, slug, r["race"], r["role"], r["tier"], r["setup"], r["kit"])
             scenarios.append([r["race"], r["role"], r["tier"], r["setup"], len(kits) - 1, value, 0.0, len(vectors) - 1, 0, 0])
         shard = {
-            "version": 1, "trio": slug, "classes": [c.upper() for c in slug.split("-")], "level": 50, "rules_version": stamped, "evidence": "wiki", "buffs": "own", "roles": roles, "setups": setups,
+            "version": 1, "trio": slug, "classes": [c.upper() for c in slug.split("-")], "level": level, "rules_version": stamped, "evidence": "wiki", "buffs": "own", "roles": roles, "setups": setups,
             "tiers": sorted({r["tier"] for r in rows}), "caps": {"sheet_softcap": softcap, "haste": 75, "resist": 200}, "places": list(PLACE_NAMES),
             "items_keys": ["key", "name", "slots", "tier_rule", "arrival", "source", "evidence", "deity"], "items": shard_items, "kits": kits,
             "totals_keys": list(TOTALS), "totals": vectors, "buff_sets": [[]], "scenarios": scenarios,

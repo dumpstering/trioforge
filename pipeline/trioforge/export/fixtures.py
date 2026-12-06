@@ -1,6 +1,6 @@
 """Parity fixtures: the cases that hold the browser engine to the Python reference.
 
-``python -m trioforge.export.fixtures --out build/fixtures --seed N`` writes the families below into ``build/fixtures`` (git
+``python -m trioforge.export.fixtures --out build/fixtures --seed N --root fixtures/frozen-level-50 --catalog fixtures/frozen-level-50/derived/catalog.json`` writes the families below into ``build/fixtures`` (git
 ignored); ``--sample`` writes the small sample that is committed under ``fixtures/parity``. The JS tests read these files and
 compare what the port computes with what Python computed, under the parity rules of :mod:`trioforge.export.milp_json`: the model
 JSON by its ``compare``, objective values within 1e-9 relative, everything exact as ``"p/q"`` strings.
@@ -144,7 +144,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from trioforge import bench
-from trioforge.export import browser, milp_json
+from trioforge.export import brute, browser, milp_json
 from trioforge.export.fixture_cases import (
     FORBIDDEN_REASONS,
     FORMAT,
@@ -188,8 +188,6 @@ from trioforge.export.fixture_tables import (
 from trioforge.model import procs as procs_module
 from trioforge.model.items import ItemVec, at_tier
 from trioforge.model.profile import Profile
-from trioforge.model.tables import REPO
-from trioforge.model.tables import load as load_tables
 from trioforge.precompute import grid
 from trioforge.solver.model import Milp, build_milp
 
@@ -308,15 +306,15 @@ class _Writer:
 _INPUTS: dict[tuple[Any, ...], Inputs] = {}
 
 
-def shared_inputs(root: str | Path = REPO, catalog: str | Path | None = None) -> Inputs:
+def shared_inputs(root: str | Path, catalog: str | Path | None = None, level: int | None = None) -> Inputs:
     """The :class:`~trioforge.export.fixture_cases.Inputs` of a repository and catalog, loaded once for a process: the same
-    files (by path, size and time of change) give the same object, which holds what the cases share (the tables, the item
-    table, the pools)."""
+    files (by path, size and time of change) and level give the same object, which holds what the cases share (the tables,
+    the item table, the pools). ``level`` None is the ``level.current`` of the rules of ``root``."""
     path = None if catalog is None else Path(catalog).resolve()
     stat = None if path is None else path.stat()
-    key = (Path(root).resolve(), path, None if stat is None else (stat.st_size, stat.st_mtime_ns))
+    key = (Path(root).resolve(), path, None if stat is None else (stat.st_size, stat.st_mtime_ns), level)
     if key not in _INPUTS:
-        made = Inputs(Path(root), path)  # a catalog that is refused leaves the cache as it was
+        made = Inputs(Path(root), path, level)  # a catalog that is refused leaves the cache as it was
         _INPUTS.clear()  # one at a time: they are large
         _INPUTS[key] = made
     return _INPUTS[key]
@@ -366,8 +364,8 @@ def _check_cover(family: str, counts: Mapping[str, int], required: Iterable[str]
 
 def generate(
     out: str | Path, seed: int = DEFAULT_SEED, *, scale: str | Scale = "full", families: Iterable[str] | None = None,
-    catalog: str | Path | None = None, root: str | Path = REPO, compress: bool | None = None,
-    progress: Callable[[str, int, int], None] | None = None, inputs: Inputs | None = None,
+    catalog: str | Path | None = None, root: str | Path | None = None, compress: bool | None = None,
+    progress: Callable[[str, int, int], None] | None = None, inputs: Inputs | None = None, level: int | None = None,
 ) -> dict[str, Any]:
     """Write the fixtures of the families asked for (all by default) into ``out`` and return the manifest.
 
@@ -376,15 +374,28 @@ def generate(
     with ``derived/`` and ``rules/`` are. ``compress`` overrides whether the files are gzip files (the scale decides by
     default: the committed sample is plain text). ``progress(family, done, total)`` is called after each case. ``inputs``
     is an :class:`~trioforge.export.fixture_cases.Inputs` that is already loaded (it takes the place of ``catalog`` and
-    ``root``; by default the one of the last call with the same catalog and root is reused). Raises
+    ``root``; by default the one of the last call with the same catalog, root and level is reused). ``level`` is the character level the cases are made at (the ``level.current`` of the rules of ``root`` when none
+    is given; with ``inputs`` it must be the level of the inputs or none). Raises
     :class:`FixtureError` for a catalog with a strict item, a case whose solve and brute force disagree, a family that misses
-    a stratum it must cover, or an ``out`` that holds something else."""
+    a stratum it must cover, or an ``out`` that holds something else. The invented instances of the ``brute`` family and the slot cases are made from the rules and client tables of the same root (:func:`trioforge.export.brute.tables_root`)."""
+    if inputs is not None and level is not None and level != inputs.level:
+        raise FixtureError(f"the inputs are for level {inputs.level}, not {level}")
+    if inputs is None and root is None:
+        raise FixtureError("no root: name the folder with rules/ and derived/client/ the fixtures are made from (the frozen level-50 root, for the committed ones), or give the inputs of one")
+    inputs = inputs or shared_inputs(root, catalog, level)
+    with brute.tables_root(inputs.root):
+        return _generate(out, seed, scale=scale, families=families, compress=compress, progress=progress, inputs=inputs)
+
+
+def _generate(
+    out: str | Path, seed: int, *, scale: str | Scale, families: Iterable[str] | None, compress: bool | None, progress: Callable[[str, int, int], None] | None, inputs: Inputs,
+) -> dict[str, Any]:
+    """The run of :func:`generate`, with the inputs loaded and the tables of the invented instances at their root."""
     chosen = SCALES[scale] if isinstance(scale, str) else scale
     wanted = list(FAMILIES) if families is None else list(dict.fromkeys(families))
     unknown = [name for name in wanted if name not in FAMILIES]
     if unknown:
         raise FixtureError(f"unknown families {unknown}; use {', '.join(FAMILIES)}")
-    inputs = inputs or shared_inputs(root, catalog)
     target = Path(out)
     _prepare(target)
     target.joinpath(MANIFEST).write_text(json.dumps({"name": NAME, "complete": False}), encoding="ascii")
@@ -517,18 +528,12 @@ def _check_coverage(chosen: Scale, coverage: Mapping[str, Mapping[str, int]], wa
 # ---- reading a case back ----------------------------------------------------------------------------------------------------
 
 
-@lru_cache(maxsize=1)
-def _rules() -> Any:
-    return load_tables().rules
-
-
-def load_items(case: Mapping[str, Any]) -> dict[str, ItemVec]:
+def load_items(case: Mapping[str, Any], rules: Any) -> dict[str, ItemVec]:
     """Every item a case's pools, kits and owned set name, by ident: the record read with the tier rules at the tier of the
-    ident. This is all a port needs besides the profile, the buff set and the options. A case made with other rules than this
-    checkout's is refused, because the same record would read as another item."""
-    rules = _rules()
+    ident. This is all a port needs besides the profile, the buff set and the options. A case made with other rules than ``rules``
+    (the committed fixtures are read with the frozen level-50 rules) is refused, because the same record would read as another item."""
     if case["rules_version"] != rules.version:
-        raise FixtureError(f"{case['id']} was made with rules {case['rules_version']}, this checkout has {rules.version}")
+        raise FixtureError(f"{case['id']} was made with rules {case['rules_version']}, these are {rules.version}")
     records = {browser.record_key(record): record for record in case["records"]}
     found: dict[str, ItemVec] = {}
     for name in _idents(case):
@@ -552,10 +557,11 @@ def _idents(case: Mapping[str, Any]) -> list[str]:
     return list(names)
 
 
-def build_solve(case: Mapping[str, Any], index: int = 0) -> Milp:
+def build_solve(case: Mapping[str, Any], index: int = 0, rules: Any = None) -> Milp:
     """The program of ``case["solves"][index]`` built again from the case alone (the profile, the buff set, the records, the
-    pool and the options). It equals ``solve["model"]`` under the parity rules; a port does the same in JS."""
-    items = load_items(case)
+    pool and the options). It equals ``solve["model"]`` under the parity rules; a port does the same in JS. ``rules`` are
+    the rules the case was made with (:func:`load_items`)."""
+    items = load_items(case, rules)
     solve = case["solves"][index]
     inputs = case["inputs"]
     options = options_from_json(solve["options"])
@@ -941,8 +947,17 @@ def _parser() -> argparse.ArgumentParser:
         "--catalog", type=Path,
         help="the catalog file (default: $TRIOFORGE_CATALOG, else derived/catalog.json of --root, else the one of the main checkout of its git)",
     )
-    parser.add_argument("--root", type=Path, default=REPO, help="the repository with derived/ and rules/")
+    parser.add_argument(
+        "--root", required=True, type=Path,
+        help="the folder with derived/client/ and rules/ the fixtures are made from (no default; the committed fixtures are made from fixtures/frozen-level-50, with --catalog fixtures/frozen-level-50/derived/catalog.json)",
+    )
+    parser.add_argument("--level", type=int, help="the character level the cases are made at (default: the level.current of the rules of --root)")
     parser.add_argument("--validate", action="store_true", help="check the folder in --out instead of writing it")
+    parser.add_argument(
+        "--data-release", metavar="RELEASE",
+        help="with --validate: the data release the folder is held to (such as data-2026-11-24), where the default is the release of the catalog. The committed sample is held to the data release of the frozen world "
+        "whatever release the catalog is now",
+    )
     return parser
 
 
@@ -950,15 +965,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the command; returns 0, or 2 after a message on stderr if an input is unusable."""
     args = _parser().parse_args(argv)
     try:
+        if args.data_release is not None and not args.validate:
+            raise FixtureError("--data-release is for --validate: it names the release the folder is held to")
         if args.validate:
-            inputs = shared_inputs(args.root, args.catalog)
+            inputs = shared_inputs(args.root, args.catalog, args.level)
             problems = validate_directory(args.out, inputs.items_by_key)
             try:
                 manifest = read_document(args.out / MANIFEST)
             except (OSError, ValueError):
                 manifest = None  # (validate_directory has said why it cannot be read)
             if isinstance(manifest, dict):  # the release is checked of a manifest that is an object only: a list, a number or none has no release to check
-                problems += check_release(manifest, inputs.data_release, inputs.rules_version)
+                problems += check_release(manifest, inputs.data_release if args.data_release is None else args.data_release, inputs.rules_version)
             for problem in problems[:50]:
                 print(problem, file=sys.stderr)
             print(f"{args.out}: {'valid' if not problems else str(len(problems)) + ' problems'}")
@@ -973,7 +990,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"  {family}: {done}/{total}", file=sys.stderr, flush=True)
 
         manifest = generate(
-            args.out, args.seed, scale=scale, families=families, catalog=args.catalog, root=args.root, progress=show
+            args.out, args.seed, scale=scale, families=families, catalog=args.catalog, root=args.root, progress=show, level=args.level
         )
     except (FixtureError, ValueError, OSError, KeyError) as error:
         print(f"trioforge.export.fixtures: {error}", file=sys.stderr)

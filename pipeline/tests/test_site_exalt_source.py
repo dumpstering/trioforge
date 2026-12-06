@@ -21,6 +21,7 @@ import json
 import shutil
 from pathlib import Path
 
+import frozen
 import pytest
 from site_helpers import parse
 from test_site_build import MANIFEST, RESULTS, make_changelog, need_node
@@ -156,7 +157,7 @@ def make_results(tmp_path: Path, *, give_sources: bool = True) -> tuple[Path, Pa
     the donors taken from :data:`SPECS` by their access cost, and the Source column of the shards made to say what the catalog says. Returns the results, the catalog and what the file must carry, by donor."""
     results = tmp_path / "results"
     shutil.copytree(RESULTS, results)
-    fixtures.write_site_fixture(results)
+    frozen.write_site_effects(results)
     items_doc = json.loads((results / "items.json").read_text(encoding="utf-8"))
     effects = json.loads((results / "effects.json").read_text(encoding="utf-8"))
     access = access_of(effects)
@@ -197,7 +198,7 @@ def restamp(results: Path, catalog: Path) -> None:
 
 def run(tmp_path: Path, results: Path, **options):
     out = tmp_path / "dist"
-    build.build(results=results, out=out, noindex=True, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), **options)
+    build.build(results=results, out=out, noindex=True, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), rules=frozen.RULES_FILE, racials=frozen.RACIALS, **options)
     return out
 
 
@@ -295,14 +296,14 @@ def test_a_build_without_the_catalog_writes_the_file_as_before_and_says_so(witho
 def test_a_build_without_the_catalog_says_that_the_donors_do_not_say_where_they_come_from(tmp_path):
     need_node()
     results, _, _ = make_results(tmp_path)
-    made = build.build(results=results, out=tmp_path / "dist", noindex=True, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), without_item_catalog=True)
+    made = build.build(results=results, out=tmp_path / "dist", noindex=True, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), without_item_catalog=True, rules=frozen.RULES_FILE, racials=frozen.RACIALS)
     assert made.icon_note and "--no-item-catalog" in made.icon_note and "armor" in made.icon_note  # (what it said)
     assert "where the donors" in made.icon_note  # (and now this)
 
 
 def test_results_without_the_effects_layer_say_nothing_new_in_the_note_of_a_build_without_the_catalog(tmp_path):
     need_node()
-    made = build.build(results=RESULTS, out=tmp_path / "dist", noindex=True, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), without_item_catalog=True)
+    made = build.build(results=RESULTS, out=tmp_path / "dist", noindex=True, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), without_item_catalog=True, rules=frozen.RULES_FILE, racials=frozen.RACIALS)
     assert made.icon_note and "donors" not in made.icon_note
 
 
@@ -414,7 +415,7 @@ def test_donor_sources_counts_what_did_not_fit_and_never_leaves_out_the_text_of_
 
 
 def test_the_kinds_the_word_of_a_cost_names_are_those_of_the_function_that_makes_the_cost():
-    j = judgment.default()
+    j = frozen.judgment()
     cost = lambda sources: effect_donors.access_cost({"sources": source_of(sources)}, j)  # noqa: E731
     assert cost({"sold_by": [{"npc": "a", "zone": None}]}) == 1 and build.WORD_KINDS[1] == ("vendor",)
     assert cost({"quests": ["Q"]}) == 2 and cost({"crafted": [{"container": None}]}) == 2 and build.WORD_KINDS[2] == ("quest", "craft")
@@ -424,12 +425,12 @@ def test_the_kinds_the_word_of_a_cost_names_are_those_of_the_function_that_makes
 
 
 def committed_catalog() -> dict[str, dict]:
-    return {item["key"]: item for item in json.loads((REPO / "derived" / "catalog.json").read_text(encoding="utf-8"))["items"]}
+    return {item["key"]: item for item in json.loads(frozen.CATALOG.read_text(encoding="utf-8"))["items"]}
 
 
 def test_in_the_committed_catalog_the_first_text_of_every_item_is_of_the_kind_the_word_of_its_cost_names_and_the_source_column_is_among_them():
     listed = committed_catalog()
-    j = judgment.default()
+    j = frozen.judgment()
     access = {}
     for key, item in listed.items():
         try:
@@ -586,9 +587,9 @@ def test_the_file_writer_refuses_a_malformed_table_and_writes_none_for_an_empty_
     need_node()
     results, _, wanted = make_results(tmp_path)
     key = next(key for key, expected in wanted.items() if expected)
-    trio = data.load_trio(results / "pal-mnk-ber")
+    trio = frozen.load_trio(results / "pal-mnk-ber")
     items = data.load_items(results, [trio])
-    exalt = data.load_exalt(results, [trio], items.document)
+    exalt = frozen.load_exalt(results, [trio], items.document)
     credit = build.credit_of(trio.meta)
     plain = json.loads(data.site_effects_json(exalt, items.document, credit))
     assert "src" not in plain

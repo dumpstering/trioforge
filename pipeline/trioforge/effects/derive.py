@@ -1,7 +1,7 @@
 """The spells the effects layer reads, as a derived file (``derived/client/effect-spells.json``).
 
 The release build works from committed public data, as it does for ``spells-l50.json``; this file is the other half of the client's spell file that the
-effects layer needs: not only the beneficial buffs that :mod:`trioforge.sources.client_spells` keeps, but every spell a class can cast up to the level cap
+effects layer needs: not only the beneficial buffs that :mod:`trioforge.sources.client_spells` keeps, but every spell a class learns up to the learn limit
 (the layer measures what a class casts, to see which focus touches how much of it) and every spell that has the name of an effect on a wiki item (the
 clicks, procs, worn effects and foci of the catalog, whose spell is found by name).
 
@@ -37,11 +37,11 @@ from trioforge.classes import CLASS_CODES
 from trioforge.sources import client_spells as cs
 from trioforge.sources import client_tables as tables
 
-__all__ = ["CAP", "FILE", "GENERATOR", "effect_names", "generate", "main", "read_rows"]
+__all__ = ["FILE", "GENERATOR", "LEARN_CAP", "effect_names", "generate", "main", "read_rows"]
 
 FILE = "effect-spells.json"
 GENERATOR = f"trioforge.effects.derive {trioforge.__version__}"
-CAP = 50  # the level cap: a spell is kept when some class gets it at or below this level
+LEARN_CAP = 50  # the learn limit of the file: a class spell is kept when some class learns it at or below this level (the cast level of its numbers is another thing, and is the caller's)
 CAST_MS, MANA, RESIST, SKILL = 8, 14, 29, 32  # 0-based columns the other reader does not use
 #: spell names on the wiki that the client spells under another name
 ALIASES = {"Complete Healing": "Complete Heal", "Invisibility versus Animal": "Invisibility versus Animals"}
@@ -61,8 +61,8 @@ def _whole(text: str) -> int:
     return int(float(text)) if text else 0
 
 
-def read_rows(path: str | Path, names: Iterable[str], *, cap: int = CAP) -> list[dict[str, Any]]:
-    """The spells of ``spells_us.txt`` that a class gets at ``cap`` or below, or that are called one of ``names``, sorted by id.
+def read_rows(path: str | Path, names: Iterable[str], *, learn_cap: int = LEARN_CAP) -> list[dict[str, Any]]:
+    """The spells of ``spells_us.txt`` that a class gets at ``learn_cap`` or below, or that are called one of ``names``, sorted by id.
 
     The file is held to the checks of :mod:`trioforge.sources.client_spells`: a row that is not a spell, has too few columns or a width unlike the first row's,
     a repeated id, or no effect slots anywhere in the file is refused, naming the line."""
@@ -93,7 +93,7 @@ def read_rows(path: str | Path, names: Iterable[str], *, cap: int = CAP) -> list
             at = tables.whole(source, number, fields[cs.FIRST_CLASS_LEVEL + position], f"{code} level", high=cs.LARGEST_CLASS_LEVEL)
             if 0 < at < cs.LARGEST_CLASS_LEVEL:
                 levels[code] = at
-        if not (levels and min(levels.values()) <= cap) and fields[cs.NAME] not in wanted:
+        if not (levels and min(levels.values()) <= learn_cap) and fields[cs.NAME] not in wanted:
             continue
         rows.append(
             {
@@ -135,7 +135,7 @@ def generate(client_dir: str | Path, out_dir: str | Path, catalog: str | Path, g
         raise ValueError(f"{cs.SPELLS_FILE}: only {len(rows)} spells for the effects layer, fewer than the {floor} a whole file has")
     texts = {
         FILE: tables.render_json(
-            {"provenance": tables.provenance([record], generated, GENERATOR), "cap": CAP, "catalog_names": sorted(names), "spells": rows}
+            {"provenance": tables.provenance([record], generated, GENERATOR), "cap": LEARN_CAP, "catalog_names": sorted(names), "spells": rows}
         ),  # (the effect names of the catalog the spells were looked for by: a catalog with a name that is not here has an effect that this file has no spell for)
     }
     outputs = [{"file": FILE, "inputs": [cs.SPELLS_FILE], "generated": generated}]

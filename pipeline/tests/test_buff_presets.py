@@ -18,13 +18,13 @@ from pathlib import Path
 
 import pytest
 
+import frozen
 from trioforge.classes import CLASS_CODES
 from trioforge.model import buffs as bf
 from trioforge.model import roles
 from trioforge.model.buffs import Buff, enchanter_preset, group_preset, own_buffs, raid_preset, resolve
 from trioforge.model.items import at_tier
 from trioforge.model.profile import make_profile
-from trioforge.model.tables import load as load_tables
 from trioforge.precompute import grid
 from trioforge.rules import Rules
 from trioforge.solver.model import BuildOptions, build_milp
@@ -33,9 +33,9 @@ from trioforge.solver.solve import solve
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DERIVED = REPO_ROOT / "derived" / "client"
-TABLES = load_tables()
+TABLES = frozen.tables()  # (these tests state facts of level 50: the frozen world's tables and rules)
 RULES = TABLES.rules
-RAW_RULES = json.loads((REPO_ROOT / "rules" / "rules.json").read_text(encoding="utf-8"))
+RAW_RULES = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
 
 SPA = {"STR": 4, "AC": 1, "HP": 69, "HASTE": 11, "MANAREG": 15, "DEX": 5, "STA": 7, "RUN": 3}
 THIRTEEN = list(bf.PRESET_NAMES)

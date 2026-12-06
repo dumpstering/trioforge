@@ -13,6 +13,7 @@ from collections import Counter
 from fractions import Fraction
 from pathlib import Path
 
+import frozen
 import pytest
 from engine_fixture import (
     BEST_KIT,
@@ -162,7 +163,7 @@ def test_the_kit_values_are_those_of_the_equip_now_kits_under_the_views_that_kee
 
 
 def test_the_fixture_is_read_by_the_sites_reader_and_within_the_budgets_of_the_build(made):
-    results = data.load_trio(TRIO_FOLDER)
+    results = frozen.load_trio(TRIO_FOLDER)
     table = data.load_items(RESULTS, [results])
     assert results.bundle.raw == made[TRIO_FOLDER / "engine-l50.json"].encode("utf-8")
     assert table.raw == made[RESULTS / "items.json"].encode("utf-8")

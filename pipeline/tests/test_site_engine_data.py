@@ -25,6 +25,7 @@ import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
+import frozen
 import pytest
 
 from trioforge.export import browser
@@ -39,7 +40,7 @@ BUNDLE = f"{SLUG}/engine-l50.json"
 
 @pytest.fixture(scope="module")
 def results():
-    return data.load_trio(RESULTS / SLUG)
+    return frozen.load_trio(RESULTS / SLUG)
 
 
 @pytest.fixture(scope="module")
@@ -60,7 +61,7 @@ def scratch(tmp_path):
         path.write_text(json.dumps(document), encoding="utf-8")
 
     def load():
-        return data.load_items(root, [data.load_trio(root / SLUG)])
+        return data.load_items(root, [frozen.load_trio(root / SLUG)])
 
     return SimpleNamespace(root=root, edit=edit, load=load)
 
@@ -298,7 +299,7 @@ def test_an_item_the_shards_never_show_may_differ_from_everything_else(scratch):
 
 def test_a_table_is_checked_against_every_trio_of_the_folder(scratch):
     """The table is one for the folder, so a second trio's items are held to it as well: a trio of another release is refused."""
-    first = data.load_trio(scratch.root / SLUG)
+    first = frozen.load_trio(scratch.root / SLUG)
     other = dataclasses.replace(first, meta=dataclasses.replace(first.meta, slug="pal-shd-ber", data_tag="data-2026-10-20"))
     with pytest.raises(data.ResultsError, match=r"items\.json.*data_release"):
         data.load_items(scratch.root, [first, other])
@@ -359,7 +360,7 @@ def test_a_bundle_and_a_table_made_from_other_inputs_are_refused_and_the_trio_to
 
 
 def test_every_trio_that_was_made_from_other_inputs_is_named(scratch):
-    first = data.load_trio(scratch.root / SLUG)
+    first = frozen.load_trio(scratch.root / SLUG)
     stale_bundle = dataclasses.replace(first.bundle, document={**first.bundle.document, "inputs": "0" * 64})
     other = dataclasses.replace(first, meta=dataclasses.replace(first.meta, slug="pal-shd-ber"), bundle=stale_bundle)
     third = dataclasses.replace(first, meta=dataclasses.replace(first.meta, slug="war-rog-ber"), bundle=stale_bundle)

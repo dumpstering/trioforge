@@ -9,8 +9,11 @@ reads
 * the wiki cache (``manifest.json``, ``raw/members.json`` and ``raw/batch-*.json.gz`` of one fetch, see
   :mod:`trioforge.sources.eqlwiki`), which must be a finished fetch;
 * the client extract (``derived/client``: ``zones.json`` and the manifest that ties it to the game files);
-* ``derived/quests.json`` and the hand-written rules ``rules/zone-aliases.json``, ``rules/hand-lists.json``
-  and (when it exists) ``rules/community-seen.json``;
+* ``derived/quests.json`` and the hand-written rules ``rules/zone-aliases.json``, ``rules/hand-lists.json``,
+  ``rules/held.json`` (the zones and items held out of every kit until their numbers are real, see
+  :class:`trioforge.data.evidence.HeldLists`: it acts only on a zone the client flags, so a client that does not
+  flag them leaves the catalog as it was) and (when it exists) ``rules/community-seen.json``. The provenance records the SHA-256 of each rules file's bytes, but of the held list a hash of what it holds
+  (:func:`held_content_sha256`: the zone ids, the era tags and the item keys with their seals), so a note mended on that list changes nothing in the catalog;
 
 and writes, all or nothing, into ``--out``:
 
@@ -95,17 +98,17 @@ from trioforge.community import CommunityError, read_document
 from trioforge.data.evidence import (
     LEVELS,
     NOT_HIDING_CODES,
-    Context,
     EvidenceError,
     HandLists,
+    HeldLists,
     QuestTable,
     Report,
-    ambiguous_names,
     classify,
+    context_for,
     is_known_zone,
     load_aliases,
     load_hand_lists,
-    out_of_era_names,
+    load_held_lists,
     title_key,
 )
 from trioforge.data.jsonio import JsonFileError, load_strict, render
@@ -319,6 +322,25 @@ def _file_sha256(path: Path) -> str:
         for block in iter(lambda: handle.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+#: what the provenance record of ``rules/held.json`` says its hash is of (:func:`held_content_sha256`)
+HELD_HASH_OF = "zone ids, era tags, item keys and seals"
+
+
+def held_content_sha256(held: HeldLists) -> str:
+    """The SHA-256 of what a held list holds, which is what the provenance records for ``rules/held.json`` in place of the file's bytes.
+
+    The ladder reads three things of the list: the held zone ids, the era tags (in the form of :func:`trioforge.data.evidence.era_key`) and the item keys, and it writes the seal of an entry into the evidence of the
+    item that the key holds. Those are in the hash, in one canonical text: sorted, compact, ASCII, hashed as UTF-8. No note, name, source or date of an entry is in it, nor is the file's version (the record
+    carries that as its date), so mending a note changes neither the hash nor the catalog. The hash is made from the list the build gave the ladder, not from a second reading of the file."""
+    canonical = json.dumps(
+        {"eras": sorted(held.eras), "items": sorted([key, entry["seal"]] for key, entry in held.items.items()), "zones": sorted(held.zone_ids)},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _need_file(path: Path, what: str) -> Path:
@@ -782,6 +804,7 @@ def build_catalog(
     try:
         aliases = load_aliases(_need_file(rules / "zone-aliases.json", "rules/zone-aliases.json"), zone_ids=client.ids)
         hand = load_hand_lists(_need_file(rules / "hand-lists.json", "rules/hand-lists.json"))
+        held = load_held_lists(_need_file(rules / "held.json", "rules/held.json"), zone_ids=client.ids)
     except EvidenceError as error:
         raise BuildError(f"{error.source}: {len(error.problems)} problem(s), first: {error.problems[0]}") from error
     quests_doc = _load_json(quests_file, "derived/quests.json")
@@ -818,18 +841,22 @@ def build_catalog(
     keys = [item["key"] for item in items]
     if len(set(keys)) != len(keys):
         raise BuildError("two pages give the same item key")
+    stale = sorted(key for key in held.items if key not in set(keys))
+    if stale:  # (a page that was renamed or removed leaves a key that holds nothing: the build says so before the catalog is made, and not when the tests or the release check read it)
+        listed = ", ".join(stale[:10]) + (f" and {len(stale) - 10} more" if len(stale) > 10 else "")
+        raise BuildError(f"rules/held.json: the held list names {len(stale)} item{'' if len(stale) == 1 else 's'} that no item of the catalog has: {listed}")
     item_types = assign_item_types(items, hand)
 
-    context = Context(
+    context = context_for(
+        items,
         flagged=client.flagged,
         aliases=aliases,
         hand=hand,
         quests=quests,
+        held=held,
         seen_keys=seen,
         community_keys=community,
-        catalog_keys_allowed=frozenset(catalog_keys_allowed),
-        out_of_era_names=out_of_era_names(items, hand),
-        ambiguous_names=ambiguous_names(items),
+        catalog_keys_allowed=catalog_keys_allowed,
     )
     report = Report()
     for item in items:
@@ -848,6 +875,7 @@ def build_catalog(
         {"file": "derived/quests.json", "sha256": _file_sha256(quests_file), "date": _first_input_date(quests_doc, generated)},
         {"file": "rules/zone-aliases.json", "sha256": _file_sha256(rules / "zone-aliases.json"), "date": _version_of(rules / "zone-aliases.json", generated)},
         {"file": "rules/hand-lists.json", "sha256": _file_sha256(rules / "hand-lists.json"), "date": _version_of(rules / "hand-lists.json", generated)},
+        {"file": "rules/held.json", "sha256": held_content_sha256(held), "hash_of": HELD_HASH_OF, "date": _version_of(rules / "held.json", generated)},
     ]  # fmt: skip
     if eqlt is not None:
         for zone in eqlt.zones:  # (one record for each zone page; the hash is that of the whole fetch: the zone pages and the item pages)
@@ -1000,7 +1028,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, help="output folder (default derived/, or build/catalog-with-seen/ with --seen)")
     parser.add_argument("--seen", type=Path, help="private seen-flags file: CI and private previews only, never derived/")
     parser.add_argument("--quests", type=Path, help="derived/quests.json")
-    parser.add_argument("--rules", type=Path, help="the folder with zone-aliases.json and hand-lists.json (default rules/)")
+    parser.add_argument("--rules", type=Path, help="the folder with zone-aliases.json, hand-lists.json and held.json (default rules/)")
     parser.add_argument("--date", type=iso_date, help="generation date, YYYY-MM-DD (default: today in UTC)")
     parser.add_argument("--workers", type=int, help="parser processes (default up to 4; 0 = no time limit, in this process)")
     parser.add_argument("--timeout", type=float, default=PAGE_TIMEOUT, help="seconds one page may take (default 10)")

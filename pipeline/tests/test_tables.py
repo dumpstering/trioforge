@@ -39,7 +39,7 @@ def test_the_default_root_is_the_repository(real):
 def test_the_rules_and_the_races_are_the_repository_files(real):
     assert isinstance(real.rules, rules_module.Rules)
     assert real.rules.version == rules_module.load().version
-    assert real.rules.get("level.current") == 50
+    assert real.rules.get("level.current") == 55
     assert [race["code"] for race in real.races["races"]][:3] == ["HUM", "BAR", "ERU"]
     assert [klass["code"] for klass in real.races["classes"]] == CLASS_CODES
 

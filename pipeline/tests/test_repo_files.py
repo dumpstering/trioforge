@@ -615,7 +615,7 @@ def test_python_job_installs_the_hashed_lock_and_runs_pytest():
     ]
 
 
-FIXTURES_COMMAND = "python -m trioforge.export.fixtures --out build/fixtures --seed 20261014"
+FIXTURES_COMMAND = "python -m trioforge.export.fixtures --out build/fixtures --seed 20261014 --root fixtures/frozen-level-50 --catalog fixtures/frozen-level-50/derived/catalog.json"
 
 
 def test_js_job_installs_from_the_lockfile_without_scripts_and_runs_the_tests():
@@ -1562,3 +1562,44 @@ def test_the_documents_of_the_repository_name_no_private_document_and_quote_no_c
         for needle in ("answer" + " key", "the report of Part", "i dont care"):
             assert needle not in text, (path.name, needle)
     assert "the owner's decision of 2026-11-22" in (ROOT / "docs" / "DECISIONS.md").read_text(encoding="utf-8")
+
+
+# ---- the address of the site ----------------------------------------------------------------------------------------------------------------------
+
+# The site's address is https://trioforge.app. The address it had on the host that served it first is in two places only: a dated line of the runbook's log of what the checks
+# did (history), and the longest link a search box must take, which is a sample of a long link and is longer for the older, longer address. Every part is joined, so that this
+# file is no third place.
+OLD_HOST = "trioforge." + "pages" + ".dev"
+
+
+LONG_LINK_SAMPLES = {
+    "pipeline/tests/test_site_home.py": "longest = ",
+    "tests-js/picker.test.mjs": "const longest = ",
+}
+
+
+def _old_address_is_allowed(name: str, line: str) -> bool:
+    if name == "docs/runbook-weekly.md":
+        return re.match(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z ", line) is not None  # a line of the log of the checks
+    return name in LONG_LINK_SAMPLES and line.lstrip().startswith(LONG_LINK_SAMPLES[name])
+
+
+def test_the_old_address_of_the_site_and_a_preview_address_are_in_no_committed_file_but_a_history_line_and_a_sample_of_a_long_link():
+    try:
+        listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True, timeout=120).stdout.split(b"\0")
+    except (OSError, subprocess.SubprocessError):
+        pytest.skip("git is not available or this is not a git work tree")
+    preview = re.compile(r"[A-Za-z0-9-]+\." + re.escape(OLD_HOST), re.IGNORECASE)  # an address of a preview of a branch: <branch>.trioforge.<host>
+    found = []
+    for raw in filter(None, listed):
+        name = raw.decode("utf-8", "replace")
+        try:
+            text = (ROOT / name).read_bytes().decode("utf-8", "replace")
+        except OSError:
+            continue
+        for number, line in enumerate(text.split("\n"), 1):
+            if OLD_HOST not in line.lower():
+                continue
+            if preview.search(line) or not _old_address_is_allowed(name, line):
+                found.append(f"{name}:{number}")
+    assert found == [], "the old address of the site, or a preview address, in a committed file"

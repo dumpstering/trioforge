@@ -71,9 +71,9 @@ export function finishSlots(run, swaps = {}) {
     place,
     index,
     current: run.request.kit[index],
-    swaps: (swaps[index] ?? []).map(({ ident, delta }) => {
+    swaps: (swaps[index] ?? []).map(({ ident, delta, belowHaste }) => {
       const change = exact(delta);
-      return { ident, delta: change.text, deltaValue: change.number };
+      return { ident, delta: change.text, deltaValue: change.number, ...(belowHaste === undefined ? {} : { belowHaste }) }; // (belowHaste: true is the mark of a swap that does not wear the best haste the visitor owns)
     }),
   }));
   deliver(run, { mode: "every-slot", rows, elapsedMs: 4 }, { mode: "every-slot", owned: run.request.owned, tierMode: run.request.tierMode, kit: run.request.kit, limit: run.request.limit });
@@ -238,6 +238,7 @@ export const slotsDrawn = () =>
       delta: li.querySelector(".delta")?.textContent ?? null,
       have: li.querySelector(".swap-have")?.textContent ?? null,
       get: li.querySelector(".swap-get")?.textContent ?? null,
+      ...(li.querySelector(".swap-haste") === null ? {} : { haste: li.querySelector(".swap-haste").textContent }), // (only a swap that says it does not wear the best haste has this, so a swap without the mark reads as it did)
     })),
   }));
 

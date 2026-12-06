@@ -27,13 +27,14 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+import frozen
 import solver_helpers as H
 from trioforge import rules as rules_module
 from trioforge.data.normalize import validate_item
 from trioforge.model import items
 from trioforge.model.items import ItemVec, WeaponVec, at_tier
 
-RULES = rules_module.load()
+RULES = frozen.rules()  # (the tests of the tiers state numbers of level 50: the frozen world's rules)
 
 CLASS_CODES = "WAR CLR PAL RNG SHD DRU MNK BRD ROG SHM NEC WIZ MAG ENC BST BER".split()
 STAT_KEYS = "AC STR STA AGI DEX WIS INT CHA HP MANA END ATK HPREG MANAREG ENDREG".split()
@@ -83,7 +84,7 @@ def weapon(skill="1H Slashing", dmg=20, delay=30, bonus=None):
 
 def rules_with(changes):
     """The real rules with some values replaced: ``{rule id: new value}``."""
-    data = json.loads(rules_module.RULES_PATH.read_text(encoding="utf-8"))
+    data = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
     for rule in data["rules"]:
         if rule["id"] in changes:
             rule["value"] = changes[rule["id"]]

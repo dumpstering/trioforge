@@ -325,6 +325,7 @@ class TrioApp {
     this.base = root.dataset.base;
     this.hastePerTier = Number(root.dataset.hasteTier); // the step of worn haste a tier (the rule's, as the build read it), for the chip of an item of an answer of the optimizer
     this.release = root.dataset.release ?? null; // the data release the page was built for
+    this.rulesVersion = root.dataset.rulesVersion ?? null; // the rules version it was made under (a remote build stamps it, no other build does): the files the page reads that say theirs are held to it
     this.reportBase = null; // the address of the link that reports a problem, as the build wrote it
     this.shards = new Map(); // "strict-own" -> Promise<Shard>
     this.settled = new Set(); // the names of the shards that have loaded (a name in `shards` may be a request still on its way)
@@ -697,6 +698,7 @@ class TrioApp {
             win: this.win,
             fetch: this.fetchJson,
             release: this.release,
+            rulesVersion: this.rulesVersion,
             effectsUrl: effects,
             exaltUrl: exalt,
             view: () => this.exaltShown,
@@ -991,6 +993,7 @@ class TrioApp {
             win: this.win,
             fetch: this.fetchJson,
             release: this.release,
+            rulesVersion: this.rulesVersion,
             files: files.slice(),
             onUpdated: () => this.dataUpdated(),
             reload: () => this.reload(),

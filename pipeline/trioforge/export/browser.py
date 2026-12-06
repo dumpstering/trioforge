@@ -165,13 +165,13 @@ from trioforge.model import formulas as fm
 from trioforge.model import items as item_model
 from trioforge.model import roles, weapons
 from trioforge.model import procs as procs_module
-from trioforge.model.buffs import BUFF_SETS, COMPONENTS, BuffSet, buffsets
+from trioforge.model.buffs import BUFF_SETS, COMPONENTS, HASTE_BUFF_SETS, HASTE_SUFFIX, BuffSet, keyed_buffsets
 from trioforge.model.formulas import fr
-from trioforge.model.items import SLOT_GROUPS, at_tier
+from trioforge.model.items import SLOT_GROUPS, at_tier, counted_bonus
 from trioforge.model.profile import EVIDENCE_LEVELS, Profile, haste_caps, make_profile
-from trioforge.model.tables import REPO
 from trioforge.model.tables import load as load_tables
 from trioforge.precompute import grid, shards
+from trioforge.sources.client_spells import known_spells
 from trioforge.sources.client_tables import commit_files
 
 __all__ = [
@@ -210,10 +210,6 @@ BUNDLE_FIELDS = (
     "version", "data_release", "rules_version", "trio", "level", "profile_common", "evidence_levels", "races", "roles", "buffs",
     "buff_table", "buff_table_haste", "procs", "constants", "monk_bins", "tier_rules", "weapon_rules", "weight_groups", "regen_ratios",
 )  # fmt: skip
-#: the end of the key of a buff set that keeps the haste of the spells (``own+haste``): what the page's "I have a haste spell" solves and shows a kit with
-HASTE_SUFFIX = "+haste"
-#: the keys of the buff sets that keep the haste of the spells, one beside each of :data:`BUFF_SETS`, in the same order
-HASTE_BUFF_SETS = tuple(f"{key}{HASTE_SUFFIX}" for key in BUFF_SETS)
 #: the blocks of a bundle in which every number is a reduced ``"p/q"`` string (no bare number; see "Rationals" above)
 EXACT_BLOCKS = ("constants", "monk_bins", "tier_rules", "weapon_rules", "weight_groups", "regen_ratios")
 #: the fields of the item table, in order
@@ -269,7 +265,7 @@ ITEM_DEFAULTS: dict[str, Any] = {
     "owned_only": False,
 }
 
-_PROFILE_FIELDS = ("format", *(field.name for field in dataclasses.fields(Profile)))
+_PROFILE_FIELDS = ("format", *(field.name for field in dataclasses.fields(Profile) if field.name != "reincarnations"))  # (the bundle is for a player who has not reincarnated: the profile's JSON has no such key)
 _RACE_FIELDS = ("race", "naked", "iksar_ac")
 _ROLE_FIELDS = ("role", "weights", "setups", "stance")
 _BUFF_FIELDS = ("buff_totals", "spell_haste")
@@ -643,8 +639,7 @@ def bundle(
     if procs is not None and tuple(procs.trio) != tuple(codes):
         raise ValueError(f"procs: the table is for {'-'.join(procs.trio)}, not for {'-'.join(codes)}")
     rules = tables.rules if rules is None else rules
-    sets = buffsets(codes, level, spells, rules, BUFF_SETS)  # (no spell haste in them while the rule haste.assume_spell is false)
-    sets.update({f"{key}{HASTE_SUFFIX}": made for key, made in buffsets(codes, level, spells, rules, BUFF_SETS, spell_haste=True).items()})  # (their twins keep it)
+    sets = keyed_buffsets(codes, level, spells, rules)  # (no spell haste in the four while the rule haste.assume_spell is false; their twins keep it)
     pools = _solve_pools(catalog, codes, rules, _seen_keys(seen))
     races = grid.race_order(codes, tables)
     # (the Ranged role plays the bow and nothing else: it is offered when the widest pool, the wiki one, has a bow that a class of the trio can shoot; with no pool to read it is not)
@@ -933,7 +928,10 @@ def _record(item: Mapping[str, Any], aliases: list[str], rules: Any, seen: froze
     record["weight10"] = vec.weight10 if vec.weight_known else None
     weapon = item.get("weapon")
     if weapon is not None:
-        record["weapon"] = {name: weapon[name] for name in ("skill", "dmg", "delay", "bonus")}
+        record["weapon"] = {
+            "skill": weapon["skill"], "dmg": weapon["dmg"], "delay": weapon["delay"],
+            "bonus": counted_bonus(weapon["bonus"], rules),  # (the number the page lists only where the rules count it: the item table of a build for the live rules carries none)
+        }  # fmt: skip
     if item.get("item_type") is not None:
         record["item_type"] = item["item_type"]
         record["item_type_source"] = item.get("item_type_source")
@@ -1063,12 +1061,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--out", required=True, type=Path, help="the folder to write into (bundles/ and items.json)")
     parser.add_argument("--trio", action="append", help="a trio such as pal-mnk-ber; repeat it (default pal-mnk-ber)")
-    parser.add_argument("--level", type=int, help="the character level (default: the current level of the rules)")
+    parser.add_argument("--level", type=int, help="the character level: the current level of the rules of --root, which is the default (any other is refused)")
     parser.add_argument(
         "--catalog", type=Path,
         help="the catalog file (default: $TRIOFORGE_CATALOG, else derived/catalog.json of --root, else the one of the main checkout of its git)",
     )
-    parser.add_argument("--root", type=Path, default=REPO, help="the repository with derived/ and rules/")
+    parser.add_argument("--root", required=True, type=Path, help="the folder with derived/ and rules/ that the bundles are made from (no default: a bundle is made for the level of the rules it reads)")
     return parser
 
 
@@ -1083,13 +1081,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         tables = load_tables(args.root)
         rules = tables.rules
-        level = rules.get("level.current") if args.level is None else args.level
+        level = rules.get("level.current")
+        if args.level is not None and args.level != level:
+            # (the library function `bundle` takes any level the rules have values for, and a fixture generator may ask it for one; the command makes the bundle of its rules' own level and no other)
+            raise ValueError(f"--level {args.level} is not the level of the rules of --root ({level}): a bundle is made for the level of the rules it reads")
         trios = [grid.parse_trio(text) for text in (args.trio or ["pal-mnk-ber"])]
         catalog_path = args.catalog if args.catalog is not None else grid.find_catalog(args.root)
         if catalog_path is None:
             raise ValueError("no catalog found; build one or pass --catalog")
         document = load_strict(catalog_path)
-        spells = load_strict(args.root / "derived" / "client" / f"spells-l{level}.json")
+        spells = known_spells(args.root / "derived" / "client", rules, level)  # (the spells the character of the level knows)
         version = document.get("version") if isinstance(document, dict) else None
         release = f"data-{version}" if isinstance(version, str) else None
         effect_spells = args.root / "derived" / "client" / "effect-spells.json"

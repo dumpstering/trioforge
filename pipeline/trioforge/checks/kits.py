@@ -2,7 +2,7 @@
 
 ::
 
-    PYTHONPATH=pipeline python -m trioforge.checks.kits --results build/results [--json out.json] [--gate] [--expected cases.json] [--no-named]
+    PYTHONPATH=pipeline python -m trioforge.checks.kits --results build/results --root . [--json out.json] [--gate] [--expected cases.json] [--no-named]
 
 It reads the precompute output of every trio (:mod:`trioforge.checks.results` says which scenario of a trio is its kit: the default race, the best weapon setup, the wiki
 pool, the own buffs; one kit for each trio, role and tier), runs every check on every kit, and prints, for each check, how many kits pass, fail or are not applicable
@@ -70,16 +70,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from trioforge import rules as rules_module
 from trioforge.checks import expected as expected_module
 from trioforge.checks import exchange
 from trioforge.checks.families import ARMOUR_SLOTS, MIN_SET_ITEMS, armour_classes, is_robe, set_stems
 from trioforge.checks.results import PLACE_NAMES, ItemTable, Kit, Results, ResultsError
 from trioforge.data import races as races_module
-from trioforge.data.jsonio import load_strict
 from trioforge.model import roles as roles_module
 from trioforge.model import tables as tables_module
 from trioforge.model.buffs import assumes_spell_haste, buffsets
 from trioforge.model.items import SLOT_INSTANCES, ItemVec
+from trioforge.sources.client_spells import known_spells
 
 __all__ = [
     "CHECKS",
@@ -208,16 +209,33 @@ def _round(value: float | None) -> float | int | None:
 
 
 class Context:
-    """The item table of a results folder with the facts that the checks derive from it once: the armour classes, the set stems, the rules and the race table."""
+    """The item table of a results folder with the facts that the checks derive from it once: the armour classes, the set stems, the rules and the race table. The rules are the item table's; the model's
+    tables, the race table and the client's spell files are those of ``tables_root`` (a folder laid out like the checkout), which the caller names: the checks read no root of their own.
 
-    def __init__(self, results: Results, *, min_set_items: int = MIN_SET_ITEMS) -> None:
+    Which check guards which path:
+
+    * **A caller that gives the results rules of its own and a tables root of another** (a library caller or a test: ``Results(folder, rules=...)`` and ``Context(results, root)``) is the path the world check guards. The
+      rules of the item table and the rules of the tables root must be one world (:func:`trioforge.rules.world_difference`: the same ``level.current``, both read strictly or both not), or the context is refused.
+    * **The command** (:func:`main`) reads the rules of the results and the tables root from the same ``--root`` (``rules/rules.json``), so the world check there compares a document with itself and refuses nothing.
+      What refuses results of another world on that path is, for the level, :meth:`require_level`, which every valuation of a kit asks first (:meth:`evaluate`, :meth:`buff_totals` and the exchange rates of
+      :mod:`trioforge.checks.exchange`): a kit that names a level other than the rules' is refused when it is valued; and, for the version of the rules, :meth:`Results.rules_mismatch`, which compares the rules version
+      the results say with this checkout's and does not refuse: it sets :attr:`other_rules`, the command prints a warning and skips the named cases, and ``--gate`` exits 2.
+    * Neither says whether the results were made from the files of this root: a folder of the same level and the same rules version is taken as it is."""
+
+    def __init__(self, results: Results, tables_root: Path | str, *, min_set_items: int = MIN_SET_ITEMS) -> None:
         self.table: ItemTable = results.table
         self.rules = self.table.rules
+        self.tables_root = Path(tables_root)
+        self.tables = tables_module.load(self.tables_root)
+        difference = rules_module.world_difference(self.rules, self.tables.rules)
+        if difference is not None:
+            what, mine, theirs = difference
+            raise ResultsError(f"the rules of the item table of the results have {what} {mine}, and the rules of the tables root have {theirs}: they are two worlds")
         self.armour = armour_classes(self.table, min_items=min_set_items)
         self.stems = set_stems(self.table)
         self.cap = int(self.rules.get("stats.hard_cap"))
         self.knee = int(self.rules.get("stats.knee"))
-        self.race_data = races_module.load()
+        self.race_data = self.tables.races
         self._relevant: dict[tuple[tuple[str, ...], str], frozenset[str]] = {}
         self._best_ac: dict[tuple[Any, ...], int] = {}
         self._best_gear: dict[tuple[Any, ...], int] = {}
@@ -226,6 +244,12 @@ class Context:
 
     def name(self, key: str) -> str:
         return self.table.records[key].name
+
+    def require_level(self, kit: Kit) -> None:
+        """Refuse a kit that is not for the level of the rules (``level.current`` of the tables root): its numbers were made for another level, and nothing here values it by the rules of this one."""
+        level = self.tables.rules.get("level.current")
+        if kit.level != level:
+            raise ResultsError(f"{kit.slug} {kit.role} +{kit.tier}: the kit is for level {kit.level}, and the rules the checks value it by are for level {level}")
 
     def naked(self, kit: Kit) -> dict[str, int]:
         """The attributes of the character before any gear and buff: the race and the three class modifiers."""
@@ -236,18 +260,18 @@ class Context:
 
     def buff_totals(self, kit: Kit) -> Mapping[str, Any]:
         """The totals of the own buffs of the kit (the ones always on and the optional ones its shard names): ``BuffSet.totals``."""
+        self.require_level(kit)
         key = (kit.trio, kit.level)
         if key not in self._buffsets:
-            path = tables_module.REPO / "derived" / "client" / f"spells-l{kit.level}.json"
             try:
-                spells = load_strict(path)
+                spells = known_spells(self.tables_root / "derived" / "client", self.rules, kit.level)
                 here = assumes_spell_haste(self.rules)
                 # the buffs a kit's shard names are from the own buffs of the rule of this checkout; for a folder made with other rules (a release before the spell-haste rule has the
                 # spell haste in its sets) the other flavour is tried second. For a folder of the current rules no such fallback: a buff that is not in the set is an error
                 flavours = (here, not here) if self.other_rules else (here,)
                 self._buffsets[key] = tuple(buffsets(kit.trio, kit.level, spells, self.rules, ("own",), spell_haste=flavour)["own"] for flavour in flavours)
             except (OSError, ValueError) as error:
-                raise ResultsError(f"the buffs of {kit.slug} at level {kit.level} cannot be made: {path.name} ({type(error).__name__})") from None
+                raise ResultsError(f"the buffs of {kit.slug} at level {kit.level} cannot be made: the spell file of the level ({type(error).__name__})") from None
         missing = None
         for buffset in self._buffsets[key]:
             try:
@@ -347,6 +371,7 @@ class Context:
 
     def evaluate(self, kit: Kit) -> dict[str, Outcome]:
         """The outcome of every check (:data:`CHECKS` by id) for one kit."""
+        self.require_level(kit)
         worn = [(place, key, self.table.vec(key, kit.tier)) for place, key in kit.worn()]
         out: dict[str, Outcome] = {}
         out.update(self._k1(kit, worn))
@@ -710,6 +735,7 @@ def _parser() -> argparse.ArgumentParser:
         description="Score the kits of a results folder against the checks K1 to K11, and print how many pass, fail or do not apply, by role and tier.",
     )
     parser.add_argument("--results", required=True, type=Path, help="the results folder (a precompute output: one folder for each trio, and items.json)")
+    parser.add_argument("--root", required=True, type=Path, help="the folder with the rules/ and derived/client/ the kits are valued by (no default: the kits are valued by the world of the rules they are given)")
     parser.add_argument("--json", type=Path, metavar="FILE", help="write the whole scoreboard as JSON to FILE")
     parser.add_argument(
         "--gate", action="store_true",
@@ -754,8 +780,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         from trioforge.checks import named  # the named cases read the kits again, by trio
 
-        results = Results(args.results)
-        context = Context(results)
+        results = Results(args.results, rules=rules_module.load(args.root / "rules" / "rules.json"))
+        context = Context(results, args.root)
         board = Scoreboard(context)
         for kit in results.all_kits():
             board.add(kit)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 
+import frozen
 import pytest
 from site_helpers import parse
 from test_site_content import render_trio
@@ -20,7 +21,7 @@ from trioforge.model.tables import REPO
 from trioforge.site import build, content, data, view
 
 RESULTS = REPO / "fixtures" / "site" / "results"
-RULES = REPO / "rules" / "rules.json"
+RULES = frozen.RULES_FILE  # (the fixture results were made with the frozen rules)
 CONTRACT = REPO / "fixtures" / "site" / "contract" / "trio-main.html"
 
 
@@ -31,14 +32,14 @@ class World:
 @pytest.fixture(scope="module")
 def world():
     w = World()
-    w.results = data.load_trio(RESULTS / "pal-mnk-ber")
+    w.results = frozen.load_trio(RESULTS / "pal-mnk-ber")
     table = json.loads((RESULTS / "items.json").read_text(encoding="utf-8"))
     w.rules = rules_module.load(RULES)
     w.vecs = view.tier_vecs({browser.record_key(r): r for r in table["items"]}, table["defaults"], w.rules)
     w.book = content.load_rulebook(RULES)
     w.pages = frozenset(build.item_page_keys(table))
-    caps = view.trio_caps(w.results.meta.trio, w.results.meta.level, w.rules)
-    w.page = view.trio_page(w.results, w.book, caps, w.pages, w.vecs)
+    caps = view.trio_caps(w.results.meta.trio, w.results.meta.level, w.rules, frozen.ROOT)
+    w.page = frozen.trio_page(w.results, w.book, caps, w.pages, w.vecs)
     w.html = render_trio(w.page, w.book)
     return w
 

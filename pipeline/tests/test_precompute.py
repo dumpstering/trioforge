@@ -34,7 +34,10 @@ from types import SimpleNamespace
 
 import highspy
 import pytest
+import frozen
+import levels as levels_module
 from after_an_add import AfterAnAdd
+from precompute_items import ZONE, make_item, weapon  # (the other tests take these names from here)
 
 from trioforge import precompute as pc
 from trioforge.data import catalog as catalog_module
@@ -58,9 +61,9 @@ from trioforge.solver.solve import ExactnessError
 
 TRIO = ("PAL", "MNK", "BER")
 SLUG = "pal-mnk-ber"
-TABLES = load()
+TABLES = frozen.tables()  # (a run of this module is made in the frozen level-50 world, and the numbers written here are its: the live files are free to move to another level)
 RULES = TABLES.rules
-SPELLS = json.loads((REPO / "derived" / "client" / "spells-l50.json").read_text(encoding="utf-8"))
+SPELLS = json.loads(frozen.spells().read_text(encoding="utf-8"))
 TINY_GRID = {"races": ("OGR", "TRL"), "roles": ("tank",), "tiers": (0, 4)}
 TINY = {**TINY_GRID, "robustness": False}  # the robustness module is tested on its own
 # What the tiny grid holds. Every item of the invented catalog is a wiki item, so without seen flags the strict pool is empty and
@@ -69,41 +72,9 @@ TINY_STRICT_CHUNKS = 2 * 2 * 2  # buff sets x setups x tiers
 TINY_WIKI_CHUNKS = 2 * 3 * 2
 TINY_CHUNKS = TINY_STRICT_CHUNKS + TINY_WIKI_CHUNKS  # 20: a chunk is one view and holds both races
 TINY_SCENARIOS = 2 * TINY_CHUNKS  # 40
-ZONE = "Test Zone"
 
 
 # ---- an invented catalog -------------------------------------------------------------------------------------------
-
-
-def make_item(
-    key, name, slots, *, classes=("ALL",), stats=None, sv=None, weight=1.0, weapon=None, item_type=None, flags=(),
-    deity=None, level="wiki", more_reasons=(), tier_rule="drop", sources=None, races=("ALL",),
-):
-    """A catalog item in the shape of ``catalog-item.schema.json`` (with the ``evidence`` the builder adds)."""
-    if level in ("strict", "wiki"):
-        reasons = [{"code": f"live-source:{ZONE}", "seal": "client", "text": "A source in a live test zone."}]
-    elif level == "disputed":
-        reasons = [{"code": "out-of-era-tag-live-zone", "seal": "player", "text": "An out-of-era tag in a live zone."}]
-    else:
-        reasons = [{"code": "zones-not-in-eql", "seal": "client", "text": "No drop zone is part of EQL."}]
-    reasons += [{"code": code, "seal": "model", "text": "A reason."} for code in more_reasons]
-    if deity:
-        reasons.append({"code": "not-for-default-kits", "seal": "model", "text": "Deity-locked."})
-    return {
-        "key": key, "name": name, "wiki": {"pageid": int(key[1:]), "revid": 1, "title": name}, "slots": list(slots),
-        "classes": list(classes), "races": list(races), "deity": deity, "flags": list(flags), "stats": dict(stats or {}),
-        "sv": dict(sv or {}), "weight": weight, "size": "SMALL", "item_type": item_type,
-        "item_type_source": "statsblock" if item_type else None, "weapon": weapon,
-        "container_capacity": None, "instrument_mods": {}, "effects": [], "required_level": None,
-        "recommended_level": None,
-        "sources": sources or {"drops": [{"zone": ZONE, "npcs": [f"a {name} keeper"]}], "sold_by": [], "quests": [], "crafted": []},
-        "categories": [], "era_tags": [], "lucy_img_id": None, "tier_rule": tier_rule, "parse_warnings": [],
-        "parse_warnings_overflow": 0, "evidence": {"level": level, "reasons": reasons},
-    }  # fmt: skip
-
-
-def weapon(skill, dmg, delay, bonus=None):
-    return {"skill": skill, "dmg": dmg, "delay": delay, "bonus": bonus}
 
 
 CATALOG = [
@@ -158,14 +129,15 @@ def write_seen(path, keys):
     return path
 
 
-def small_world(root):
+def small_world(root, source=REPO):
     """A copy of the tables in which only the Ogre and the Troll are playable: ``root`` is a ``tables_root`` for ``pc.run``. The whole grid of a
-    trio in it (2 races instead of 15) is a few seconds of solving, so that a run which narrows nothing can be made in a test."""
-    root = Path(root)
+    trio in it (2 races instead of 15) is a few seconds of solving, so that a run which narrows nothing can be made in a test. The tables are the checkout's, or
+    those of ``source`` (a root laid out like it: the frozen level-50 root, for a test whose results meet the committed fixtures)."""
+    root, source = Path(root), Path(source)
     (root / "rules").mkdir(parents=True, exist_ok=True)
     for name in ("rules.json", "races.json"):
-        shutil.copy(REPO / "rules" / name, root / "rules" / name)
-    shutil.copytree(REPO / "derived" / "client", root / "derived" / "client", dirs_exist_ok=True)
+        shutil.copy(source / "rules" / name, root / "rules" / name)
+    shutil.copytree(source / "derived" / "client", root / "derived" / "client", dirs_exist_ok=True)
     races = read(root / "rules" / "races.json")
     for race in races["races"]:
         race["active"] = race["code"] in ("OGR", "TRL")
@@ -251,7 +223,7 @@ def tiny(tmp_path_factory):
     root = tmp_path_factory.mktemp("tiny")
     catalog = write_catalog(root / "catalog.json")
     out = root / "out"
-    summary = pc.run(SLUG, out, catalog=catalog, processes=1, **TINY)
+    summary = frozen.precompute(SLUG, out, catalog=catalog, processes=1, **TINY)
     return SimpleNamespace(root=root, catalog=catalog, out=out, dir=out / SLUG, summary=summary)
 
 
@@ -494,7 +466,7 @@ def test_items_with_quest_labels_and_foraged_zones_go_through_a_run_with_their_w
                  "quest_labels": [{"title": "Test Cloak Quests", "label": "Test Cloak Quest"}]},
     )  # fmt: skip
     out = tmp_path / "out"
-    pc.run(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json", [*CATALOG, ring, cloak]), processes=1, robustness=False, **TINY_GRID)
+    frozen.precompute(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json", [*CATALOG, ring, cloak]), processes=1, robustness=False, **TINY_GRID)
     table = {row[0]: dict(zip(read(out / SLUG / "wiki-own.json")["items_keys"], row)) for row in read(out / SLUG / "wiki-own.json")["items"]}
     assert table["w9028"]["source"] == "Foraged in Test Woods" and table["w9028"]["arrival"] == 0
     assert table["w9029"]["source"] == "quest: Test Cloak Quest"
@@ -683,7 +655,7 @@ def test_a_run_stops_when_a_race_has_other_caps_or_assumptions_than_the_sample_t
     monkeypatch.setattr(grid.Context, "profile", profile)
     before = sorted(p.name for p in fresh.dir.iterdir())
     with pytest.raises(pc.PrecomputeError, match=r"caps and assumptions.*TRL"):
-        pc.run(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
+        frozen.precompute(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
     assert sorted(p.name for p in fresh.dir.iterdir()) == before  # no result file was touched
 
 
@@ -883,7 +855,7 @@ def test_runner_ups_are_exact_swaps_three_plain_ones_and_at_most_one_deity_locke
 def test_the_robust_file_is_skipped_with_a_note_when_the_module_is_missing_and_stale_copies_are_removed(fresh, monkeypatch):
     (fresh.dir / "robust.json").write_text(json.dumps({"rules_version": RULES.version}), encoding="utf-8")  # (a file of an earlier run of these rules: one with no rules version is old, and the run refuses it)
     monkeypatch.setitem(__import__("sys").modules, "trioforge.solver.robust", None)  # importing it fails
-    summary = pc.run(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY_GRID)
+    summary = frozen.precompute(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY_GRID)
     assert not (fresh.dir / "robust.json").exists()
     assert any("robustness" in note and "skipped" in note for note in summary.notes)
 
@@ -937,7 +909,7 @@ def test_result_files_are_replaced_in_a_safe_order_the_runner_ups_before_the_res
         return real(source, target, *args, **kwargs)
 
     monkeypatch.setattr(os, "replace", spy)
-    pc.run(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)  # every chunk is whole: only result files are written
+    frozen.precompute(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)  # every chunk is whole: only result files are written
     monkeypatch.undo()
     runner_ups = [name for name in order if name.startswith("runnerups/")]
     rest = [name for name in order if not name.startswith("runnerups/")]
@@ -951,7 +923,7 @@ def test_the_old_single_runner_up_file_and_files_of_a_wider_earlier_run_are_remo
     (fresh.dir / "runnerups" / "melee.json").write_text(stamped, encoding="utf-8")  # a role this run does not have
     (fresh.dir / "runnerups" / "tank-0.json").write_text(stamped, encoding="utf-8")  # and the file of a role and tier, as an earlier layout wrote it
     before = result_files(fresh.dir)
-    summary = pc.run(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
+    summary = frozen.precompute(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
     gone = ("runnerups.json", "runnerups/melee.json", "runnerups/tank-0.json")
     assert not any((fresh.dir / name).exists() for name in gone)
     after = result_files(fresh.dir)
@@ -963,7 +935,7 @@ def test_the_old_single_runner_up_file_and_files_of_a_wider_earlier_run_are_remo
 def test_a_grid_without_the_default_views_writes_no_runner_up_folder(tmp_path):
     catalog = write_catalog(tmp_path / "catalog.json")
     narrow = {**TINY, "evidence": ("strict",), "buffs": ("group",)}  # the default view is wiki evidence with own buffs
-    pc.run(SLUG, tmp_path / "out", catalog=catalog, processes=1, **narrow)
+    frozen.precompute(SLUG, tmp_path / "out", catalog=catalog, processes=1, **narrow)
     assert not (tmp_path / "out" / SLUG / "runnerups").exists() and (tmp_path / "out" / SLUG / "strict-group.json").is_file()
 
 
@@ -974,7 +946,7 @@ def test_robust_json_holds_the_labels_of_the_robustness_hook_per_role_and_tier_a
         calls.append((scenario.race, scenario.role, scenario.tier))
         return {place: ("robust" if n % 2 else f"depends on AC (test B{n})") for n, place in enumerate(shards.PLACES)}
 
-    summary = pc.run(SLUG, fresh.out, catalog=fresh.catalog, processes=1, robustness=hook, **TINY_GRID)
+    summary = frozen.precompute(SLUG, fresh.out, catalog=fresh.catalog, processes=1, robustness=hook, **TINY_GRID)
     doc = read(fresh.dir / "robust.json")
     default = read(fresh.dir / "defaults.json")["race"]
     assert doc["version"] == 1 and doc["race"] == default and doc["tiers"] == [4]  # tier 10 is not in this grid
@@ -992,7 +964,7 @@ def test_robust_json_holds_the_labels_of_the_robustness_hook_per_role_and_tier_a
 def test_a_rerun_skips_finished_chunks_and_gives_the_same_files(fresh, tiny):
     before = result_files(fresh.dir)
     assert "runnerups/index.json" in before and "wiki-own.json" in before
-    summary = pc.run(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
+    summary = frozen.precompute(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
     assert (summary.chunks, summary.reused, summary.redone, summary.solved) == (TINY_CHUNKS, TINY_CHUNKS, 0, 0)
     assert result_files(fresh.dir) == before
 
@@ -1005,7 +977,7 @@ def test_a_corrupted_chunk_is_redone(fresh):
     doc["rows"][0]["F"] += 1.0
     files[1].write_text(json.dumps(doc), encoding="utf-8")  # still JSON, but the checksum no longer fits
     files[2].write_text("", encoding="utf-8")  # empty
-    summary = pc.run(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
+    summary = frozen.precompute(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
     assert (summary.reused, summary.redone) == (TINY_CHUNKS - 3, 3)
     assert summary.solved == 3 * 2  # two races a chunk
     assert result_files(fresh.dir) == before
@@ -1015,14 +987,14 @@ def test_chunks_made_from_another_catalog_are_redone(fresh, tmp_path):
     changed = copy.deepcopy(CATALOG)
     changed[0]["stats"]["STA"] = 11
     other = write_catalog(tmp_path / "other.json", changed)
-    summary = pc.run(SLUG, fresh.out, catalog=other, processes=1, **TINY)
+    summary = frozen.precompute(SLUG, fresh.out, catalog=other, processes=1, **TINY)
     assert summary.reused == 0 and summary.redone == TINY_CHUNKS
 
 
 def test_chunks_made_by_other_code_are_redone_so_a_fixed_solver_never_serves_old_answers(fresh, monkeypatch):
     assert len(grid._code_hash()) == 64 and grid._code_hash() == grid._code_hash()
     monkeypatch.setattr(grid, "_code_hash", lambda: "the solver after a fix")
-    summary = pc.run(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
+    summary = frozen.precompute(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
     assert (summary.reused, summary.redone, summary.solved) == (0, TINY_CHUNKS, TINY_SCENARIOS)
     assert summary.runnerup_reused == 0 and any("redone" in note for note in summary.notes)
 
@@ -1036,7 +1008,7 @@ def test_an_exactness_error_stops_the_run_with_a_clear_message_and_writes_no_sha
     monkeypatch.setattr(solve_module, "solve_canonical", broken)
     out = tmp_path / "out"
     with pytest.raises(pc.PrecomputeError) as caught:
-        pc.run(SLUG, out, catalog=catalog, processes=1, **TINY)
+        frozen.precompute(SLUG, out, catalog=catalog, processes=1, **TINY)
     message = str(caught.value)
     assert "objective re-check" in message and "differ by more than" in message
     assert "TRL" in message and "tank role" in message and "+0" in message  # which scenario
@@ -1051,14 +1023,14 @@ def test_a_check_that_fails_outside_the_workers_is_also_one_clear_error(tmp_path
 
     monkeypatch.setattr(grid.Context, "empty_value", broken)
     with pytest.raises(pc.PrecomputeError, match="objective re-check failed for the naked character"):
-        pc.run(SLUG, tmp_path / "out", catalog=catalog, processes=1, **TINY)
+        frozen.precompute(SLUG, tmp_path / "out", catalog=catalog, processes=1, **TINY)
 
     def hook(scenario):
         raise KeyError("a place")
 
     monkeypatch.undo()
     with pytest.raises(pc.PrecomputeError) as caught:
-        pc.run(SLUG, tmp_path / "out2", catalog=catalog, processes=1, robustness=hook, **TINY_GRID)
+        frozen.precompute(SLUG, tmp_path / "out2", catalog=catalog, processes=1, robustness=hook, **TINY_GRID)
     assert all(part in str(caught.value) for part in ("robustness hook failed", "tank +4", "KeyError"))
 
 
@@ -1072,7 +1044,7 @@ def test_a_solve_that_is_not_optimal_stops_the_run(tmp_path, monkeypatch):
 
     monkeypatch.setattr(solve_module, "solve_canonical", limited)
     with pytest.raises(pc.PrecomputeError, match="time_limit"):
-        pc.run(SLUG, tmp_path / "out", catalog=catalog, processes=1, **TINY)
+        frozen.precompute(SLUG, tmp_path / "out", catalog=catalog, processes=1, **TINY)
 
 
 def test_seen_flags_are_merged_only_into_a_folder_under_build_or_outside_the_repository(tmp_path, monkeypatch):
@@ -1084,14 +1056,14 @@ def test_seen_flags_are_merged_only_into_a_folder_under_build_or_outside_the_rep
     monkeypatch.setattr(catalog_module, "REPO_ROOT", fake_repo)
     for forbidden in (fake_repo / "derived" / "results", fake_repo / "results", fake_repo):
         with pytest.raises(pc.PrecomputeError, match="refused"):
-            pc.run(SLUG, forbidden, seen_path=seen, catalog=catalog, processes=1, **TINY)
+            frozen.precompute(SLUG, forbidden, seen_path=seen, catalog=catalog, processes=1, **TINY)
     assert not (fake_repo / "derived" / "results").exists() and not (fake_repo / "results").exists()
     assert not list(fake_repo.glob("*.json"))
     inside = fake_repo / "build" / "results"
-    summary = pc.run(SLUG, inside, seen_path=seen, catalog=catalog, processes=1, **TINY)
+    summary = frozen.precompute(SLUG, inside, seen_path=seen, catalog=catalog, processes=1, **TINY)
     assert (inside / SLUG / "wiki-own.json").is_file() and not summary.violations
     elsewhere = tmp_path / "elsewhere"  # outside the repository: allowed
-    pc.run(SLUG, elsewhere, seen_path=seen, catalog=catalog, processes=1, **TINY)
+    frozen.precompute(SLUG, elsewhere, seen_path=seen, catalog=catalog, processes=1, **TINY)
     assert (elsewhere / SLUG / "strict-own.json").is_file()
 
 
@@ -1099,17 +1071,17 @@ def test_bad_inputs_are_refused_with_one_clear_error(tmp_path):
     catalog = write_catalog(tmp_path / "catalog.json")
     (tmp_path / "seen.json").write_text(json.dumps({"keys": ["not a key"]}), encoding="utf-8")
     with pytest.raises(pc.PrecomputeError, match="seen-flags"):
-        pc.run(SLUG, tmp_path / "out", seen_path=tmp_path / "seen.json", catalog=catalog, processes=1, **TINY)
+        frozen.precompute(SLUG, tmp_path / "out", seen_path=tmp_path / "seen.json", catalog=catalog, processes=1, **TINY)
     (tmp_path / "bad.json").write_text("[1, 2", encoding="utf-8")
     with pytest.raises(pc.PrecomputeError, match="bad.json"):
-        pc.run(SLUG, tmp_path / "out", catalog=tmp_path / "bad.json", processes=1, **TINY)
+        frozen.precompute(SLUG, tmp_path / "out", catalog=tmp_path / "bad.json", processes=1, **TINY)
     (tmp_path / "notacatalog.json").write_text(json.dumps({"items": [{"name": "x"}], "version": "2030-01-01"}), encoding="utf-8")
     with pytest.raises(pc.PrecomputeError, match="evidence"):
-        pc.run(SLUG, tmp_path / "out", catalog=tmp_path / "notacatalog.json", processes=1, **TINY)
+        frozen.precompute(SLUG, tmp_path / "out", catalog=tmp_path / "notacatalog.json", processes=1, **TINY)
     with pytest.raises(pc.PrecomputeError, match="trio"):
-        pc.run("pal-mnk", tmp_path / "out", catalog=catalog, processes=1, **TINY)
+        frozen.precompute("pal-mnk", tmp_path / "out", catalog=catalog, processes=1, **TINY)
     with pytest.raises(pc.PrecomputeError, match="race"):
-        pc.run(SLUG, tmp_path / "out", catalog=catalog, processes=1, races=("XXX",), robustness=False)
+        frozen.precompute(SLUG, tmp_path / "out", catalog=catalog, processes=1, races=("XXX",), robustness=False)
     assert not (tmp_path / "out").exists()  # nothing was made for a run that never started
 
 
@@ -1118,7 +1090,7 @@ def test_with_seen_flags_the_strict_pool_has_those_items_and_the_defaults_use_st
     keys = {"w9001", "w9006", "w9011", "w9099"}
     seen = write_seen(tmp_path / "seen.json", keys)
     out = tmp_path / "out"
-    summary = pc.run(SLUG, out, seen_path=seen, catalog=catalog, processes=1, **TINY)
+    summary = frozen.precompute(SLUG, out, seen_path=seen, catalog=catalog, processes=1, **TINY)
     strict = read(out / SLUG / "strict-own.json")
     assert strict["flags"] == [] and strict["pool"] == 3
     worn = {row[0] for row in strict["items"]}
@@ -1142,7 +1114,7 @@ def test_with_seen_flags_the_strict_pool_has_those_items_and_the_defaults_use_st
 
 def test_the_plain_solve_is_recorded_in_the_shards_and_gives_the_same_values(tiny, tmp_path):
     out = tmp_path / "out"
-    summary = pc.run(SLUG, out, catalog=tiny.catalog, processes=1, canonical=False, **TINY)
+    summary = frozen.precompute(SLUG, out, catalog=tiny.catalog, processes=1, canonical=False, **TINY)
     assert summary.canonical is False and read(out / SLUG / "wiki-own.json")["solver"]["canonical"] is False
     plain, canonical = read(out / SLUG / "wiki-own.json"), read(tiny.dir / "wiki-own.json")
     assert [row[5] for row in plain["scenarios"]] == [row[5] for row in canonical["scenarios"]]  # a tie changes the kit, not F
@@ -1185,7 +1157,7 @@ def test_a_failure_inside_a_worker_stops_the_run_with_the_scenario_and_the_reaso
     broken = [*CATALOG, make_item("w9090", "Test Broken Ring", ["FINGER"], stats={"FOO": 3})]
     catalog = write_catalog(tmp_path / "catalog.json", broken)
     with pytest.raises(pc.PrecomputeError) as caught:
-        pc.run(SLUG, tmp_path / "out", catalog=catalog, processes=processes, **TINY)
+        frozen.precompute(SLUG, tmp_path / "out", catalog=catalog, processes=processes, **TINY)
     message = str(caught.value)
     assert "ValueError" in message and "w9090" in message and "FOO" in message and "evidence" in message
     assert not list((tmp_path / "out" / SLUG).glob("*.json"))
@@ -1209,7 +1181,7 @@ def test_worker_processes_are_refused_when_the_main_program_cannot_be_started_ag
     catalog = write_catalog(tmp_path / "catalog.json")
     monkeypatch.setitem(sys.modules, "__main__", stdin_script)
     with pytest.raises(pc.PrecomputeError, match="processes=1"):
-        pc.run(SLUG, tmp_path / "out", catalog=catalog, processes=2, **TINY)
+        frozen.precompute(SLUG, tmp_path / "out", catalog=catalog, processes=2, **TINY)
     assert not (tmp_path / "out").exists()  # refused before anything was made
     monkeypatch.undo()
     pc._check_workers_can_start(sys.modules["__main__"])  # the test runner itself can start workers
@@ -1218,19 +1190,19 @@ def test_worker_processes_are_refused_when_the_main_program_cannot_be_started_ag
 def test_the_limit_stops_after_that_many_chunks_without_writing_shards_and_a_later_run_finishes_the_rest(tmp_path):
     catalog = write_catalog(tmp_path / "catalog.json")
     out = tmp_path / "out"
-    first = pc.run(SLUG, out, catalog=catalog, processes=1, limit=5, **TINY)
+    first = frozen.precompute(SLUG, out, catalog=catalog, processes=1, limit=5, **TINY)
     assert first.partial is True and first.solved == 5 * 2 and first.chunks == TINY_CHUNKS
     assert len(list((out / SLUG / "chunks").glob("*.json"))) == 5
     assert not list((out / SLUG).glob("*.json"))
     assert any("limit" in n for n in first.notes)
-    second = pc.run(SLUG, out, catalog=catalog, processes=1, **TINY)
+    second = frozen.precompute(SLUG, out, catalog=catalog, processes=1, **TINY)
     assert second.reused == 5 and second.solved == (TINY_CHUNKS - 5) * 2
     assert (out / SLUG / "wiki-own.json").is_file()
 
 
 def test_worker_processes_write_the_same_files_as_one_process(tiny, tmp_path):
     out = tmp_path / "out"
-    summary = pc.run(SLUG, out, catalog=tiny.catalog, processes=2, **TINY)
+    summary = frozen.precompute(SLUG, out, catalog=tiny.catalog, processes=2, **TINY)
     assert summary.solved == TINY_SCENARIOS and not summary.violations
     assert result_files(out / SLUG) == result_files(tiny.dir) and "runnerups/tank.json" in result_files(tiny.dir)
 
@@ -1272,7 +1244,7 @@ def test_the_profile_of_a_view_follows_the_pool_so_the_shield_setup_needs_a_shie
 def test_the_grid_lists_the_shield_setup_only_when_the_pool_has_a_shield_for_the_trio(tmp_path):
     no_shield = [item for item in CATALOG if item["key"] != "w9014"]
     out = tmp_path / "out"
-    summary = pc.run(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json", no_shield), processes=1, **TINY)
+    summary = frozen.precompute(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json", no_shield), processes=1, **TINY)
     assert (summary.scenarios, summary.chunks) == (2 * 2 * 2 * 2 * 2, 2 * 2 * 2 * 2)  # races x setups x tiers x evidence x buffs
     for name in shards.SHARD_NAMES:
         shard = read(out / SLUG / name)
@@ -1290,7 +1262,7 @@ def test_the_grid_lists_the_shield_setup_only_when_the_pool_has_a_shield_for_the
 def test_a_shield_that_only_some_races_wear_still_makes_the_shield_setup_a_setup_of_the_trio(tmp_path):
     only_trolls = [{**item, "races": ["TRL"]} if item["key"] == "w9014" else item for item in CATALOG]
     out = tmp_path / "out"
-    pc.run(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json", only_trolls), processes=1, **TINY)
+    frozen.precompute(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json", only_trolls), processes=1, **TINY)
     assert read(out / SLUG / "wiki-own.json")["setups"] == {"tank": ["1h-shield", "2h", "dw"]}  # one grid for every race
     rows = expand(read(out / SLUG / "wiki-own.json"))
     assert "w9014" not in rows[("OGR", "tank", 4, "1h-shield")]["kit"]  # an Ogre cannot wear it
@@ -1304,7 +1276,7 @@ def with_seen(tmp_path, keys, **options):
     """A tiny run (two races, the Tank build, +0 and +4) of the invented catalog with the given keys seen in game; returns
     the summary and the folder of the results. ``keys`` decide the strict pool: a wiki item that is seen is strict."""
     out = tmp_path / "out"
-    summary = pc.run(
+    summary = frozen.precompute(
         SLUG, out, seen_path=write_seen(tmp_path / "seen.json", keys), catalog=write_catalog(tmp_path / "catalog.json"),
         processes=1, **{**TINY, **options},
     )  # fmt: skip
@@ -1406,9 +1378,16 @@ def test_the_invariants_compare_strict_with_wiki_only_where_both_levels_have_the
     assert any("strict above wiki" in v for v in shards.check_invariants({**high, ("strict", "own", "tank", "dw", 4, "OGR"): 101.0}, {}))
 
 
-def test_the_build_options_of_a_shard_are_the_two_that_decide_an_answer():
-    assert grid.build_info() == {"any_rule": "all", "haste_assumed": None}  # not the test hook, not the private legacy terms
-    assert grid.BUILD_OPTIONS.legacy is None and grid.BUILD_OPTIONS.mutation is None
+def test_the_build_options_of_a_shard_are_the_two_that_decide_an_answer_and_the_builds_a_rule_holds_to_the_best_haste_when_it_does():
+    import frozen
+    from trioforge import rules as rules_module
+
+    assert grid.build_info(RULES) == {"any_rule": "all", "haste_assumed": None}  # not the test hook, not the private legacy terms (and no rule that holds a build: the frozen document, which this module runs in, has none)
+    live_rules = rules_module.load()
+    live = grid.build_info(live_rules)
+    assert {name: live[name] for name in ("any_rule", "haste_assumed")} == {"any_rule": "all", "haste_assumed": None} and live["wear_best_haste"] == ["melee", "ranged", "tank"]
+    for rules in (frozen.rules(), live_rules):
+        assert grid.build_options(rules).legacy is None and grid.build_options(rules).mutation is None
 
 
 def test_a_tie_stage_that_kept_the_first_stage_kit_is_counted_and_is_no_error(tmp_path, monkeypatch):
@@ -1420,13 +1399,13 @@ def test_a_tie_stage_that_kept_the_first_stage_kit_is_counted_and_is_no_error(tm
 
     monkeypatch.setattr(solve_module, "solve_canonical", kept_first)
     out = tmp_path / "out"
-    summary = pc.run(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **TINY)
+    summary = frozen.precompute(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **TINY)
     assert summary.kept_first == TINY_SCENARIOS and not summary.violations
     assert any("first-stage" in note and str(TINY_SCENARIOS) in note for note in summary.notes)
     assert read(out / SLUG / "wiki-own.json")["solver"]["kept_first"] == 12  # the rows of this shard
     assert read(out / SLUG / "wiki-own.json")["solver"]["canonical"] is True  # what was asked for; the count says what happened
     monkeypatch.undo()
-    clean = pc.run(SLUG, tmp_path / "clean", catalog=tmp_path / "catalog.json", processes=1, **TINY)
+    clean = frozen.precompute(SLUG, tmp_path / "clean", catalog=tmp_path / "catalog.json", processes=1, **TINY)
     assert clean.kept_first == 0 and not any("first-stage" in note for note in clean.notes)
     assert read(tmp_path / "clean" / SLUG / "wiki-own.json")["solver"]["kept_first"] == 0
     # the kit is the optimum either way: the same values
@@ -1442,7 +1421,7 @@ def test_a_canonical_run_whose_solver_never_ran_the_tie_stage_is_refused(tmp_pat
 
     monkeypatch.setattr(solve_module, "solve_canonical", no_tie_stage)
     with pytest.raises(pc.PrecomputeError, match="tie stage"):
-        pc.run(SLUG, tmp_path / "out", catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **TINY)
+        frozen.precompute(SLUG, tmp_path / "out", catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **TINY)
 
 
 def test_a_canonical_run_whose_last_stage_did_not_finish_is_refused(tmp_path, monkeypatch):
@@ -1454,7 +1433,7 @@ def test_a_canonical_run_whose_last_stage_did_not_finish_is_refused(tmp_path, mo
 
     monkeypatch.setattr(solve_module, "solve_canonical", unsettled)
     with pytest.raises(pc.PrecomputeError, match="did not settle"):
-        pc.run(SLUG, tmp_path / "out", catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **TINY)
+        frozen.precompute(SLUG, tmp_path / "out", catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **TINY)
 
 
 def test_no_solve_of_a_run_has_a_time_limit_or_other_options(tmp_path, monkeypatch):
@@ -1468,7 +1447,7 @@ def test_no_solve_of_a_run_has_a_time_limit_or_other_options(tmp_path, monkeypat
 
         monkeypatch.setattr(solve_module, name, wrapped)
     out = tmp_path / "out"
-    pc.run(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **TINY)
+    frozen.precompute(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **TINY)
     assert calls and {name for name, _, _ in calls} == {"solve", "solve_canonical"}
     assert all(args == 1 and not kwargs for _, args, kwargs in calls), calls[:3]  # only the model: no time limit, no HiGHS options
     assert read(out / SLUG / "wiki-own.json")["solver"]["time_limit"] is None
@@ -1478,7 +1457,7 @@ def test_an_item_a_race_cannot_wear_is_neither_in_its_kit_nor_a_swap_for_it(tmp_
     zulu = make_item("w9027", "Test Zulu Greaves", ["LEGS"], stats={"AC": 99, "STA": 99}, weight=1.0, races=["TRL"])
     catalog = write_catalog(tmp_path / "catalog.json", [*CATALOG, zulu])
     out = tmp_path / "out"
-    pc.run(SLUG, out, catalog=catalog, processes=1, **TINY)
+    frozen.precompute(SLUG, out, catalog=catalog, processes=1, **TINY)
     rows = expand(read(out / SLUG / "wiki-own.json"))
     legs = SLOT_INSTANCES.index("LEGS")
     assert rows[("TRL", "tank", 4, "dw")]["kit"][legs] == "w9027"
@@ -1519,15 +1498,15 @@ def test_check_budget_names_the_file_and_the_size_that_is_over():
 
 
 def test_a_run_reports_a_shard_over_the_budget_and_still_writes_the_files(fresh, monkeypatch):
-    summary = pc.run(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
+    summary = frozen.precompute(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
     assert summary.violations == [] and max(raw for name, (raw, _) in summary.sizes.items() if name in shards.SHARD_NAMES) < 10_000
     monkeypatch.setattr(shards, "SHARD_RAW_LIMIT", 3_500)  # the wiki shards of the tiny grid are about 4.9 KB, the strict ones 2.5 KB
-    over = pc.run(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
+    over = frozen.precompute(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
     assert sorted(text.split(" ")[0] for text in over.violations) == ["wiki-group.json", "wiki-own.json"]
     assert (fresh.dir / "wiki-own.json").is_file() and (fresh.dir / "defaults.json").is_file()
     monkeypatch.setattr(shards, "SHARD_RAW_LIMIT", 200_000)
     monkeypatch.setattr(shards, "SHARD_GZIP_LIMIT", 1_300)  # gzip: the wiki shards pack to about 1.6 KB, the strict ones to 1.0 KB
-    packed = pc.run(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
+    packed = frozen.precompute(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
     assert sorted(text.split(" ")[0] for text in packed.violations) == ["wiki-group.json", "wiki-own.json"] and "gzip" in packed.violations[0]
 
 
@@ -1593,7 +1572,7 @@ def independent_seal(race, role, tier, setup):
 def test_the_robustness_module_makes_robust_json_by_default_and_it_matches_a_run_of_the_module_on_its_own(tmp_path):
     out = tmp_path / "out"
     catalog = write_catalog(tmp_path / "catalog.json")
-    summary = pc.run(SLUG, out, catalog=catalog, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=(0, 4, 10))
+    summary = frozen.precompute(SLUG, out, catalog=catalog, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=(0, 4, 10))
     folder = out / SLUG
     doc, defaults = read(folder / "robust.json"), read(folder / "defaults.json")
     assert defaults["robustness"] == "done" and not any("robustness" in note for note in summary.notes)
@@ -1622,7 +1601,7 @@ def robust_module_labels():
 def test_every_role_gets_its_seals_at_the_default_race(tmp_path):
     out = tmp_path / "out"
     catalog = write_catalog(tmp_path / "catalog.json")
-    pc.run(SLUG, out, catalog=catalog, processes=1, races=("OGR", "TRL"), roles=("tank", "melee"), tiers=(4,))
+    frozen.precompute(SLUG, out, catalog=catalog, processes=1, races=("OGR", "TRL"), roles=("tank", "melee"), tiers=(4,))
     doc = read(out / SLUG / "robust.json")
     assert set(doc["roles"]) == {"tank", "melee"} and doc["tiers"] == [4]
     for role in ("tank", "melee"):
@@ -1641,7 +1620,7 @@ def test_the_seals_are_computed_without_a_time_limit_and_stop_the_run_if_they_de
     monkeypatch.setattr(robust_module, "robustness_report", watched)
     out = tmp_path / "out"
     catalog = write_catalog(tmp_path / "catalog.json")
-    pc.run(SLUG, out, catalog=catalog, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=(4,))
+    frozen.precompute(SLUG, out, catalog=catalog, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=(4,))
     assert calls == [(1, ())]  # the scenario alone: no time limit, no other solver
 
     def other_kit(*args, **kwargs):
@@ -1651,7 +1630,7 @@ def test_the_seals_are_computed_without_a_time_limit_and_stop_the_run_if_they_de
 
     monkeypatch.setattr(robust_module, "robustness_report", other_kit)
     with pytest.raises(pc.PrecomputeError) as caught:
-        pc.run(SLUG, tmp_path / "again", catalog=catalog, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=(4,))
+        frozen.precompute(SLUG, tmp_path / "again", catalog=catalog, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=(4,))
     assert all(part in str(caught.value) for part in ("robustness hook failed", "tank +4", "HEAD"))
 
 
@@ -1705,7 +1684,7 @@ def test_the_flip_notes_of_a_run_come_from_solving_every_race_under_each_open_ru
     out = tmp_path / "out"
     catalog = write_catalog(tmp_path / "catalog.json")
     grid_options = dict(races=("OGR", "TRL"), roles=("tank",), tiers=(4,))
-    pc.run(SLUG, out, catalog=catalog, processes=1, **grid_options)
+    frozen.precompute(SLUG, out, catalog=catalog, processes=1, **grid_options)
     default = read(out / SLUG / "defaults.json")
     other = default["runner_up_race"]
     assert default["race"] != other and default["robustness"] == "done"
@@ -1718,7 +1697,7 @@ def test_the_flip_notes_of_a_run_come_from_solving_every_race_under_each_open_ru
         return [robust_module.Perturbation("Monk placement inside", "rule", scaled, {}, "monk.bonus_placement", "B9")]
 
     monkeypatch.setattr(robust_module, "describe_perturbations", describe)
-    pc.run(SLUG, out, catalog=catalog, processes=1, **grid_options)  # every chunk is whole: only the seals and flips are made
+    frozen.precompute(SLUG, out, catalog=catalog, processes=1, **grid_options)  # every chunk is whole: only the seals and flips are made
     flipped = read(out / SLUG / "defaults.json")
     note = f"{RACE_NAMES[other]}, if the Monk worn-weight bonus counts on top of the AC cap (test B9)"
     assert note in flipped["flip_notes"] and note not in default["flip_notes"]
@@ -1727,12 +1706,12 @@ def test_the_flip_notes_of_a_run_come_from_solving_every_race_under_each_open_ru
 
 def test_no_flip_notes_when_the_robustness_is_off_or_the_module_is_missing(tmp_path, monkeypatch):
     catalog = write_catalog(tmp_path / "catalog.json")
-    off = pc.run(SLUG, tmp_path / "off", catalog=catalog, processes=1, robustness=False, races=("OGR", "TRL"), roles=("tank",), tiers=(4,))
+    off = frozen.precompute(SLUG, tmp_path / "off", catalog=catalog, processes=1, robustness=False, races=("OGR", "TRL"), roles=("tank",), tiers=(4,))
     defaults = read(tmp_path / "off" / SLUG / "defaults.json")
     assert defaults["flip_notes"] == [] and defaults["robustness"] == "skipped: disabled"
     assert not (tmp_path / "off" / SLUG / "robust.json").exists() and any("skipped: disabled" in n for n in off.notes)
     monkeypatch.setitem(sys.modules, "trioforge.solver.robust", None)
-    pc.run(SLUG, tmp_path / "gone", catalog=catalog, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=(4,))
+    frozen.precompute(SLUG, tmp_path / "gone", catalog=catalog, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=(4,))
     gone = read(tmp_path / "gone" / SLUG / "defaults.json")
     assert gone["flip_notes"] == [] and gone["robustness"].startswith("skipped:") and "not available" in gone["robustness"]
 
@@ -1742,7 +1721,7 @@ def test_a_custom_hook_still_makes_robust_json_and_the_flip_notes_come_from_the_
         return {place: "robust" for place in shards.PLACES}
 
     out = tmp_path / "out"
-    pc.run(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json"), processes=1, robustness=hook, races=("OGR", "TRL"), roles=("tank",), tiers=(4,))
+    frozen.precompute(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json"), processes=1, robustness=hook, races=("OGR", "TRL"), roles=("tank",), tiers=(4,))
     assert set(read(out / SLUG / "robust.json")["roles"]["tank"]["4"].values()) == {"robust"}
     assert isinstance(read(out / SLUG / "defaults.json")["flip_notes"], list)
 
@@ -1783,7 +1762,7 @@ def complete(tmp_path_factory):
     world = small_world(root / "world")
     catalog = write_catalog(root / "catalog.json")
     out = root / "out"
-    summary = pc.run(SLUG, out, catalog=catalog, processes=1, tables_root=world, tiers=GRID_TIERS, robustness=False)
+    summary = frozen.precompute(SLUG, out, catalog=catalog, processes=1, tables_root=world, tiers=GRID_TIERS, robustness=False)
     return SimpleNamespace(root=root, world=world, catalog=catalog, out=out, dir=out / SLUG, summary=summary)
 
 
@@ -1813,7 +1792,7 @@ def test_a_run_of_its_scope_writes_one_runner_up_file_for_each_role_with_every_t
 
 def test_a_run_narrowed_to_some_races_is_partial_all_the_same(complete, tmp_path):
     kwargs = dict(catalog=complete.catalog, processes=1, tables_root=complete.world, tiers=GRID_TIERS, robustness=False)
-    again = pc.run(SLUG, tmp_path / "out", races=("OGR",), roles=("tank",), **kwargs)
+    again = frozen.precompute(SLUG, tmp_path / "out", races=("OGR",), roles=("tank",), **kwargs)
     assert again.partial is True and again.tiers == GRID_TIERS
     for name in shards.SHARD_NAMES:
         shard = read(tmp_path / "out" / SLUG / name)
@@ -1823,7 +1802,7 @@ def test_a_run_narrowed_to_some_races_is_partial_all_the_same(complete, tmp_path
 def test_a_runner_up_file_over_the_budget_of_a_shard_is_a_violation_of_the_run(fresh, monkeypatch):
     size = (fresh.dir / "runnerups" / "tank.json").stat().st_size
     monkeypatch.setattr(shards, "SHARD_RAW_LIMIT", size - 1)  # one byte under the runner-up file of the tiny run
-    summary = pc.run(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
+    summary = frozen.precompute(SLUG, fresh.out, catalog=fresh.catalog, processes=1, **TINY)
     assert [line for line in summary.violations if line.startswith("runnerups/")] == [
         f"runnerups/tank.json is {size:,} bytes raw, over the {size - 1:,}-byte budget"
     ]  # the index is no data file of the page: it is not held to it
@@ -1894,7 +1873,7 @@ def test_a_run_whose_tiers_leave_out_the_tier_of_the_default_view_is_refused_bef
     assert "defaults.json" in before
     for tiers in ((0, 10), (10,), (0,), (0, 1, 2, 3, 5, 6, 7, 8, 9, 10)):
         with pytest.raises(pc.PrecomputeError) as caught:
-            pc.run(SLUG, fresh.out, catalog=fresh.catalog, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=tiers, robustness=False)
+            frozen.precompute(SLUG, fresh.out, catalog=fresh.catalog, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=tiers, robustness=False)
         message = str(caught.value)
         assert "leave out +4, the tier of the default view" in message and "\n" not in message, message
     assert result_files(fresh.dir) == before  # the files of the earlier run, defaults.json among them, are as they were
@@ -1904,7 +1883,7 @@ def test_a_run_whose_tiers_leave_out_the_tier_of_the_default_view_is_refused_bef
 def test_a_run_that_asks_for_a_tier_that_does_not_exist_is_still_told_so_first(tmp_path):
     catalog = write_catalog(tmp_path / "catalog.json")
     with pytest.raises(pc.PrecomputeError, match="tier"):
-        pc.run(SLUG, tmp_path / "out", catalog=catalog, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=(0, 11), robustness=False)
+        frozen.precompute(SLUG, tmp_path / "out", catalog=catalog, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=(0, 11), robustness=False)
     assert not (tmp_path / "out").exists()
 
 
@@ -1942,7 +1921,8 @@ def test_the_command_line_narrows_the_grid_and_can_skip_the_robustness(tmp_path,
     assert main(["--trio", SLUG, "--out", str(out), "--catalog", str(catalog), *narrow]) == 0
     printed = capsys.readouterr().out
     assert "partial run" in printed
-    assert sorted(p.name for p in (out / SLUG).glob("*.json")) == ["defaults.json", "engine-l50.json", "robust.json", "strict-own.json", "wiki-own.json"]
+    live_level = levels_module.live_data()["rules"][0]["value"]  # (the command takes no root: it runs on the checkout, at the level the checkout is at)
+    assert sorted(p.name for p in (out / SLUG).glob("*.json")) == ["defaults.json", f"engine-l{live_level}.json", "robust.json", "strict-own.json", "wiki-own.json"]
     skipped = tmp_path / "skipped"
     assert main(["--trio", SLUG, "--out", str(skipped), "--catalog", str(catalog), *narrow, "--no-robustness"]) == 0
     assert "skipped: disabled" in capsys.readouterr().out

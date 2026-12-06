@@ -19,6 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import frozen
 from test_precompute import CATALOG, RULES, SLUG, SPELLS, TABLES, TRIO, read, write_catalog, write_seen
 
 from trioforge import precompute as pc
@@ -43,7 +44,7 @@ def run(tmp_path_factory):
     catalog = write_catalog(root / "catalog.json")
     seen = write_seen(root / "seen.json", SEEN)
     out = root / "out"
-    summary = pc.run(SLUG, out, seen_path=seen, catalog=catalog, processes=1, **NARROW)
+    summary = frozen.precompute(SLUG, out, seen_path=seen, catalog=catalog, processes=1, **NARROW)
     return SimpleNamespace(root=root, catalog=catalog, seen=seen, out=out, dir=out / SLUG, summary=summary)
 
 
@@ -53,7 +54,7 @@ def plain(tmp_path_factory):
     root = tmp_path_factory.mktemp("engine-files-plain")
     catalog = write_catalog(root / "catalog.json")
     out = root / "out"
-    summary = pc.run(SLUG, out, catalog=catalog, processes=1, **NARROW)
+    summary = frozen.precompute(SLUG, out, catalog=catalog, processes=1, **NARROW)
     return SimpleNamespace(root=root, catalog=catalog, out=out, dir=out / SLUG, summary=summary)
 
 
@@ -66,7 +67,7 @@ def again(run, tmp_path):
 
 
 def rerun(where, **options):
-    return pc.run(SLUG, where.out, seen_path=where.seen, catalog=where.catalog, processes=1, **{**NARROW, **options})
+    return frozen.precompute(SLUG, where.out, seen_path=where.seen, catalog=where.catalog, processes=1, **{**NARROW, **options})
 
 
 # ---- where the files are and what the run says about them ---------------------------------------------------------------------
@@ -113,7 +114,7 @@ def test_the_two_files_are_made_from_the_catalog_the_run_was_given_and_never_fro
 
     monkeypatch.setattr(grid, "find_catalog", refuse)
     monkeypatch.setattr(browser, "_found_catalog", refuse)
-    again_in_a_new_folder = pc.run(SLUG, tmp_path / "other", seen_path=run.seen, catalog=run.catalog, processes=1, **NARROW)
+    again_in_a_new_folder = frozen.precompute(SLUG, tmp_path / "other", seen_path=run.seen, catalog=run.catalog, processes=1, **NARROW)
     assert again_in_a_new_folder.violations == []
     assert (tmp_path / "other" / "items.json").read_bytes() == (run.out / "items.json").read_bytes()
 
@@ -176,7 +177,7 @@ def test_the_fingerprint_follows_the_inputs_of_the_run(run, plain):
 
 def test_a_flag_that_changes_no_level_changes_no_byte_of_the_files_and_the_fingerprint_is_not_a_digest_of_the_flags(run, tmp_path):
     flags = write_seen(tmp_path / "seen.json", SEEN | {"w99404"})  # a key that no item of the catalog has: no level changes
-    summary = pc.run(SLUG, tmp_path / "out", seen_path=flags, catalog=run.catalog, processes=1, **NARROW)
+    summary = frozen.precompute(SLUG, tmp_path / "out", seen_path=flags, catalog=run.catalog, processes=1, **NARROW)
     assert summary.violations == []
     for name in ("items.json", f"{SLUG}/engine-l50.json"):
         assert (tmp_path / "out" / name).read_bytes() == (run.out / name).read_bytes(), name
@@ -213,7 +214,7 @@ def test_an_item_table_made_from_other_inputs_is_replaced_whole_and_the_run_says
 
 
 def test_a_new_item_table_is_no_cause_for_a_note(tmp_path, run):
-    summary = pc.run(SLUG, tmp_path / "fresh", seen_path=run.seen, catalog=run.catalog, processes=1, **NARROW)
+    summary = frozen.precompute(SLUG, tmp_path / "fresh", seen_path=run.seen, catalog=run.catalog, processes=1, **NARROW)
     assert not any("items.json" in note for note in summary.notes)
     assert (tmp_path / "fresh" / "items.json").read_bytes() == (run.out / "items.json").read_bytes()
 
@@ -292,7 +293,7 @@ def test_a_bundle_of_another_level_in_the_trio_folder_is_removed_with_the_other_
 
 
 def test_a_run_stopped_at_the_limit_writes_neither_file(tmp_path, run):
-    summary = pc.run(SLUG, tmp_path / "out", catalog=run.catalog, processes=1, limit=1, **NARROW)
+    summary = frozen.precompute(SLUG, tmp_path / "out", catalog=run.catalog, processes=1, limit=1, **NARROW)
     assert not (tmp_path / "out" / "items.json").exists() and not (tmp_path / "out" / SLUG / "engine-l50.json").exists()
     assert not list((tmp_path / "out" / SLUG).glob("*.json")) and summary.partial is True
 
@@ -304,7 +305,7 @@ def test_a_pool_whose_weapon_setups_depend_on_the_race_is_a_violation_and_writes
     stale = out / SLUG / "engine-l50.json"
     stale.parent.mkdir(parents=True)
     stale.write_text(json.dumps({"rules_version": RULES.version}), encoding="utf-8")  # an earlier run's bundle must not be left standing beside new shards (one that records these rules: with none the run refuses it)
-    summary = pc.run(SLUG, out, catalog=catalog, processes=1, **NARROW)
+    summary = frozen.precompute(SLUG, out, catalog=catalog, processes=1, **NARROW)
     assert (out / SLUG / "wiki-own.json").is_file() and (out / "items.json").is_file()  # the shards and the table are written
     assert not stale.exists()
     assert len(summary.violations) == 1 and "bundle" in summary.violations[0] and "depend on the race" in summary.violations[0]
@@ -316,7 +317,7 @@ def test_an_item_of_another_class_that_the_tier_rules_cannot_read_is_a_violation
 
     broken = [*CATALOG, make_item("w9090", "Test Broken Cap", ["HEAD"], classes=["WIZ"], stats={"FOO": 3})]  # not in the pool of the trio
     out = tmp_path / "out"
-    summary = pc.run(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json", broken), processes=1, **NARROW)
+    summary = frozen.precompute(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json", broken), processes=1, **NARROW)
     assert (out / SLUG / "wiki-own.json").is_file() and (out / SLUG / "engine-l50.json").is_file()
     assert not (out / "items.json").exists()
     assert len(summary.violations) == 1 and "item table" in summary.violations[0] and "FOO" in summary.violations[0]
@@ -333,7 +334,7 @@ def test_a_bundle_whose_weapon_setups_differ_from_the_grid_of_the_run_stops_it_b
     monkeypatch.setattr(browser, "bundle", lying)
     out = tmp_path / "out"
     with pytest.raises(pc.PrecomputeError, match=r"weapon setups.*tank.*wiki"):
-        pc.run(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **NARROW)
+        frozen.precompute(SLUG, out, catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **NARROW)
     assert not list(out.rglob("*.json"))  # nothing at all: not a chunk, not a result file
 
 
@@ -341,7 +342,7 @@ def test_seen_flags_that_cannot_be_read_stop_the_run_before_anything_is_written(
     seen = tmp_path / "seen.json"
     seen.write_text("{}", encoding="utf-8")
     with pytest.raises(pc.PrecomputeError):
-        pc.run(SLUG, tmp_path / "out", seen_path=seen, catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **NARROW)
+        frozen.precompute(SLUG, tmp_path / "out", seen_path=seen, catalog=write_catalog(tmp_path / "catalog.json"), processes=1, **NARROW)
     assert not (tmp_path / "out" / "items.json").exists()
 
 
@@ -358,7 +359,7 @@ def test_a_catalog_that_changes_while_the_run_starts_is_refused(tmp_path, monkey
 
     monkeypatch.setattr(grid, "load_inputs", changed_after_reading)
     with pytest.raises(pc.PrecomputeError, match="changed"):
-        pc.run(SLUG, tmp_path / "out", catalog=catalog, processes=1, **NARROW)
+        frozen.precompute(SLUG, tmp_path / "out", catalog=catalog, processes=1, **NARROW)
     assert not (tmp_path / "out" / "items.json").exists()
 
 

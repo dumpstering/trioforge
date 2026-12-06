@@ -3,7 +3,8 @@
 //   node scripts/preview.mjs [RESULTS_FOLDER]        (or: npm run preview -- RESULTS_FOLDER)
 //
 // The results folder is the argument, else $TRIOFORGE_RESULTS, else the synthetic fixture (fixtures/site/results, built with
-// the fixture's own sources manifest). The site goes into site/dist-preview with --noindex (a local preview is never for search
+// the fixture's own sources manifest and the frozen level-50 rules of fixtures/frozen-level-50: the fixture was made in that world, and the checkout's own rules can move to another level without touching it; real results are built
+// with the checkout's rules). The site goes into site/dist-preview with --noindex (a local preview is never for search
 // engines) and `wrangler pages dev` serves it on http://127.0.0.1:8788. It never builds into site/dist, which holds only what
 // `python -m trioforge.site.build --out site/dist` writes (a release build): the folders of a preview are all other ones.
 //
@@ -20,7 +21,9 @@
 //                                 fixture: $TRIOFORGE_RESULTS is not used, and a results folder given on the command line is refused (scripts/preview-plan.mjs: resultsChoice)
 //   TRIOFORGE_PREVIEW_EXALT=1     for the section Effects to exalt of a trio page, which needs the two files of the effects layer (effects.json and the exalt.json of each trio):
 //                                 results that have them (a release's do) are built as they are; the fixture results, made before the layer, are copied under build/ and given
-//                                 the files by the code that makes them for a release (scripts/preview-plan.mjs says which); other results without them are refused
+//                                 the files by the code that makes them for a release, from the frozen world (pipeline/tests/exalt_preview.py; scripts/preview-plan.mjs says which); other results without them are refused
+//   TRIOFORGE_PREVIEW_BUILD_ONLY=1  stop after the build (the exit status is the build's): nothing is served. For a test that runs the build of a preview and looks at what it wrote (the one that builds it with the live
+//                                 rules and client tables made unreadable, pipeline/tests/test_fixture_world_poisoned.py)
 //
 // Playwright's webServer starts this script (playwright.config.mjs). Stopping it stops wrangler and its workerd too.
 
@@ -32,6 +35,11 @@ import { buildSettings, distFolder, exaltResults, resultsChoice } from "./previe
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FIXTURE = join(ROOT, "fixtures", "site");
+// the fixture results (and the copies of them that the exalt and the catalog previews build from) were made in the frozen level-50 world: they are built against its rules, which hold the checkout's rules at level 50 and
+// which the checkout's own can move away from; real results (a precompute run) were made with the checkout's rules and are built with them
+const FROZEN_RULES = join(ROOT, "fixtures", "frozen-level-50", "rules", "rules.json");
+// and with the racial abilities of that world, which the race cards of a trio page show (the checkout's derived/racials.json is refreshed with the data)
+const FROZEN_RACIALS = join(ROOT, "fixtures", "frozen-level-50", "derived", "racials.json");
 function chooseDist() {
   try {
     return distFolder(ROOT, process.env);
@@ -89,7 +97,7 @@ function withEffects(source) {
   const copy = join(ROOT, "build", "preview-results-exalt");
   rmSync(copy, { recursive: true, force: true });
   cpSync(source, copy, { recursive: true });
-  const made = spawnSync(pythonCommand(), ["-m", "trioforge.effects.fixtures", "--site", copy], { cwd: ROOT, stdio: "inherit", env: pythonEnv });
+  const made = spawnSync(pythonCommand(), [join(ROOT, "pipeline", "tests", "exalt_preview.py"), copy], { cwd: ROOT, stdio: "inherit", env: pythonEnv });
   if (made.error || made.status !== 0) fail("could not make the effects files of the preview");
   return copy;
 }
@@ -131,6 +139,7 @@ const build = spawnSync(
     DIST,
     "--noindex",
     ...(manifest ? ["--sources-manifest", manifest] : []),
+    ...(usingFixture || choice.catalog ? ["--rules", FROZEN_RULES, "--racials", FROZEN_RACIALS] : []),
     // the pictures of the armor and the instruments are made from the catalog the results were made from, and the build stops when derived/catalog.json is not it: the synthetic fixture was not made
     // from it, so its previews are built without (and say so); real results are built as a release is, with the catalog
     ...(catalogPreview ? ["--catalog", catalogPreview.catalog] : usingFixture || process.env.TRIOFORGE_NO_ITEM_CATALOG === "1" ? ["--no-item-catalog"] : []),
@@ -148,6 +157,7 @@ const build = spawnSync(
 );
 if (build.error) fail(`could not run the build: ${build.error.message}`);
 if (build.status !== 0) fail(`the site build failed (exit status ${build.status})`);
+if (process.env.TRIOFORGE_PREVIEW_BUILD_ONLY === "1") process.exit(0);
 
 // 2. serve
 const wrangler = join(ROOT, "node_modules", "wrangler", "bin", "wrangler.js");

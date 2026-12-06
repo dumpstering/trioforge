@@ -11,6 +11,7 @@ import json
 import shutil
 from pathlib import Path
 
+import frozen
 import pytest
 from site_helpers import parse
 from test_site_build import need_node, read, run_build
@@ -18,7 +19,7 @@ from test_site_build import need_node, read, run_build
 from trioforge.site import build, content
 
 REPO = Path(__file__).resolve().parents[2]
-RACIALS = REPO / "derived" / "racials.json"
+RACIALS = frozen.RACIALS  # (the fixture results are built with the racial abilities of the frozen world; the live file is refreshed with the data)
 
 
 # ---- the credit on the sources page -----------------------------------------------------------------------------------------------
@@ -105,7 +106,7 @@ def test_the_command_line_takes_the_racials_file(tmp_path, capsys):
     from test_site_build import MANIFEST, RESULTS, make_changelog
 
     out = tmp_path / "dist"
-    arguments = ["--results", str(RESULTS), "--out", str(out), "--noindex", "--sources-manifest", str(MANIFEST), "--changelog", str(make_changelog(tmp_path))]
+    arguments = ["--results", str(RESULTS), "--out", str(out), "--noindex", "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS), "--changelog", str(make_changelog(tmp_path))]
     copy = tmp_path / "other-racials.json"
     shutil.copy(RACIALS, copy)
     assert build.main([*arguments, "--racials", str(copy)]) == 0

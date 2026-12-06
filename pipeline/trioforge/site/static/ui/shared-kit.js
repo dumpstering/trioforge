@@ -1,6 +1,6 @@
 // A kit that came in a link, shown at the top of the answer area of a trio page, before "Wear this".
 //
-//   createSharedKit({doc, win, announce, words, trio, level, payload, valueView, onView, loadEngine, track, reload}) -> {loading(), loaded(env), failed(text, button)}
+//   createSharedKit({doc, win, announce, words, trio, level, payload, valueView, onView, loadEngine, track, reload, onUpdated}) -> {loading(), loaded(env), failed(text, button)}
 //
 // `payload` is what first.js took out of the address (the text after `#k=`). The panel is made at once, with "A kit shared with you" and a line that says it is a shared kit, and says
 // that it is loading; the section's code drives the rest: `loaded({records, kitvalue, data})` when the item list is in (`records` its Map from a key to a record, `kitvalue` the
@@ -30,17 +30,22 @@
 
 import { ImportTimeout, fetchBytes, importWithin, sameOriginUrl, sha256Hex } from "../engine/download.js";
 import { decodeKit } from "../input/kitdecode.js";
+import { FALLBACK, isRemote, readGate } from "./gate.js";
 import { createShare } from "./share.js";
 
 /** What a file is called in a message, and the types it is served with: a script (the evaluator). */
 const SCRIPT_FILE = Object.freeze({ type: /^(?:text|application)\/(?:x-)?(?:java|ecma)script(?:$|[\s;])/i, noun: "The kit evaluator", stalled: "The kit evaluator download stalled" });
 
 const LEAD = "This is a shared kit. Its link lists the items and nothing else; this page works out its value.";
+/** The same in a remote build (the kit service works the value out, not the page). */
+const LEAD_REMOTE = "This is a shared kit. Its link lists the items and nothing else; TrioForge's server works out its value.";
 const LOADING = "Loading the shared kit…";
 const WORKING = "Working out its value…";
 const UNREADABLE = "This kit link could not be read";
 const NO_VALUE = "The value could not be worked out here.";
 const NO_VALUE_RELOAD = "The value could not be worked out here. Reload the page to try again.";
+/** The release of the data changed while the value was asked for (a remote build's service says so): the same words as the section's line for a kit (upgrade-input.js). */
+const KIT_UPDATED = "Data updated, reload the page to see this kit.";
 const HEADING = "A kit shared with you";
 const NOT_EXACT = "The best buffs were not searched out completely, so the kit may be worth more.";
 /** The words for a weapon setup, for one that the page has none of among its switches (the same as the page's, view.py SETUP_PHRASES; a test holds them equal). */
@@ -66,7 +71,7 @@ const BOW = "ranged"; // the one setup a link can name (upgrade-answer.js writes
 /** "pal-mnk-ber" -> "PAL/MNK/BER". */
 const trioWords = (code) => String(code).toUpperCase().split("-").join("/");
 
-export function createSharedKit({ doc, win, announce, words, trio, level, payload, valueView, onView, loadEngine, track, reload }) {
+export function createSharedKit({ doc, win, announce, words, trio, level, payload, valueView, onView, loadEngine, track, reload, onUpdated }) {
   const importModule = loadEngine ?? ((url) => import(url));
   const reloadPage = () => (typeof reload === "function" ? reload() : win.location.reload());
   const el = (tag, attributes = {}, ...children) => {
@@ -100,7 +105,7 @@ export function createSharedKit({ doc, win, announce, words, trio, level, payloa
       kit === null ? null : { kit: { v: 1, trio: kit.trio, race: kit.race, level: kit.level, slots: kit.slots.map((slot) => [slot.slotIndex, slot.pageId, slot.tier]), ...(kit.setup === BOW ? { setup: BOW } : {}) }, left: 0 },
   });
   const heading = el("h2", { id: "shared-kit-h", tabindex: "-1" }, HEADING);
-  const panel = el("section", { id: "shared-kit", class: "result shared", "aria-labelledby": "shared-kit-h" }, heading, el("p", { id: "shared-kit-lead", class: "note" }, LEAD), state, value, table, share.node);
+  const panel = el("section", { id: "shared-kit", class: "result shared", "aria-labelledby": "shared-kit-h" }, heading, el("p", { id: "shared-kit-lead", class: "note" }, doc.querySelector('[data-engine="remote"]') === null ? LEAD : LEAD_REMOTE), state, value, table, share.node);
   for (const part of [value, table, share.node]) part.hidden = true;
   const answer = doc.getElementById("wear-h")?.closest("section");
   if (answer && answer.parentNode) answer.parentNode.insertBefore(panel, answer);
@@ -166,6 +171,14 @@ export function createSharedKit({ doc, win, announce, words, trio, level, payloa
   let bundleOnce = null;
   let engineOnce = null;
   let run = 0; // the number of the last valuation: the answer of an older one is not drawn
+  let call = null; // the AbortController of the valuation in flight: a remote evaluator ends the call of an answer that is not wanted any more (a browser's ignores it)
+  /** A valuation is begun, or the panel changed so that the one in flight is not wanted: its number moves on and its call is ended. */
+  const supersede = () => {
+    call?.abort();
+    call = null;
+    run += 1;
+    return run;
+  };
   let shownKey = null; // the view the value on the page is for
 
   const getBundle = () => {
@@ -228,14 +241,39 @@ export function createSharedKit({ doc, win, announce, words, trio, level, payloa
     }
     const key = JSON.stringify(view);
     if (!force && key === shownKey) return Promise.resolve();
-    const mine = (run += 1);
+    const mine = supersede();
+    call = new AbortController();
+    const { signal } = call;
     if (shownKey === null) setState(WORKING);
     return (async () => {
       try {
         const [bundle, engine] = await Promise.all([getBundle(), getEngine()]);
         if (mine !== run) return;
+        // a remote build asks the kit service, and nothing leaves the page before the visitor has agreed: where the value goes, the sentence for the items of this kit and the button that says yes (the browser's evaluator has no consent, and asks nothing)
+        // (a gate that cannot be read is no yes, in a remote build: nothing is sent, and the line is said with no button)
+        const check = readGate(engine, isRemote(doc));
+        if (!check.go) {
+          shownKey = null;
+          value.hidden = true;
+          const sentence = check.gate === null ? FALLBACK.kit : check.gate.words.kit;
+          setState(
+            sentence,
+            check.gate === null
+              ? null
+              : {
+                  label: check.gate.words.button,
+                  action: () => {
+                    check.gate.grant();
+                    const work = refresh(true);
+                    if (typeof track === "function") track(work);
+                  },
+                },
+          );
+          sayFirst(sentence);
+          return;
+        }
         const places = kit.slots.filter((slot) => slot.unknown !== true).map((slot) => ({ slotIndex: slot.slotIndex, key: slot.key, tier: slot.tier }));
-        const result = engine.valueOfKit({ bundle, records, race: kit.race, ...view, places, ...(kit.setup === BOW ? { madeFor: BOW } : {}) });
+        const result = await engine.valueOfKit({ bundle, records, race: kit.race, ...view, places, ...(kit.setup === BOW ? { madeFor: BOW } : {}) }, { signal }); // (a promise in a remote build, where the service works it out)
         if (mine !== run) return;
         shownKey = key;
         setState("");
@@ -245,6 +283,13 @@ export function createSharedKit({ doc, win, announce, words, trio, level, payloa
         if (mine !== run) return;
         shownKey = null;
         value.hidden = true;
+        if (error?.dataUpdated === true) {
+          // the service has another release than the page was made for (a remote build): only a reload helps, and the page says so at the top as well
+          setState(KIT_UPDATED, { label: "Reload", action: reloadPage });
+          sayFirst(KIT_UPDATED);
+          if (typeof onUpdated === "function") onUpdated();
+          return;
+        }
         // an import that ran past its time is pending in the browser still, or has failed there for good: a Try again would find the same, and only a reload starts it again
         const late = error instanceof ImportTimeout;
         setState(late ? NO_VALUE_RELOAD : NO_VALUE, late ? { label: "Reload", action: reloadPage } : { label: "Try again", action: () => track?.(refresh(true)) ?? refresh(true) });
@@ -276,7 +321,7 @@ export function createSharedKit({ doc, win, announce, words, trio, level, payloa
   return {
     /** The item list is being loaded (again). */
     loading() {
-      run += 1;
+      supersede();
       hideAll();
       setState(LOADING);
     },
@@ -304,7 +349,7 @@ export function createSharedKit({ doc, win, announce, words, trio, level, payloa
         share.show(false);
         setState(text);
         sayFirst(text);
-        run += 1;
+        supersede();
         return;
       }
       share.show(true);
@@ -313,7 +358,7 @@ export function createSharedKit({ doc, win, announce, words, trio, level, payloa
     },
     /** The item list could not be had: say so, with a button for what can be done. */
     failed(text, offer = null) {
-      run += 1;
+      supersede();
       kit = null;
       hideAll();
       setState(text, offer);

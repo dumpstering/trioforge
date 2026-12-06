@@ -10,6 +10,7 @@ import dataclasses
 import json
 import shutil
 
+import frozen
 import pytest
 
 from trioforge import rules as rules_module
@@ -19,7 +20,7 @@ from trioforge.model.tables import REPO
 from trioforge.site import build, content, data, view
 
 RESULTS = REPO / "fixtures" / "site" / "results"
-RULES = REPO / "rules" / "rules.json"
+RULES = frozen.RULES_FILE  # (the fixture results were made with the frozen rules)
 MINUS = "−"
 
 
@@ -30,15 +31,15 @@ class World:
 @pytest.fixture(scope="module")
 def world():
     w = World()
-    w.results = data.load_trio(RESULTS / "pal-mnk-ber")
+    w.results = frozen.load_trio(RESULTS / "pal-mnk-ber")
     w.table = json.loads((RESULTS / "items.json").read_text(encoding="utf-8"))
     w.records = {browser.record_key(r): r for r in w.table["items"]}
     w.rules = rules_module.load(RULES)
     w.vecs = view.tier_vecs(w.records, w.table["defaults"], w.rules)
     w.book = content.load_rulebook(RULES)
-    w.caps = view.trio_caps(w.results.meta.trio, w.results.meta.level, w.rules)
+    w.caps = view.trio_caps(w.results.meta.trio, w.results.meta.level, w.rules, frozen.ROOT)
     w.pages = frozenset(build.item_page_keys(w.table))
-    w.page = view.trio_page(w.results, w.book, w.caps, w.pages, w.vecs)
+    w.page = frozen.trio_page(w.results, w.book, w.caps, w.pages, w.vecs)
     return w
 
 
@@ -208,10 +209,10 @@ def test_a_loss_that_rounds_to_nothing_says_under_one_and_not_a_figure_of_zero()
 
 def test_rows_have_no_stats_and_no_why_when_the_page_is_given_no_figures_or_the_results_have_no_why(world):
     results = world.results
-    bare = view.trio_page(results, world.book, world.caps, world.pages)
+    bare = frozen.trio_page(results, world.book, world.caps, world.pages)
     assert not bare.kit_stats and all(row.stats == "" and row.why == "" for row in bare.rows)
     old = data.TrioResults(results.meta, results.shards, results.runnerups, results.robust, dataclasses.replace(results.defaults, why=None), results.bundle)
-    page = view.trio_page(old, world.book, world.caps, world.pages, world.vecs)
+    page = frozen.trio_page(old, world.book, world.caps, world.pages, world.vecs)
     assert page.kit_stats and not page.kit_why
     assert all(row.stats for row in page.rows if not row.empty) and all(row.why == "" for row in page.rows)
 
@@ -252,7 +253,7 @@ def test_the_reader_takes_results_with_no_why_and_refuses_a_why_that_is_not_well
     base = tmp_path / "none"
     shutil.copytree(RESULTS, base)
     edit_defaults(base, lambda doc: doc.pop("why"))
-    assert data.load_trio(base / "pal-mnk-ber").defaults.why is None
+    assert frozen.load_trio(base / "pal-mnk-ber").defaults.why is None
     cases = [
         (short_places, "must have 22 places"),
         (set_first(["STA", 5.0, "resist-cap"]), "reason for a loss that is not 0"),
@@ -264,17 +265,17 @@ def test_the_reader_takes_results_with_no_why_and_refuses_a_why_that_is_not_well
         shutil.copytree(RESULTS, folder)
         edit_defaults(folder, change)
         with pytest.raises(data.ResultsError, match=message):
-            data.load_trio(folder / "pal-mnk-ber")
+            frozen.load_trio(folder / "pal-mnk-ber")
 
 
 def test_the_build_refuses_a_why_that_is_not_of_the_kit_of_the_default_answer(tmp_path):
     folder = tmp_path / "mixed"
     shutil.copytree(RESULTS, folder)
     edit_defaults(folder, reverse_places)
-    results = data.load_trio(folder / "pal-mnk-ber")  # (well formed: 22 places, in order, each a stat the item carries or not: the reader cannot know the kit)
+    results = frozen.load_trio(folder / "pal-mnk-ber")  # (well formed: 22 places, in order, each a stat the item carries or not: the reader cannot know the kit)
     with pytest.raises(build.BuildError, match=r"pal-mnk-ber: defaults.json: why.places\[\d+\] is for w\d+, but the default kit wears .* there: the files are not from one run"):
-        build.check_defaults(results)
-    build.check_defaults(data.load_trio(RESULTS / "pal-mnk-ber"))  # (the fixture's own why is of its kit)
+        build.check_defaults(results, frozen.ROOT)
+    build.check_defaults(frozen.load_trio(RESULTS / "pal-mnk-ber"), frozen.ROOT)  # (the fixture's own why is of its kit)
 
 
 def test_every_item_of_a_shard_carries_its_stats_at_each_tier_of_the_shard_as_the_row_says_them(world):

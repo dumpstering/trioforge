@@ -66,10 +66,13 @@ from trioforge.classes import CLASS_CODES
 from trioforge.sources.client_spells import LIMIT_SPA
 
 __all__ = [
+    "ALL_BUFF_SETS",
     "BUFF_SETS",
     "COMPONENTS",
     "DECODES",
     "DEFAULT_LONG_MINUTES",
+    "HASTE_BUFF_SETS",
+    "HASTE_SUFFIX",
     "OTHER_TARGETS",
     "PRESET_NAMES",
     "SCHOOLS",
@@ -84,6 +87,7 @@ __all__ = [
     "exclusion_reason",
     "exclusions",
     "group_preset",
+    "keyed_buffsets",
     "own_buffs",
     "raid_preset",
     "resolve",
@@ -133,6 +137,12 @@ DECODES = ("raw", "mod1000")
 
 #: the buff sets of a trio: its own buffs; plus the 13 group buffs; plus the Enchanter's haste; the full raid
 BUFF_SETS = ("own", "group", "group+enchanter", "raid")
+#: the end of the key of a buff set that keeps the haste of the spells (``own+haste``): what "I have a haste spell" solves and shows a kit with
+HASTE_SUFFIX = "+haste"
+#: the keys of the buff sets that keep the haste of the spells, one beside each of :data:`BUFF_SETS`, in the same order
+HASTE_BUFF_SETS = tuple(f"{key}{HASTE_SUFFIX}" for key in BUFF_SETS)
+#: the eight keys a view can name: the four sets, then their twins
+ALL_BUFF_SETS = (*BUFF_SETS, *HASTE_BUFF_SETS)
 
 # giving up: the number of recursive calls an exact independent-set search may make before the reduction is skipped
 _SEARCH_BUDGET = 200_000
@@ -442,6 +452,21 @@ def buffsets(
         "raid": lambda: [*own, *raid_preset(spells, level, rules=rules)],
     }
     return {name: resolve(makers[name]() if keep else without_spell_haste(makers[name]()), rules) for name in wanted}
+
+
+def keyed_buffsets(trio: Sequence[str], level: int, spells: Any, rules: Any, keys: Iterable[str] = ALL_BUFF_SETS) -> dict[str, BuffSet]:
+    """The resolved buff sets that ``keys`` name (:data:`ALL_BUFF_SETS`), by key, in the order asked: a key of :data:`BUFF_SETS` is the set as :func:`buffsets` makes it by the rule
+    (no spell haste in it while ``haste.assume_spell`` is false), and the same key with :data:`HASTE_SUFFIX` is its twin, which keeps the haste of the spells whatever the rule says.
+    ``ValueError`` for a key that is neither."""
+    wanted = list(dict.fromkeys(keys))
+    unknown = [key for key in wanted if key not in ALL_BUFF_SETS]
+    if unknown:
+        raise ValueError(f"unknown buff set {unknown[0]!r}; use one of {', '.join(ALL_BUFF_SETS)}")
+    plain = [key for key in wanted if key in BUFF_SETS]
+    twins = [key.removesuffix(HASTE_SUFFIX) for key in wanted if key in HASTE_BUFF_SETS]
+    made = buffsets(trio, level, spells, rules, plain) if plain else {}
+    made_twins = buffsets(trio, level, spells, rules, twins, spell_haste=True) if twins else {}
+    return {key: made[key] if key in BUFF_SETS else made_twins[key.removesuffix(HASTE_SUFFIX)] for key in wanted}
 
 
 # ---- stacking --------------------------------------------------------------------------------------------

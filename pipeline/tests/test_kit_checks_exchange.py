@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 
 import pytest
+import frozen
 from kits_fixture import base_items, evaluator_parts, item, make_results, row
 
 from trioforge import rules as rules_module
@@ -24,7 +25,7 @@ KIT = {"WAIST": "Brawn Belt", "HANDS": "Bruiser Mitts", "FACE": "Glimmer Idol", 
 
 @pytest.fixture(scope="module")
 def rules():
-    return rules_module.load()
+    return frozen.rules()
 
 
 @pytest.fixture
@@ -35,7 +36,7 @@ def make(tmp_path, rules):
     def build(rows, records=None):
         records = base_items() if records is None else records
         results = Results(make_results(tmp_path / f"results-{next(counter)}", records, {TRIO: rows}), rules=rules)
-        return results, Context(results, min_set_items=2), records
+        return results, Context(results, frozen.ROOT, min_set_items=2), records
 
     return build
 

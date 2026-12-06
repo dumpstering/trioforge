@@ -55,6 +55,8 @@ setups         the weapon setups of the role (:func:`~trioforge.model.weapons.se
                pool a shield is assumed), and the ``ranged`` setup when it holds a bow some class of the trio can equip (with
                no pool there is none)
 deity          None: items locked to a deity are left out. A name admits that deity's items
+reincarnations how many times the player has reincarnated a full trio at level 50 (0, a whole number): it raises the stat cap (:mod:`trioforge.model.reincarnation`). The field comes last,
+               after ``stance``, with a default of 0, and it is left out of :meth:`Profile.to_dict` while it is 0, so that the text and the hash of every profile that has none are what they were
 =============  =========================================================================================================
 
 Numbers are kept in one canonical form (a whole number is an ``int``, anything else a ``float``) and mappings are
@@ -96,6 +98,7 @@ its choice go to the evaluator through ``evaluate(profile, kit, eval_buffs(buffs
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import itertools
 import json
@@ -107,6 +110,7 @@ from types import MappingProxyType
 from typing import Any
 
 from trioforge.model import formulas, weapons
+from trioforge.model import reincarnation as reincarnation_module
 from trioforge.model.buffs import BuffSet
 from trioforge.model.formulas import (
     ATTRIBUTES,
@@ -124,7 +128,7 @@ from trioforge.model.formulas import (
     naked,
     pools_for,
 )
-from trioforge.model.roles import MELEE_CLASSES, ROLES, check_trio, roles_for, weights_for
+from trioforge.model.roles import MELEE_CLASSES, ROLES, check_trio, roles_for, weights_for, weights_override
 
 __all__ = [
     "AA_CHOICES",
@@ -136,6 +140,7 @@ __all__ = [
     "haste_caps",
     "make_profile",
     "placements",
+    "with_weights",
 ]
 
 FORMAT = 1  # the version of the JSON shape
@@ -376,6 +381,7 @@ class Profile:
     nd_pct: Any = 0
     ranged_factor: Any = 1
     stance: Mapping[str, Any] | None = None
+    reincarnations: int = 0
 
     def __post_init__(self) -> None:
         def put(name: str, value: Any) -> None:
@@ -414,6 +420,7 @@ class Profile:
             raise ValueError(f"nd_pct must be at least 0, not {self.nd_pct!r}")
         if self.ranged_factor < 0:
             raise ValueError(f"ranged_factor must be at least 0, not {self.ranged_factor!r}")
+        put("reincarnations", reincarnation_module.check_count(self.reincarnations))
         if self.stance is not None:
             stance = _mapping("stance", self.stance, ("agi_share", "swing_factor"))
             put("stance", _canon(stance, "stance"))
@@ -462,13 +469,6 @@ class Profile:
         return self.buff_totals.get("AC", 0)
 
     @property
-    def reincarnations(self) -> int:
-        """The number of reincarnations the profile is for: always 0. The precomputed answers and the bundle are for a character that has not reincarnated, so a profile has no
-        field for it (its text and its hash are what they were); the evaluator's own record (:class:`~trioforge.model.formulas.EvalProfile`) has one, and the tests of the model
-        and the browser's engine put a count on a profile of their own."""
-        return 0
-
-    @property
     def effective_softcap(self) -> int:
         """The softcap the sheet uses: ``floor(cap x (100 + cs_pct + pe_pct) / 100)``, before any shield."""
         return math.floor(fr(self.softcap[0]) * (100 + fr(self.cs_pct) + fr(self.pe_pct)) / 100)
@@ -496,10 +496,13 @@ class Profile:
     # -- JSON, equality, hash -------------------------------------------------------------------------------
 
     def to_dict(self) -> dict[str, Any]:
-        """Plain JSON data: a ``format`` number, then every field in field order (pools as objects)."""
+        """Plain JSON data: a ``format`` number, then every field in field order (pools as objects). ``reincarnations`` is there only when it is not 0: the precomputed answers and the bundle are for a
+        player who has not reincarnated, and the text and the hash of their profiles are what they were."""
         data: dict[str, Any] = {"format": FORMAT}
         for item in fields(self):
             value = getattr(self, item.name)
+            if item.name == "reincarnations" and value == 0:
+                continue
             if item.name == "pools":
                 data["pools"] = {family: [_spec_json(spec) for spec in value[family]] for family in value}
             else:
@@ -518,18 +521,18 @@ class Profile:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Profile:
-        """The profile of :meth:`to_dict` data. Strict: a missing or unknown key or another format is refused."""
+        """The profile of :meth:`to_dict` data. Strict: a missing or unknown key or another format is refused (``reincarnations`` may be missing: it is 0 then)."""
         if not isinstance(data, Mapping):
             raise ValueError(f"a profile is a JSON object, not {type(data).__name__}")
         names = [item.name for item in fields(cls)]
-        missing, unknown = sorted({"format", *names} - set(data)), sorted(set(data) - {"format", *names})
+        missing, unknown = sorted({"format", *names} - {"reincarnations"} - set(data)), sorted(set(data) - {"format", *names})
         if missing or unknown:
             raise ValueError(
                 f"a profile has exactly the keys format, {', '.join(names)} (missing {missing}, unexpected {unknown})"
             )
         if data["format"] != FORMAT:
             raise ValueError(f"unsupported profile format {data['format']!r} (this reader knows format {FORMAT})")
-        return cls(**{name: data[name] for name in names})
+        return cls(**{name: data[name] for name in names if name in data})
 
     @classmethod
     def from_json(cls, text: str) -> Profile:
@@ -651,6 +654,7 @@ def make_profile(
     evidence: str = "strict",
     deity: str | None = None,
     items: Iterable[Any] | None = None,
+    reincarnations: int = 0,
 ) -> Profile:
     """The :class:`Profile` of a scenario.
 
@@ -659,7 +663,8 @@ def make_profile(
     (``tables.rules`` when None; another ``Rules`` object tries an alternative value). ``evidence`` and ``deity`` are
     recorded in the profile. ``items`` is the item pool the profile will be solved with, or None: only its shields and bows that
     the race can wear are read, to decide whether the ``1h-shield`` and ``ranged`` setups exist
-    (:func:`~trioforge.model.weapons.shield_available`, :func:`~trioforge.model.weapons.bow_available`); the pool is not stored. Raises ``ValueError`` for a race, trio, level or role the tables or the role rules do not
+    (:func:`~trioforge.model.weapons.shield_available`, :func:`~trioforge.model.weapons.bow_available`); the pool is not stored. ``reincarnations`` is how many times the player has
+    reincarnated (0: the hard stat cap of 510; see :mod:`trioforge.model.reincarnation`). Raises ``ValueError`` for a race, trio, level or role the tables or the role rules do not
     have, for AA choices or an evidence level that do not exist, and for a rule value this model does not implement.
     """
     rules = tables.rules if rules is None else rules
@@ -733,4 +738,18 @@ def make_profile(
         nd_pct=nd_pct,
         ranged_factor=rules.get("weapons.ranged_factor", level),
         stance=_stance(rules, level, codes, role),
+        reincarnations=reincarnations,
     )
+
+
+def with_weights(
+    profile: Profile, multipliers: Mapping[str, Any] | None = None, custom: Mapping[str, Any] | None = None, regen_T: Any = None
+) -> Profile:
+    """The profile with the weights of a request: the slider positions (``multipliers``), the custom weights and the regen window composed on the profile's own weights by
+    :func:`trioforge.model.roles.weights_override`, with the mana of the trio (a trio with no mana pool has no weight on mana whatever is asked). The profile itself when the weights
+    are its own (every slider at x1, no custom weight, no window). Everything the weights name is checked either way: a slider group there is not, a position that is not x0.5, x1 or x2,
+    a custom weight that cannot be set or is out of range and a window out of range are a ``ValueError``, at x1 as at x2."""
+    composed = weights_override(profile.weights, multipliers, custom, regen_T, mana_reachable=bool(profile.pools["MANA"]))
+    if _canon(composed, "weights") == profile.weights:
+        return profile
+    return dataclasses.replace(profile, weights=composed)

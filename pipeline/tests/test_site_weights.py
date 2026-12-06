@@ -14,6 +14,7 @@ import re
 import shutil
 from pathlib import Path
 
+import frozen
 import pytest
 from test_site_build import PAGES, RESULTS, need_node, page, read, run_build
 
@@ -214,12 +215,13 @@ def real_results() -> Path | None:
     return folder if (folder / "items.json").is_file() else None
 
 
-def old_results_reason(folder: Path) -> str | None:
+def old_results_reason(folder: Path, rules_version: str | None = None) -> str | None:
     """Why the site's reader would refuse the trios of ``folder`` as old (they hold the Balanced build of an earlier release, or were made with rules other than this checkout's), in its own
     words, or None when it would read them. Real results are optional and local: after every change of the rules they stay old until the precompute is run again (hours), and the reader
-    refuses them whole, so a test that builds from them has nothing to measure then, as it has none when the folder is not there."""
+    refuses them whole, so a test that builds from them has nothing to measure then, as it has none when the folder is not there. ``rules_version`` is the version they are held to (the checkout's rules'
+    when none is given; the fixture results, which were made in the frozen world, are held to the frozen one)."""
     for slug in data.list_trios(folder):
-        refused = stale(slug, folder / slug)
+        refused = stale(slug, folder / slug, rules_version)
         if refused:
             return refused
     return None
@@ -249,16 +251,16 @@ def test_real_results_of_other_rules_are_told_apart_from_current_ones_in_the_sit
     reason is the reader's sentence, which names the remedy and no path. Results of the rules of this checkout are not old, and the build reads them."""
     current = tmp_path / "current"
     shutil.copytree(RESULTS, current)
-    assert old_results_reason(current) is None
+    assert old_results_reason(current, frozen.RULES_VERSION) is None
     run_build(tmp_path / "dist", tmp_path, results=current, noindex=True)  # (the reader takes them: a build is made)
     old = tmp_path / "old"
     shutil.copytree(RESULTS, old)
     defaults = old / "pal-mnk-ber" / "defaults.json"
     text = defaults.read_text(encoding="utf-8")
     defaults.write_text(re.sub(r'("rules_version"\s*:\s*")[^"]*"', lambda m: m.group(1) + '1999-01-01"', text, count=1), encoding="utf-8")
-    reason = old_results_reason(old)
+    reason = old_results_reason(old, frozen.RULES_VERSION)
     assert reason is not None and "other rules" in reason and "defaults.json records rules_version 1999-01-01" in reason and reason.endswith("run the precompute again into a new results folder")
     assert str(tmp_path) not in reason
     with pytest.raises(data.ResultsError, match="other rules"):
         run_build(tmp_path / "dist-old", tmp_path, results=old, noindex=True)
-    assert old_results_reason(tmp_path / "no-such-folder") is None
+    assert old_results_reason(tmp_path / "no-such-folder", frozen.RULES_VERSION) is None

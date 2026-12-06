@@ -3,10 +3,11 @@
 ``rules/rules.json`` holds one entry per rule. Read it with :func:`load`::
 
     rules = load()
-    rules.get("level.current")        # the value at the default level, 50
-    rules.get("mana.base_l50", 55)    # the 'levels' override for level 55, else the value
+    rules.get("level.current")        # the value at the default level, 50 (a strict document: its own level)
+    rules.get("monk.weight_curve", 55)  # the 'levels' override for level 55, else the value (a strict document: the entry, or the value at its own level, else an error)
     rules.seal("mana.base_l50")       # 'client'
     rules.sources("mana.base_l50")    # [{'kind': 'client-file', 'ref': 'Resources/basedata.txt'}]
+    rules.strict                      # whether the document is read strictly
 
 Refusing a file that drifts is the point of this module. A rule without a seal,
 source or date, an unknown seal, a duplicate id, an open rule without its in-game
@@ -33,7 +34,24 @@ module adds what a schema cannot say:
   itself, so a dict built in memory gets the same checks as a file;
 * the shape of a curve: an object with both ``breaks`` and ``slopes``, wherever it sits in
   a value, has one more slope than breaks, strictly increasing breaks and finite slopes;
-* the notes rule above.
+* the notes rule above;
+* how each rule depends on the level: ``rules/levels.json`` holds one row for each id (``free``,
+  ``per-level``, ``carried`` or ``display``), read from the code's own checkout the way the schema is,
+  and a document with an id that has no row is refused, strict or not.
+
+Two ways of reading a document, chosen by the document itself. One that carries ``"strict_levels": true`` is read
+strictly: the ``value`` of a ``per-level`` rule is its value at the document's own ``level.current``, an
+entry of its ``levels`` is its value at the level the entry names, a read of such a rule must name a level and
+raises :class:`RulesLevelError` when the document holds no value for it (nothing falls back), and a ``free`` or
+``carried`` rule answers the same at any level. One without the field is read by the earlier rule (a level without an
+entry falls back to ``value``, and a read with no level means level 50); that reading exists for level-50 documents only,
+so a document that is not strict and whose ``level.current`` is above 50 is refused.
+
+A strict document holds a rule for every row of ``rules/levels.json`` and the loader refuses one that lacks any (the problem names the missing ids), so that the live file cannot lose a rule unnoticed and no reader has to
+answer for one that is not there; a document that is not strict is not held to it (the frozen level-50 file lacks the rules added since). ``weapons.listed_bonus`` is a truth value in a strict document and is never held
+by one that is not, which is read as "a listed bonus counts" (:func:`listed_bonus_counts`); ``haste.wear_best`` is a truth value in a strict document, never held by one that is not, which is read as "off"
+(:func:`wears_best_haste`); ``level.spell_knowledge`` is the learn limit of a strict document, and a document that is not strict without it knows the spells of
+its own level (:func:`learn_limit`).
 
 It also keeps superseded rules out of :meth:`Rules.get`, :meth:`Rules.seal` and
 :meth:`Rules.sources`.
@@ -48,18 +66,35 @@ import json
 import math
 import operator
 import os
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
-__all__ = ["DEFAULT_LEVEL", "RULES_PATH", "SCHEMA_PATH", "Rules", "RulesError", "load"]
+__all__ = [
+    "CLASSES", "DEFAULT_LEVEL", "LEVELS_PATH", "LEVELS_SCHEMA_PATH", "LISTED_BONUS", "RULES_PATH", "SCHEMA_PATH", "WEAR_BEST_HASTE", "Rules", "RulesError", "RulesLevelError", "learn_limit", "listed_bonus_counts", "load", "load_classes", "wears_best_haste", "world_difference",
+]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RULES_PATH = REPO_ROOT / "rules" / "rules.json"
 SCHEMA_PATH = REPO_ROOT / "rules" / "rules.schema.json"
+#: how each rule depends on the level, one row for each id; read from the code's own checkout, as the schema is
+LEVELS_PATH = REPO_ROOT / "rules" / "levels.json"
+LEVELS_SCHEMA_PATH = REPO_ROOT / "rules" / "levels.schema.json"
 
+#: the four classes of a rule: ``free`` (read by the engine, true at any level), ``per-level`` (read, and its value changes with the level), ``carried`` (read; fitted or judged at one level and kept at the next on purpose)
+#: and ``display`` (the engine never reads its value: it describes a formula that lives in the code, or repeats a constant of the code or a number of the client's tables)
+CLASSES = ("free", "per-level", "carried", "display")
+PER_LEVEL = "per-level"
+
+#: the rule that says whether a damage bonus an item page lists counts (see :func:`listed_bonus_counts`)
+LISTED_BONUS = "weapons.listed_bonus"
+#: the rule that says whether a kit for a build that swings a weapon must wear the highest worn haste it can use (see :func:`wears_best_haste`)
+WEAR_BEST_HASTE = "haste.wear_best"
+
+#: what the earlier rule of reading takes for a read that names no level, and the highest level a document read by that rule may be for
 DEFAULT_LEVEL = 50
 
 # An integer of up to 15 digits is exact as an IEEE double, the only number a browser's
@@ -79,6 +114,13 @@ class RulesError(ValueError):
         super().__init__("\n".join([head, *(f"  - {problem}" for problem in self.problems)]))
 
 
+class RulesLevelError(ValueError):
+    """A strict document has no value of a per-level rule for the level a read names, or the read names none: nothing falls back."""
+
+
+_UNSET: Any = object()  # (a read that names no level: ``None`` is not that, it is a level that is no integer)
+
+
 class Rules:
     """A validated rules file.
 
@@ -86,11 +128,15 @@ class Rules:
     raises :class:`RulesError` if it is invalid; :func:`load` reads one from disk. A dict
     gets the checks a file gets, the strict-JSON ones included, as far as they can apply to
     a dict (it cannot hold a duplicate key).
+
+    ``classes`` (None: the table of ``rules/levels.json``) is a table of its own for a test of this
+    loader that invents rule ids; nothing of the package gives one.
     """
 
-    def __init__(self, data: Any, *, source: str = "<memory>") -> None:
+    def __init__(self, data: Any, *, source: str = "<memory>", classes: Mapping[str, str] | None = None) -> None:
         try:
-            problems = _problems(data)
+            table = load_classes() if classes is None else {**load_classes(), **classes}
+            problems = _problems(data, table)
             if not problems:
                 data = copy.deepcopy(data)  # later changes to the caller's dict must not leak in
         except RecursionError as exc:  # nested too deeply for the checks and the copy, or looping
@@ -98,26 +144,55 @@ class Rules:
         if problems:
             raise RulesError(problems, source)
         self.version: str = data["version"]
+        #: whether the document is read strictly (it carries ``strict_levels``): see the module docstring
+        self.strict: bool = data.get("strict_levels") is True
         self._by_id: dict[str, dict[str, Any]] = {rule["id"]: rule for rule in data["rules"]}
+        self._classes: dict[str, str] = {rule_id: table[rule_id] for rule_id in self._by_id}
+        current = self._by_id.get("level.current")
+        self._level: int | None = current["value"] if current is not None and isinstance(current["value"], int) else None
 
     def __repr__(self) -> str:
         return f"Rules(version={self.version!r}, rules={len(self._by_id)})"
 
-    def get(self, id: str, level: int = DEFAULT_LEVEL) -> Any:
+    def has(self, id: str) -> bool:
+        """Whether the document holds an active rule of this id (a strict document holds every rule of the class table, though one may be superseded, so a question of whether a rule is there is for a document that is not strict, which may lack the rules added since)."""
+        rule = self._by_id.get(id)
+        return rule is not None and rule["status"] != "superseded"
+
+    def class_of(self, id: str) -> str:
+        """The class of a rule (:data:`CLASSES`), from ``rules/levels.json``. Raises ``KeyError`` like :meth:`get`."""
+        self._active(id)
+        return self._classes[id]
+
+    def get(self, id: str, level: int = _UNSET) -> Any:
         """Return the rule's value at ``level``.
 
-        ``levels[str(level)]`` if the rule has an override for that level, else
-        ``value``. The result is a copy, so callers may change it freely. Raises
+        A document that is not strict is read by the earlier rule: ``levels[str(level)]`` if the rule has an override for that level, else ``value``, and a read with no
+        level means level 50. A strict document (``strict_levels``) is read as the module docstring says: a ``per-level`` rule must be read at a named level and raises
+        :class:`RulesLevelError` when the document holds no value for it, and a rule of another class answers the same at any level.
+        The result is a copy, so callers may change it freely. Raises
         ``KeyError`` for an unknown or superseded id, ``TypeError`` if ``level`` is
         not an integer (a float would silently miss every override, and a bool would
         pick the level-1 override: ``True`` is the integer 1) and ``ValueError`` if it
         is negative.
         """
-        key = _level_key(level)
         rule = self._active(id)
+        if not self.strict:
+            key = _level_key(DEFAULT_LEVEL if level is _UNSET else level)
+            levels = rule.get("levels")
+            value = levels[key] if levels is not None and key in levels else rule["value"]
+            return copy.deepcopy(value)
+        key = None if level is _UNSET else _level_key(level)
+        if self._classes[id] != PER_LEVEL:
+            return copy.deepcopy(rule["value"])
+        if key is None:
+            raise RulesLevelError(f"{id} is a per-level rule: a read must name the level it is for (this document is for level {self._level})")
         levels = rule.get("levels")
-        value = levels[key] if levels is not None and key in levels else rule["value"]
-        return copy.deepcopy(value)
+        if key == str(self._level):
+            return copy.deepcopy(rule["value"])
+        if levels is not None and key in levels:
+            return copy.deepcopy(levels[key])
+        raise RulesLevelError(f"{id} has no value for level {key}: this document is for level {self._level}" + (f" and holds values for {', '.join(sorted(levels))} too" if levels else ""))
 
     def seal(self, id: str) -> str:
         """Return the rule's confidence seal. Raises ``KeyError`` like :meth:`get`."""
@@ -136,7 +211,8 @@ class Rules:
 
         An open rule can list the other values it might take (``tier.weapon_damage_pct`` lists the 5 percent reading); the
         robustness runs try each. The result is a copy, so callers may change it freely, and it is empty for a rule
-        with no alternatives. Raises ``KeyError`` like :meth:`get`.
+        with no alternatives. The read names no level, so a strict document holds no alternative of a per-level rule (the loader refuses it: it
+        would have to say its level) and the list is empty for such a rule; a document that is not strict, for level 50, may hold one. Raises ``KeyError`` like :meth:`get`.
         """
         return copy.deepcopy(self._active(id).get("alternatives", []))
 
@@ -255,7 +331,88 @@ def _validator() -> Draft202012Validator:
     return Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
 
 
-def _problems(data: Any) -> list[str]:
+# ---- the class of every rule ---------------------------------------------------------------------
+
+
+def load_classes(path: str | os.PathLike[str] | None = None) -> dict[str, str]:
+    """The class of every rule, ``{id: class}``, from ``rules/levels.json`` of the code's own checkout (``None``) or a file of that shape.
+
+    Held to ``rules/levels.schema.json``; a second row for an id is refused. Raises :class:`RulesError` for a file that is not valid, and ``FileNotFoundError`` if it is not there.
+    The table of the checkout is read once for the process (a change to the file is a new process).
+    """
+    if path is None:
+        return dict(_checkout_classes())
+    return _read_classes(Path(path))
+
+
+@functools.cache
+def _checkout_classes() -> dict[str, str]:
+    return _read_classes(LEVELS_PATH)
+
+
+@functools.cache
+def _file_ids() -> frozenset[str]:
+    """The ids of the rows of ``rules/levels.json`` itself, the rules a strict document holds. (The table a loader is given for a test that invents rule ids has rows of its own on top of these, which no document is held to.)"""
+    return frozenset(_read_classes(LEVELS_PATH))
+
+
+def _read_classes(source: Path) -> dict[str, str]:
+    try:
+        document = json.loads(source.read_text(encoding="utf-8"), object_pairs_hook=_object_without_duplicate_keys)
+    except (json.JSONDecodeError, _StrictJsonError, UnicodeDecodeError) as exc:
+        raise RulesError([f"not valid JSON: {exc}"], str(source)) from exc
+    schema = json.loads(LEVELS_SCHEMA_PATH.read_text(encoding="utf-8"))
+    problems = [f"{'.'.join(str(part) for part in error.absolute_path) or 'file'}: {error.message}" for error in Draft202012Validator(schema).iter_errors(document)]
+    if problems:
+        raise RulesError(problems, str(source))
+    table: dict[str, str] = {}
+    for row in document["classes"]:
+        if row["id"] in table:
+            problems.append(f"{row['id']!r} has a row twice (one row for each id)")
+        table[row["id"]] = row["class"]
+    if problems:
+        raise RulesError(problems, str(source))
+    return table
+
+
+def learn_limit(rules: "Rules", level: int | None = None) -> int:
+    """The highest level a spell may be learned at for a character of ``level`` (None: the level of the document) under ``rules``: the lesser of ``level.spell_knowledge`` and the level. A strict document holds the rule
+    (the loader refuses one that does not), and a read of it that finds none, or finds it superseded, raises; the level alone is the reading of a document that is not strict and does not say (it knows the spells of its own level, which is what
+    the code did before the rule). The level a character casts at is the level itself and is another thing."""
+    level = rules.get("level.current") if level is None else level
+    if not rules.strict and not rules.has("level.spell_knowledge"):
+        return level
+    return min(rules.get("level.spell_knowledge"), level)
+
+
+def world_difference(mine: "Rules", theirs: "Rules") -> tuple[str, Any, Any] | None:
+    """What makes two rules documents two worlds, or None when they are one: ``(what, mine, theirs)`` for the first of the level (``level.current``) and the reading (``"strict"`` or ``"not strict"``) that differ.
+    The loader of a document that is not strict answers any level, because the fixture generators of the frozen level-50 world need that; a production command that pairs two documents (a rules file with the rules of
+    the tables root it is built with, the item table of a results folder with the tables its kits are valued by) must not pair two of them. Every such check asks this."""
+    for what, a, b in (
+        ("level.current", mine.get("level.current"), theirs.get("level.current")),
+        ("reading", "strict" if mine.strict else "not strict", "strict" if theirs.strict else "not strict"),
+    ):
+        if a != b:
+            return what, a, b
+    return None
+
+
+def listed_bonus_counts(rules: "Rules") -> bool:
+    """Whether a damage bonus that an item page lists counts under ``rules``: the rule ``weapons.listed_bonus`` of a strict document, and True for a document that is not strict (the level-50 reading, which takes the
+    listed number as it is). The game client works the bonus out from the level of the character who looks at the item, so a listed number is one character's reading at its own level with the item at tier 0, and the live
+    document says false: the bonus of a main hand is then always the formula of the level, the weapon's damage at its tier and its delay. This is the one question; :func:`trioforge.model.items.counted_bonus` asks it."""
+    return bool(rules.get("weapons.listed_bonus")) if rules.strict else True
+
+
+def wears_best_haste(rules: "Rules") -> bool:
+    """Whether the kit of a build that swings a weapon must wear the highest worn haste it can use under ``rules``: the rule ``haste.wear_best`` of a strict document, and False for a document that is not strict (the
+    level-50 reading, which has no such rule and chooses a kit by value alone). Which builds swing a weapon is another question, and the rules answer it too (``roles.weapon_factor``, :func:`trioforge.model.roles.weapon_factor`);
+    :func:`trioforge.precompute.grid.build_options` asks both."""
+    return bool(rules.get("haste.wear_best")) if rules.strict else False
+
+
+def _problems(data: Any, table: Mapping[str, str] | None = None) -> list[str]:
     """Every defect of ``data``, phrased for a human; an empty list means valid.
 
     Raises ``RecursionError`` for data nested (or looping) past the interpreter's limit;
@@ -266,6 +423,7 @@ def _problems(data: Any) -> list[str]:
     problems.extend(_private_notes_problems(data))
     problems.extend(_strict_problems(data))
     problems.extend(_curve_problems(data))
+    problems.extend(_level_problems(data, load_classes() if table is None else table))
     # A malformed date breaks both the 'pattern' and the 'format' keyword of the schema.
     return list(dict.fromkeys(problems))
 
@@ -279,6 +437,70 @@ def _schema_problems(data: Any) -> list[str]:
         # jsonschema quotes the offending value in its message, and Python will not print an
         # integer of thousands of digits. The strict check says where that integer is.
         problems.append(f"the schema check stopped early, as a value could not be quoted: {exc}")
+    return problems
+
+
+def _level_problems(data: Any, table: Mapping[str, str]) -> list[str]:
+    """What the classes of the rules ask of a document: every id has a row of ``rules/levels.json``; a document that is not strict is for level 50 (the earlier rule of reading exists for those alone); a strict document holds a
+    rule for every row of the file (the problem names the ids it lacks; a document that is not strict is not held to it); in
+    a strict document a rule that is not per-level has no ``levels``, a per-level rule has no entry for the document's own level (``value`` is that) and no alternative reading (:meth:`Rules.alternatives` takes no
+    level, so an alternative of such a rule would be a reading made at some other level laid over the value of this one), and ``level.current`` is there to say the level; the learn limit (``level.spell_knowledge``)
+    is not above the level; ``level.current``, where a document has it, is a whole number (a float, a text and a truth value are refused in any document). Malformed shapes are skipped here; the schema reports them."""
+    rules = data.get("rules") if isinstance(data, dict) else None
+    if not isinstance(rules, list):
+        return []
+    problems: list[str] = []
+    by_id = {rule["id"]: rule for rule in rules if isinstance(rule, dict) and isinstance(rule.get("id"), str)}
+    for index, rule in enumerate(rules):
+        rule_id = rule.get("id") if isinstance(rule, dict) else None
+        if isinstance(rule_id, str) and rule_id not in table:
+            problems.append(f"rules[{index}] {rule_id!r}: has no row in rules/levels.json (every rule says how it depends on the level)")
+    current = by_id.get("level.current")
+    level = current.get("value") if current is not None else None
+    strict = data.get("strict_levels") is True
+    if current is not None and (not isinstance(level, int) or isinstance(level, bool)):
+        problems.append(f"level.current is {level!r}: the level a document is for is a whole number (55, not 55.0, '55' or true), in a document that is not strict as in one that is")
+    if not strict and isinstance(level, int) and not isinstance(level, bool) and level > DEFAULT_LEVEL:
+        problems.append(
+            f"level.current is {level}, but the document is not read strictly: the earlier reading, which takes a level with no entry for the value (and a read with no level for level {DEFAULT_LEVEL}), exists for documents of level {DEFAULT_LEVEL} only "
+            '(add "strict_levels": true and give each per-level rule its value for the level)'
+        )
+    knowledge = by_id.get("level.spell_knowledge")
+    if knowledge is not None and isinstance(knowledge.get("value"), int) and isinstance(level, int) and knowledge["value"] > level:
+        problems.append(f"level.spell_knowledge is {knowledge['value']}, above the level {level}: a character cannot know the spells of a level it has not reached")
+    listed = by_id.get(LISTED_BONUS)
+    if strict:
+        missing = sorted(_file_ids() - by_id.keys())
+        if missing:
+            problems.append(f"a strict document holds a rule for every row of rules/levels.json, and this one lacks {_count(len(missing), 'rule')}: {', '.join(missing)}")
+    if strict and listed is not None and not isinstance(listed.get("value"), bool):
+        problems.append(f"{LISTED_BONUS} is true or false, not {listed.get('value')!r}")
+    if not strict and listed is not None:
+        problems.append(f"{LISTED_BONUS} is a rule of a strict document: a document that is not strict reads a listed damage bonus as counting, and holds no rule that says otherwise")
+    wear = by_id.get(WEAR_BEST_HASTE)
+    if strict and wear is not None and not isinstance(wear.get("value"), bool):
+        problems.append(f"{WEAR_BEST_HASTE} is true or false, not {wear.get('value')!r}")
+    if not strict and wear is not None:
+        problems.append(f"{WEAR_BEST_HASTE} is a rule of a strict document: a document that is not strict chooses a kit by value alone and holds no rule that says otherwise")
+    if strict:
+        if current is None or not isinstance(level, int) or isinstance(level, bool):
+            problems.append("a strict document is for a level, and says which in level.current (a whole number)")
+        for index, rule in enumerate(rules):
+            if not isinstance(rule, dict) or not isinstance(rule.get("id"), str) or "levels" not in rule or not isinstance(rule["levels"], dict):
+                continue
+            kind = table.get(rule["id"])
+            if kind is None:
+                continue
+            if kind != PER_LEVEL:
+                problems.append(f"rules[{index}] {rule['id']!r}: has levels, but is a {kind} rule (only a per-level rule has values for other levels)")
+            elif isinstance(level, int) and str(level) in rule["levels"]:
+                problems.append(f"rules[{index}] {rule['id']!r}: has an entry for level {level}, the level of the document, whose value is its value (two values for one level)")
+        for index, rule in enumerate(rules):
+            if isinstance(rule, dict) and isinstance(rule.get("id"), str) and table.get(rule["id"]) == PER_LEVEL and rule.get("alternatives"):
+                problems.append(
+                    f"rules[{index}] {rule['id']!r}: has alternatives, but is a per-level rule: an alternative of such a rule would have to say its level, and none is supported "
+                    "(the alternatives of a rule are read with no level)"
+                )
     return problems
 
 

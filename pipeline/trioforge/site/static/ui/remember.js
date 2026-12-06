@@ -34,6 +34,8 @@ export const MAX_REMEMBERED = 500;
 
 const plural = (n, one, many) => (n === 1 ? one : many);
 const HELP = "Only the items, their tiers and how many are kept, in this browser. Nothing is sent.";
+/** The same in a remote build (the page asks the kit service for an answer: the items and counts then go to the server). */
+const HELP_REMOTE = "Only the items, their tiers and how many are kept, in this browser. They are sent only when you ask for an answer.";
 const REMEMBERED = "Your gear is remembered on this device.";
 const NOTHING_YET = "Your gear will be remembered on this device as you add it.";
 const ERASED = "Your remembered gear was erased from this device.";
@@ -67,7 +69,7 @@ export function createRemember(root, { gear, records, storage, key, stored, anno
   const box = make("input", { type: "checkbox", id: "upgrade-remember-box", "aria-describedby": "upgrade-remember-help" });
   const row = make("div", { class: "remember-row" });
   row.append(box, make("label", { for: "upgrade-remember-box" }, "Remember my gear on this device"));
-  const help = make("p", { id: "upgrade-remember-help", class: "note" }, HELP);
+  const help = make("p", { id: "upgrade-remember-help", class: "note" }, doc.querySelector('[data-engine="remote"]') === null ? HELP : HELP_REMOTE);
   const words = make("span", { class: "status-text" });
   const note = make("p", { id: "upgrade-remember-note", class: "note" }, undefined);
   note.append(words);

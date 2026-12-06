@@ -8,7 +8,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { initTrio } from "../pipeline/trioforge/site/static/trio.js";
-import { ITEMS_BYTES, ORIGIN, makeSite, piecesOf, siteFetch } from "./engine-site-fixture.mjs";
+import { ITEMS_BYTES, ORIGIN, RELEASE, makeSite, piecesOf, siteFetch } from "./engine-site-fixture.mjs";
 import { $, $$, choose, drop as dropOn, dumpText, mountPage, press, type } from "./upgrade-helpers.mjs";
 
 const MAIN = "/engine-manifest.json";
@@ -27,9 +27,10 @@ function site({ manifest, items, ...options } = {}) {
 }
 
 /** The page with its code started; `fetch` is the site's (the page code fetches with it), `extra` replaces anything of the environment. */
-function open(made = site(), { serve, delay, extra = {}, type: contentType, release } = {}) {
+function open(made = site(), { serve, delay, extra = {}, type: contentType, release, rules } = {}) {
   mountPage();
   if (release !== undefined) document.getElementById("main").dataset.release = release;
+  if (rules !== undefined) document.getElementById("main").dataset.rulesVersion = rules; // (a remote build stamps the rules version the page was made under; no other build does)
   const net = siteFetch(made, { serve, type: contentType });
   // `delay(path)` may give a promise that the answer to a request waits for
   const fetchImpl = delay
@@ -269,6 +270,56 @@ describe("a release of the data that is not the page's", () => {
     wake();
     await stale.app.whenIdle();
     expect($("#status").querySelector(".status-text").textContent).toBe(UPDATED);
+  });
+
+  it("is held to the rules version the page was made under when the page says one: a manifest made under other rules is the page's notice, and none of the data is used", async () => {
+    expect(RELEASE.rules_version).not.toBe("2031-01-01");
+    const { app, net } = open(site(), { release: RELEASE.data_release, rules: "2031-01-01" }); // (the same release name and other rules: the site was released again with the catalog's date unchanged)
+    wake();
+    await app.whenIdle();
+    expect(asked(net)).toEqual([MAIN]); // the item list is not even asked for
+    expect($("#status").querySelector(".status-text").textContent).toBe(UPDATED);
+    expect(app.upgrade.gear).toBeNull();
+  });
+
+  /** A site whose item list was made under other rules than its manifest lists (the manifest lists the list it has: its size and SHA-256 are the other list's own). */
+  const siteOfAnotherTable = () => {
+    const table = JSON.parse(Buffer.from(ITEMS_BYTES).toString("utf8"));
+    table.rules_version = "2031-01-01";
+    return site({ items: encode(table) });
+  };
+
+  it("holds the item list to the rules version of the list of files as well, for a page that says its rules version: a list made under other rules is the page's notice, and the gear input is not made", async () => {
+    const { app, net } = open(siteOfAnotherTable(), { release: RELEASE.data_release, rules: RELEASE.rules_version });
+    wake();
+    await app.whenIdle();
+    expect(asked(net)).toHaveLength(2); // (the manifest, then the item list the manifest names)
+    expect($("#status").querySelector(".status-text").textContent).toBe(UPDATED);
+    expect(app.upgrade.gear).toBeNull();
+  });
+
+  it("does not hold the item list to it for a page that says no rules version (no build but the remote one does), and gives the page's notice for an empty one", async () => {
+    const { app } = open(siteOfAnotherTable(), { release: RELEASE.data_release });
+    wake();
+    await app.whenIdle();
+    expect(app.upgrade.gear).not.toBeNull();
+    document.body.innerHTML = "";
+    const empty = open(site(), { release: RELEASE.data_release, rules: "" });
+    wake();
+    await empty.app.whenIdle();
+    expect($("#status").querySelector(".status-text").textContent).toBe(UPDATED);
+    expect(empty.app.upgrade.gear).toBeNull();
+  });
+
+  it("uses the data when the rules are the page's, and when the page does not say its rules version (no build but the remote one does)", async () => {
+    for (const rules of [RELEASE.rules_version, undefined]) {
+      const { app } = open(site(), { release: RELEASE.data_release, rules });
+      wake();
+      await app.whenIdle();
+      expect(app.upgrade.gear, String(rules)).not.toBeNull();
+      expect($("#status").textContent).toBe("");
+      document.body.innerHTML = "";
+    }
   });
 
   it("is looked at when the manifest is first read, and the data is not asked for again afterwards", async () => {

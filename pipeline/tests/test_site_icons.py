@@ -17,6 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import frozen
 import pytest
 from site_helpers import parse
 from test_art_sheet import REDRAWN, pixel_digest
@@ -70,7 +71,7 @@ def site(tmp_path_factory):
 
 
 def _scenario():
-    trio = data.load_trio(RESULTS / "pal-mnk-ber")
+    trio = frozen.load_trio(RESULTS / "pal-mnk-ber")
     return next(iter(trio.shards.values())).scenarios[0]
 
 
@@ -290,12 +291,12 @@ def test_the_page_of_an_item_has_its_own_picture_and_else_the_places_when_every_
 
 
 def _credit():
-    return build.credit_of(data.load_trio(RESULTS / "pal-mnk-ber").meta)
+    return build.credit_of(frozen.load_trio(RESULTS / "pal-mnk-ber").meta)
 
 
 def _shard_of(extra):
     """A shard of the fixture with one more item in the first kit (for the data a shard writes about an item that the fixture has none like)."""
-    shard = next(iter(data.load_trio(RESULTS / "pal-mnk-ber").shards.values()))
+    shard = next(iter(frozen.load_trio(RESULTS / "pal-mnk-ber").shards.values()))
     first = shard.scenarios[0]
     kit = list(first.kit)
     kit[0] = extra
@@ -303,7 +304,7 @@ def _shard_of(extra):
 
 
 def test_a_shard_names_the_icons_its_items_use_one_character_for_each_item_and_one_for_each_place():
-    trio = data.load_trio(RESULTS / "pal-mnk-ber")
+    trio = frozen.load_trio(RESULTS / "pal-mnk-ber")
     shard = next(iter(trio.shards.values()))
     credit = build.credit_of(trio.meta)
     icons = icons_of_the_fixture()
@@ -322,8 +323,8 @@ def test_a_shard_names_the_icons_its_items_use_one_character_for_each_item_and_o
 
 
 def test_the_list_of_icons_of_the_item_table_has_one_character_for_each_item_in_the_order_of_the_table_and_the_checksum_of_its_file():
-    items = data.load_items(RESULTS, [data.load_trio(RESULTS / "pal-mnk-ber")])
-    trio = data.load_trio(RESULTS / "pal-mnk-ber")
+    items = data.load_items(RESULTS, [frozen.load_trio(RESULTS / "pal-mnk-ber")])
+    trio = frozen.load_trio(RESULTS / "pal-mnk-ber")
     document = json.loads(data.site_icons_json(items, icons_of_the_fixture(), build.credit_of(trio.meta)))
     assert document["items"] == hashlib.sha256(items.raw).hexdigest()
     names = document["icons"]
@@ -427,7 +428,7 @@ def _fixture_with_catalog(tmp_path: Path, categories=None, mods=None) -> tuple[P
 
 
 def _build(tmp_path: Path, **options):
-    return build.build(results=options.pop("results"), out=tmp_path / "dist", noindex=True, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), **options)
+    return build.build(results=options.pop("results"), out=tmp_path / "dist", noindex=True, sources_manifest=MANIFEST, rules=frozen.RULES_FILE, racials=frozen.RACIALS, changelog=make_changelog(tmp_path), **options)
 
 
 def test_a_build_of_results_that_are_not_made_from_the_catalog_in_derived_stops_unless_it_is_told_not_to_use_the_catalog(tmp_path):
@@ -443,7 +444,7 @@ def test_a_build_of_results_that_are_not_made_from_the_catalog_in_derived_stops_
 
 
 def test_the_command_line_stops_the_same_way_and_has_a_flag_that_says_plainly_that_the_pictures_of_the_armor_are_left_out(tmp_path):
-    arguments = ["--results", str(RESULTS), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST), "--changelog", str(make_changelog(tmp_path))]
+    arguments = ["--results", str(RESULTS), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS), "--changelog", str(make_changelog(tmp_path))]
     env = {**os.environ, "PYTHONPATH": str(REPO / "pipeline"), "PYTHONUTF8": "1"}  # (a real run in a process of its own: the shim of conftest.py does not reach it)
     default = subprocess.run([sys.executable, "-m", "trioforge.site.build", *arguments], capture_output=True, text=True, cwd=REPO, env=env)
     assert default.returncode == 2 and "not the one the results were made from" in default.stderr, default.stderr

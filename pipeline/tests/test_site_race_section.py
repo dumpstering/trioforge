@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
+import frozen
 import pytest
 from site_helpers import parse
 from test_site_build import need_node, read, run_build
@@ -21,8 +22,8 @@ from trioforge.site import build, content, data, view
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / "fixtures" / "site" / "results" / "pal-mnk-ber"
-RULES = REPO / "rules" / "rules.json"
-RACIALS = REPO / "derived" / "racials.json"
+RULES = frozen.RULES_FILE  # (the fixture results were made with the frozen rules)
+RACIALS = frozen.RACIALS  # (the pages of the fixture results are made with the racial abilities of the frozen world)
 MINUS = "−"
 
 
@@ -37,7 +38,7 @@ def book():
 
 
 def make_page(results, book, racials):
-    return view.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, rules_module.load()), racials=racials)
+    return frozen.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, frozen.rules(), frozen.ROOT), racials=racials)
 
 
 def render(results, book, racials):
@@ -141,16 +142,16 @@ def test_every_total_has_its_word():
 
 
 def test_the_starting_stats_differ_largest_first_and_in_the_order_of_the_stats_on_a_tie():
-    assert view.base_diff_text("TRL", "OGR") == f"{MINUS}22 STR, {MINUS}13 STA, +13 AGI, {MINUS}8 INT, {MINUS}7 WIS, +5 DEX, +3 CHA"
-    assert view.base_diff_text("HUM", "OGR") == f"{MINUS}55 STR, {MINUS}52 STA, +38 CHA, +15 INT, +8 WIS, +5 AGI, +5 DEX"
-    assert view.base_diff_text("OGR", "OGR") == "no change"
+    assert view.base_diff_text("TRL", "OGR", frozen.tables().races) == f"{MINUS}22 STR, {MINUS}13 STA, +13 AGI, {MINUS}8 INT, {MINUS}7 WIS, +5 DEX, +3 CHA"
+    assert view.base_diff_text("HUM", "OGR", frozen.tables().races) == f"{MINUS}55 STR, {MINUS}52 STA, +38 CHA, +15 INT, +8 WIS, +5 AGI, +5 DEX"
+    assert view.base_diff_text("OGR", "OGR", frozen.tables().races) == "no change"
 
 
 # ---- a page whose best race is not tied --------------------------------------------------------------------------------------------
 
 
 def test_an_untied_page_compares_the_runner_up_with_the_best_race(book, racials):
-    page, _, doc = render(data.load_trio(FIXTURE), book, racials)
+    page, _, doc = render(frozen.load_trio(FIXTURE), book, racials)
     assert [(c.code, c.name, c.tag) for c in page.race_cards] == [("OGR", "Ogre", "best race"), ("TRL", "Troll", "runner-up")]
     ogre, troll = card_nodes(doc)
     assert ogre.find("p").text() == "Ogre best race"
@@ -160,7 +161,7 @@ def test_an_untied_page_compares_the_runner_up_with_the_best_race(book, racials)
 
 
 def test_the_values_and_the_gap_come_from_the_default_shard_at_each_races_best_setup(book, racials):
-    _, html, doc = render(data.load_trio(FIXTURE), book, racials)
+    _, html, doc = render(frozen.load_trio(FIXTURE), book, racials)
     ogre, troll = card_nodes(doc)
     assert facts(ogre)["Value"].text() == "10,720"
     assert facts(troll)["Value"].text() == "9,908"  # 9,907.5, its best setup (dual wield), rounded half up as every figure of the page is
@@ -169,14 +170,14 @@ def test_the_values_and_the_gap_come_from_the_default_shard_at_each_races_best_s
 
 
 def test_the_kit_totals_and_the_starting_stats_are_the_races_minus_the_best_races(book, racials):
-    _, _, doc = render(data.load_trio(FIXTURE), book, racials)
+    _, _, doc = render(frozen.load_trio(FIXTURE), book, racials)
     troll = card_nodes(doc)[1]
     assert facts(troll)[KIT].text() == f"{MINUS}80 HP, {MINUS}40 attack, {MINUS}10 AC"
     assert facts(troll)["Base stats"].text() == f"{MINUS}22 STR, {MINUS}13 STA, +13 AGI, {MINUS}8 INT, {MINUS}7 WIS, +5 DEX, +3 CHA"
 
 
 def test_the_totals_come_from_the_scenarios_so_a_changed_scenario_changes_the_words(book, racials):
-    results = data.load_trio(FIXTURE)
+    results = frozen.load_trio(FIXTURE)
     ogre = totals_of(results, "OGR")
     changed = with_totals(results, "TRL", ac=ogre.ac + 12, hp=ogre.hp - 40, mana=ogre.mana + 118, atk=ogre.atk, end=ogre.end)
     _, _, doc = render(changed, book, racials)
@@ -187,7 +188,7 @@ def test_the_totals_come_from_the_scenarios_so_a_changed_scenario_changes_the_wo
 
 
 def test_the_scenario_diffed_is_the_races_best_setup_and_not_a_setup_that_scores_less(book, racials):
-    results = data.load_trio(FIXTURE)
+    results = frozen.load_trio(FIXTURE)
     default = results.defaults
     shard = results.shards[(default.evidence, default.buffs)]
     worse = next(s for s in shard.setups_for(default.role) if s != shard.best_setup("TRL", default.role, default.tier))
@@ -218,7 +219,7 @@ def test_the_totals_term_says_each_race_is_judged_on_its_own_best_kit_with_the_r
 
 
 def test_a_race_whose_best_setup_is_not_the_best_races_names_both_setups_in_its_card(book, racials):
-    results = with_setup_value(data.load_trio(FIXTURE), "TRL", "2h", 9910.0)  # Troll is best on a two-hander (9,910), Ogre on dual wield
+    results = with_setup_value(frozen.load_trio(FIXTURE), "TRL", "2h", 9910.0)  # Troll is best on a two-hander (9,910), Ogre on dual wield
     page, _, doc = render(results, book, racials)
     troll = card_nodes(doc)[1]
     assert list(facts(troll)) == ["Value", "Against Ogre", KIT, "Weapons", "Base stats", "Racial abilities"]
@@ -228,7 +229,7 @@ def test_a_race_whose_best_setup_is_not_the_best_races_names_both_setups_in_its_
 
 
 def test_a_race_on_the_same_setup_as_the_best_race_has_no_weapons_row(book, racials):
-    _, _, doc = render(data.load_trio(FIXTURE), book, racials)
+    _, _, doc = render(frozen.load_trio(FIXTURE), book, racials)
     assert "Weapons" not in facts(card_nodes(doc)[1])
     assert "Weapons" not in facts(card_nodes(doc)[0])  # (the best race is the one the others are named against)
 
@@ -266,7 +267,7 @@ def test_the_intro_of_a_page_with_close_races_names_the_view_it_describes_in_the
 
 
 def test_the_intro_of_an_untied_page_names_the_view_it_describes_too(book, racials):
-    _, _, doc = render(data.load_trio(FIXTURE), book, racials)
+    _, _, doc = render(frozen.load_trio(FIXTURE), book, racials)
     assert doc.by_id("race-gets-intro").text() == (
         f"In the {VIEW}, the runner-up is compared with the best race, Ogre. This section describes that view; the switches do not change it. {OWN_KITS} Values are in hit-point equivalents."
     )
@@ -274,7 +275,7 @@ def test_the_intro_of_an_untied_page_names_the_view_it_describes_too(book, racia
 
 def test_the_view_of_the_section_follows_the_view_the_page_was_built_for(book, racials):
     """The words are the page's own (role, tier and buffs of the default view), not a fixed text: another default view says another view."""
-    results = data.load_trio(FIXTURE)
+    results = frozen.load_trio(FIXTURE)
     other = dataclasses.replace(results, defaults=dataclasses.replace(results.defaults, role="tank", tier=10))
     page, _, doc = render(other, book, racials)
     assert doc.by_id("best-race-view").text() == "Tank view at +10 with your own buffs"
@@ -291,7 +292,7 @@ def test_no_card_says_it_is_best_in_this_view_since_a_change_of_the_switches_mak
 
 
 def test_every_ogre_racial_says_it_is_not_scored_with_the_wikis_words(book, racials):
-    _, _, doc = render(data.load_trio(FIXTURE), book, racials)
+    _, _, doc = render(frozen.load_trio(FIXTURE), book, racials)
     assert [li.text() for li in racial_items(card_nodes(doc)[0])] == [
         "Increased Consumption Rate (not scored): Barbarians, Halflings, Ogres, and Trolls all consume food and drink slightly faster than other races.",
         "Infravision (not scored): Slightly improved night vision, not as good as the Dark Elf's Ultravision.",
@@ -326,7 +327,7 @@ def test_the_page_refuses_to_call_a_racial_scored_that_the_racials_file_does_not
     stripped = dataclasses.replace(racials, rows=tuple(r for r in racials.rows if not (r.race == "IKS" and r.name == "Increased Armor Class")))
     with pytest.raises(ValueError, match="Increased Armor Class"):
         make_page(results_with_close(("IKS", 0.999)), book, stripped)
-    make_page(data.load_trio(FIXTURE), book, stripped)  # (a page that does not name the Iksar does not need it)
+    make_page(frozen.load_trio(FIXTURE), book, stripped)  # (a page that does not name the Iksar does not need it)
 
 
 def test_nothing_in_the_section_says_a_racial_changes_the_ranking(book, racials):
@@ -348,7 +349,7 @@ def test_the_section_is_in_the_expander_after_the_scoring_notes_and_before_what_
 
 
 def test_the_best_race_line_of_an_untied_page_is_byte_for_byte_what_it_was(book, racials):
-    _, html, _ = render(data.load_trio(FIXTURE), book, racials)
+    _, html, _ = render(frozen.load_trio(FIXTURE), book, racials)
     assert ALONE_LINE in html
 
 
@@ -358,13 +359,13 @@ def test_the_best_race_line_of_a_page_with_close_races_names_them_after_close(bo
 
 
 def test_a_page_given_no_racials_has_no_section_and_is_the_page_it_was(book):
-    page, html, doc = render(data.load_trio(FIXTURE), book, None)
+    page, html, doc = render(frozen.load_trio(FIXTURE), book, None)
     assert page.race_cards == () and "race-gets" not in html
     assert [n.get("id") for n in doc.by_id("race-why").children if not isinstance(n, str) and n.get("id")] == ["best-race-unscored", "best-race-rules", "best-race-note"]
 
 
 def test_the_credit_line_names_the_wiki_and_the_licence_and_links_the_pages_used(book, racials):
-    _, _, doc = render(data.load_trio(FIXTURE), book, racials)
+    _, _, doc = render(frozen.load_trio(FIXTURE), book, racials)
     credit = doc.by_id("race-credit")
     assert credit.text() == "Racial abilities: eqlwiki, CC BY-SA 4.0 (pages and revisions)"
     assert [a.get("href") for a in credit.find_all("a")] == ["https://eqlwiki.com/", "https://creativecommons.org/licenses/by-sa/4.0/legalcode", "/sources/#races-box"]
@@ -372,7 +373,7 @@ def test_the_credit_line_names_the_wiki_and_the_licence_and_links_the_pages_used
 
 
 def test_the_section_names_the_rules_its_figures_follow_and_links_the_rule_of_the_starting_stats_with_its_seal(book, racials):
-    page, _, doc = render(data.load_trio(FIXTURE), book, racials)
+    page, _, doc = render(frozen.load_trio(FIXTURE), book, racials)
     section = doc.by_id("race-gets")
     named = section.get("data-rules").split()
     assert named[:1] == ["roles.templates"] and named[-1] == "naked.rule"  # the margin's rules, the totals' rules and the rule of the starting stats
@@ -383,7 +384,7 @@ def test_the_section_names_the_rules_its_figures_follow_and_links_the_rule_of_th
 
 
 def test_a_page_with_no_section_names_no_rules_for_it(book):
-    page, _, _ = render(data.load_trio(FIXTURE), book, None)
+    page, _, _ = render(frozen.load_trio(FIXTURE), book, None)
     assert page.race_rules == () and page.naked_rule is None
 
 
@@ -503,7 +504,7 @@ def race_profiles():
     from trioforge.data import races as races_module
     from trioforge.model.profile import make_profile
 
-    tables = view._tables()
+    tables = view._tables(frozen.ROOT)
     profiles = {code: make_profile(code, ("PAL", "MNK", "BER"), 50, "tank", None, None, tables, tables.rules) for code in races_module.RACE_NAMES}
     return profiles, [f.name for f in fields(profiles["HUM"])]
 

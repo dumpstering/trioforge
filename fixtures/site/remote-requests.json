@@ -1,0 +1,587 @@
+{
+ "release": "data-2026-10-14",
+ "cases": [
+  {
+   "name": "best-kit/00 an Ogre, tank, own buffs, wiki evidence, dual wield, +4: armor class x2",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"OGR\",\"role\":\"tank\",\"setup\":\"dw\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"own\",\"weights\":{\"multipliers\":{\"AC\":2}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/01 the same view with armor class x0.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"OGR\",\"role\":\"tank\",\"setup\":\"dw\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"own\",\"weights\":{\"multipliers\":{\"AC\":0.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/02 the same view with attack and haste x2",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"OGR\",\"role\":\"tank\",\"setup\":\"dw\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"own\",\"weights\":{\"multipliers\":{\"ATK+HASTE\":2}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/03 the same view with mana x2",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"OGR\",\"role\":\"tank\",\"setup\":\"dw\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"own\",\"weights\":{\"multipliers\":{\"MANA\":2}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/04 the same view with regen x2 (the value moves, the kit does not)",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"OGR\",\"role\":\"tank\",\"setup\":\"dw\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"own\",\"weights\":{\"multipliers\":{\"regen\":2}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/05 an Ogre, tank, own buffs, wiki evidence, one-hander and shield, +0: resists x2 and armor class x0.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"OGR\",\"role\":\"tank\",\"setup\":\"1h-shield\",\"tier\":0,\"evidence\":\"wiki\",\"buffs\":\"own\",\"weights\":{\"multipliers\":{\"AC\":0.5,\"SV\":2}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/06 an Iksar, melee, group buffs, strict evidence, two-hander, +4: attack and haste x0.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"IKS\",\"role\":\"melee\",\"setup\":\"2h\",\"tier\":4,\"evidence\":\"strict\",\"buffs\":\"group\",\"weights\":{\"multipliers\":{\"ATK+HASTE\":0.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/07 a Troll, tank, group buffs, strict evidence, one-hander and shield, +4: armor class x0.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"TRL\",\"role\":\"tank\",\"setup\":\"1h-shield\",\"tier\":4,\"evidence\":\"strict\",\"buffs\":\"group\",\"weights\":{\"multipliers\":{\"AC\":0.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/08 the same view with a custom hit point weight of 3",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"TRL\",\"role\":\"tank\",\"setup\":\"1h-shield\",\"tier\":4,\"evidence\":\"strict\",\"buffs\":\"group\",\"weights\":{\"custom\":{\"HP\":3}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/09 the same view with regen x2 over a ten-minute window",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"TRL\",\"role\":\"tank\",\"setup\":\"1h-shield\",\"tier\":4,\"evidence\":\"strict\",\"buffs\":\"group\",\"weights\":{\"multipliers\":{\"regen\":2},\"regenT\":10},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/10 an Iksar, tank, raid buffs, wiki evidence, dual wield, +4: armor class x0.5 (the buffs move)",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"IKS\",\"role\":\"tank\",\"setup\":\"dw\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"raid\",\"weights\":{\"multipliers\":{\"AC\":0.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/11 an Iksar, melee, group and the Enchanter's haste, wiki evidence, two-hander, +4: attack and haste x2",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"IKS\",\"role\":\"melee\",\"setup\":\"2h\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"group+enchanter\",\"weights\":{\"multipliers\":{\"ATK+HASTE\":2}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/12 a Troll, tank, group buffs, wiki evidence, one-hander and shield, +4, a follower of the Tribunal: armor class x2",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"TRL\",\"role\":\"tank\",\"setup\":\"1h-shield\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"group\",\"deity\":\"The Tribunal\",\"weights\":{\"multipliers\":{\"AC\":2}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/13 an Iksar, tank, raid buffs, wiki evidence, dual wield, +4: the role's own weights",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"IKS\",\"role\":\"tank\",\"setup\":\"dw\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"raid\",\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/14 an Iksar, melee, group and the Enchanter's haste, wiki evidence, two-hander, +4: the role's own weights",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"IKS\",\"role\":\"melee\",\"setup\":\"2h\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"group+enchanter\",\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/15 a Troll, tank, group buffs, wiki evidence, one-hander and shield, +0, a follower of the Tribunal: the role's own weights",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"TRL\",\"role\":\"tank\",\"setup\":\"1h-shield\",\"tier\":0,\"evidence\":\"wiki\",\"buffs\":\"group\",\"deity\":\"The Tribunal\",\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/16 an Ogre, tank, own buffs and a haste spell, wiki evidence, one-hander and shield, +4: the role's own weights",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"OGR\",\"role\":\"tank\",\"setup\":\"1h-shield\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"own+haste\",\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/17 an Iksar, melee, group and the Enchanter's haste and a haste spell, wiki evidence, two-hander, +4: the role's own weights",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"IKS\",\"role\":\"melee\",\"setup\":\"2h\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"group+enchanter+haste\",\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/18 a Troll, tank, raid buffs and a haste spell, wiki evidence, dual wield, +4: armor class x0.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"TRL\",\"role\":\"tank\",\"setup\":\"dw\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"raid+haste\",\"weights\":{\"multipliers\":{\"AC\":0.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/reincarnations 5: an Ogre, tank, own buffs, wiki evidence, dual wield, +4: armor class x2",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"OGR\",\"role\":\"tank\",\"setup\":\"dw\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"own\",\"reincarnations\":5,\"weights\":{\"multipliers\":{\"AC\":2}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/reincarnations 20: an Iksar, melee, group buffs, strict evidence, two-hander, +4: attack and haste x0.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"IKS\",\"role\":\"melee\",\"setup\":\"2h\",\"tier\":4,\"evidence\":\"strict\",\"buffs\":\"group\",\"reincarnations\":20,\"weights\":{\"multipliers\":{\"ATK+HASTE\":0.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/backstab any, a trio with a Rogue",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"war-mnk-rog\",\"level\":50,\"race\":\"HUM\",\"role\":\"melee\",\"setup\":\"dw\",\"tier\":4,\"evidence\":\"wiki\",\"buffs\":\"group\",\"backstab\":\"any\",\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "best-kit/backstab main, a follower of a deity",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/best-kit",
+     "body": "{\"trio\":\"war-mnk-rog\",\"level\":50,\"race\":\"HUM\",\"role\":\"melee\",\"setup\":\"dw\",\"tier\":0,\"evidence\":\"wiki\",\"buffs\":\"group\",\"backstab\":\"main\",\"deity\":\"Tribunal\",\"weights\":{\"multipliers\":{\"AC\":0.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "equip-now/00 an Ogre, tank, own buffs, wiki evidence, dual wield: AC x0.5, MANA x2, ATK+HASTE x0.5, SV x0.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"farm-path\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"own\",\"evidence\":\"wiki\",\"setup\":\"dw\"},\"owned\":[[\"w90001@0\",1],[\"w90001@4\",1],[\"w90002@0\",1],[\"w90003@4\",1],[\"w90006@4\",1],[\"w90007@4\",2],[\"w90008@0\",1],[\"w90009@4\",1],[\"w90011@4\",1],[\"w90013@4\",1],[\"w90014@4\",1],[\"w90015@0\",1],[\"w90020@4\",1],[\"w90021@4\",2],[\"w90022@0\",1],[\"w90023@4\",1],[\"w90026@4\",2],[\"w90027@4\",1],[\"w90029@4\",1],[\"w90029@10\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w90037@4\",1],[\"w90038@4\",1],[\"w80988@4\",2],[\"w80113@0\",1],[\"w80923@4\",1],[\"w80524@4\",1],[\"w80758@4\",1],[\"w90040@4\",1],[\"w90041@4\",1],[\"w90004@4\",1]],\"tier_mode\":{\"mode\":\"ready4\"},\"weights\":{\"multipliers\":{\"AC\":0.5,\"MANA\":2,\"ATK+HASTE\":0.5,\"SV\":0.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"steps\":1}"
+    }
+   ]
+  },
+  {
+   "name": "farm-path/00 an Ogre, tank, own buffs, wiki evidence, dual wield: AC x0.5, MANA x2, ATK+HASTE x0.5, SV x0.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"farm-path\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"own\",\"evidence\":\"wiki\",\"setup\":\"dw\"},\"owned\":[[\"w90001@0\",1],[\"w90001@4\",1],[\"w90002@0\",1],[\"w90003@4\",1],[\"w90006@4\",1],[\"w90007@4\",2],[\"w90008@0\",1],[\"w90009@4\",1],[\"w90011@4\",1],[\"w90013@4\",1],[\"w90014@4\",1],[\"w90015@0\",1],[\"w90020@4\",1],[\"w90021@4\",2],[\"w90022@0\",1],[\"w90023@4\",1],[\"w90026@4\",2],[\"w90027@4\",1],[\"w90029@4\",1],[\"w90029@10\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w90037@4\",1],[\"w90038@4\",1],[\"w80988@4\",2],[\"w80113@0\",1],[\"w80923@4\",1],[\"w80524@4\",1],[\"w80758@4\",1],[\"w90040@4\",1],[\"w90041@4\",1],[\"w90004@4\",1]],\"tier_mode\":{\"mode\":\"ready4\"},\"weights\":{\"multipliers\":{\"AC\":0.5,\"MANA\":2,\"ATK+HASTE\":0.5,\"SV\":0.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"steps\":3}"
+    }
+   ]
+  },
+  {
+   "name": "best-sets 2/00 an Ogre, tank, own buffs, wiki evidence, dual wield: AC x0.5, MANA x2, ATK+HASTE x0.5, SV x0.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"best-sets\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"own\",\"evidence\":\"wiki\",\"setup\":\"dw\"},\"owned\":[[\"w90001@0\",1],[\"w90001@4\",1],[\"w90002@0\",1],[\"w90003@4\",1],[\"w90006@4\",1],[\"w90007@4\",2],[\"w90008@0\",1],[\"w90009@4\",1],[\"w90011@4\",1],[\"w90013@4\",1],[\"w90014@4\",1],[\"w90015@0\",1],[\"w90020@4\",1],[\"w90021@4\",2],[\"w90022@0\",1],[\"w90023@4\",1],[\"w90026@4\",2],[\"w90027@4\",1],[\"w90029@4\",1],[\"w90029@10\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w90037@4\",1],[\"w90038@4\",1],[\"w80988@4\",2],[\"w80113@0\",1],[\"w80923@4\",1],[\"w80524@4\",1],[\"w80758@4\",1],[\"w90040@4\",1],[\"w90041@4\",1],[\"w90004@4\",1]],\"tier_mode\":{\"mode\":\"ready4\"},\"weights\":{\"multipliers\":{\"AC\":0.5,\"MANA\":2,\"ATK+HASTE\":0.5,\"SV\":0.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"k\":2}"
+    }
+   ]
+  },
+  {
+   "name": "best-sets 3/00 an Ogre, tank, own buffs, wiki evidence, dual wield: AC x0.5, MANA x2, ATK+HASTE x0.5, SV x0.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"best-sets\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"own\",\"evidence\":\"wiki\",\"setup\":\"dw\"},\"owned\":[[\"w90001@0\",1],[\"w90001@4\",1],[\"w90002@0\",1],[\"w90003@4\",1],[\"w90006@4\",1],[\"w90007@4\",2],[\"w90008@0\",1],[\"w90009@4\",1],[\"w90011@4\",1],[\"w90013@4\",1],[\"w90014@4\",1],[\"w90015@0\",1],[\"w90020@4\",1],[\"w90021@4\",2],[\"w90022@0\",1],[\"w90023@4\",1],[\"w90026@4\",2],[\"w90027@4\",1],[\"w90029@4\",1],[\"w90029@10\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w90037@4\",1],[\"w90038@4\",1],[\"w80988@4\",2],[\"w80113@0\",1],[\"w80923@4\",1],[\"w80524@4\",1],[\"w80758@4\",1],[\"w90040@4\",1],[\"w90041@4\",1],[\"w90004@4\",1]],\"tier_mode\":{\"mode\":\"ready4\"},\"weights\":{\"multipliers\":{\"AC\":0.5,\"MANA\":2,\"ATK+HASTE\":0.5,\"SV\":0.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"k\":3}"
+    }
+   ]
+  },
+  {
+   "name": "every-slot/00 an Ogre, tank, own buffs, wiki evidence, dual wield: AC x0.5, MANA x2, ATK+HASTE x0.5, SV x0.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"every-slot\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"own\",\"evidence\":\"wiki\",\"setup\":\"dw\"},\"owned\":[[\"w90001@0\",1],[\"w90001@4\",1],[\"w90002@0\",1],[\"w90003@4\",1],[\"w90006@4\",1],[\"w90007@4\",2],[\"w90008@0\",1],[\"w90009@4\",1],[\"w90011@4\",1],[\"w90013@4\",1],[\"w90014@4\",1],[\"w90015@0\",1],[\"w90020@4\",1],[\"w90021@4\",2],[\"w90022@0\",1],[\"w90023@4\",1],[\"w90026@4\",2],[\"w90027@4\",1],[\"w90029@4\",1],[\"w90029@10\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w90037@4\",1],[\"w90038@4\",1],[\"w80988@4\",2],[\"w80113@0\",1],[\"w80923@4\",1],[\"w80524@4\",1],[\"w80758@4\",1],[\"w90040@4\",1],[\"w90041@4\",1],[\"w90004@4\",1]],\"tier_mode\":{\"mode\":\"ready4\"},\"weights\":{\"multipliers\":{\"AC\":0.5,\"MANA\":2,\"ATK+HASTE\":0.5,\"SV\":0.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"limit\":3,\"kit\":[\"w90003@4\",\"w90006@4\",\"w90008@0\",\"w90009@4\",\"w90011@4\",\"w90013@4\",\"w90014@4\",null,\"w90021@4\",\"w90021@4\",\"w90023@4\",\"w90026@4\",\"w90027@4\",\"w90029@4\",\"w90030@4\",\"w90033@4\",null,\"w90038@4\",\"w90029@10\",\"w90041@4\",\"w80988@4\",\"w80113@0\"],\"buffs\":[1453]}"
+    }
+   ]
+  },
+  {
+   "name": "equip-now/01 an Ogre, tank, own buffs, wiki evidence, dual wield: AC x2, MANA x0.5, SV x2",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"farm-path\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"own\",\"evidence\":\"wiki\",\"setup\":\"dw\"},\"owned\":[[\"w90001@0\",1],[\"w90001@4\",1],[\"w90002@0\",1],[\"w90003@4\",1],[\"w90006@4\",1],[\"w90007@4\",2],[\"w90008@0\",1],[\"w90009@4\",1],[\"w90011@4\",1],[\"w90013@4\",1],[\"w90014@4\",1],[\"w90015@0\",1],[\"w90020@4\",1],[\"w90021@4\",2],[\"w90022@0\",1],[\"w90023@4\",1],[\"w90026@4\",2],[\"w90027@4\",1],[\"w90029@4\",1],[\"w90029@10\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w90037@4\",1],[\"w90038@4\",1],[\"w80988@4\",2],[\"w80113@0\",1],[\"w80923@4\",1],[\"w80524@4\",1],[\"w80758@4\",1],[\"w90040@4\",1],[\"w90041@4\",1],[\"w90004@4\",1]],\"tier_mode\":{\"mode\":\"ready4\"},\"weights\":{\"multipliers\":{\"AC\":2,\"MANA\":0.5,\"SV\":2}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"steps\":1}"
+    }
+   ]
+  },
+  {
+   "name": "farm-path/01 an Ogre, tank, own buffs, wiki evidence, dual wield: AC x2, MANA x0.5, SV x2",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"farm-path\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"own\",\"evidence\":\"wiki\",\"setup\":\"dw\"},\"owned\":[[\"w90001@0\",1],[\"w90001@4\",1],[\"w90002@0\",1],[\"w90003@4\",1],[\"w90006@4\",1],[\"w90007@4\",2],[\"w90008@0\",1],[\"w90009@4\",1],[\"w90011@4\",1],[\"w90013@4\",1],[\"w90014@4\",1],[\"w90015@0\",1],[\"w90020@4\",1],[\"w90021@4\",2],[\"w90022@0\",1],[\"w90023@4\",1],[\"w90026@4\",2],[\"w90027@4\",1],[\"w90029@4\",1],[\"w90029@10\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w90037@4\",1],[\"w90038@4\",1],[\"w80988@4\",2],[\"w80113@0\",1],[\"w80923@4\",1],[\"w80524@4\",1],[\"w80758@4\",1],[\"w90040@4\",1],[\"w90041@4\",1],[\"w90004@4\",1]],\"tier_mode\":{\"mode\":\"arrives\",\"D\":2},\"weights\":{\"multipliers\":{\"AC\":2,\"MANA\":0.5,\"SV\":2}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"steps\":3}"
+    }
+   ]
+  },
+  {
+   "name": "best-sets 2/01 an Ogre, tank, own buffs, wiki evidence, dual wield: AC x2, MANA x0.5, SV x2",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"best-sets\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"own\",\"evidence\":\"wiki\",\"setup\":\"dw\"},\"owned\":[[\"w90001@0\",1],[\"w90001@4\",1],[\"w90002@0\",1],[\"w90003@4\",1],[\"w90006@4\",1],[\"w90007@4\",2],[\"w90008@0\",1],[\"w90009@4\",1],[\"w90011@4\",1],[\"w90013@4\",1],[\"w90014@4\",1],[\"w90015@0\",1],[\"w90020@4\",1],[\"w90021@4\",2],[\"w90022@0\",1],[\"w90023@4\",1],[\"w90026@4\",2],[\"w90027@4\",1],[\"w90029@4\",1],[\"w90029@10\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w90037@4\",1],[\"w90038@4\",1],[\"w80988@4\",2],[\"w80113@0\",1],[\"w80923@4\",1],[\"w80524@4\",1],[\"w80758@4\",1],[\"w90040@4\",1],[\"w90041@4\",1],[\"w90004@4\",1]],\"tier_mode\":{\"mode\":\"arrives\",\"D\":2},\"weights\":{\"multipliers\":{\"AC\":2,\"MANA\":0.5,\"SV\":2}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"k\":2}"
+    }
+   ]
+  },
+  {
+   "name": "best-sets 3/01 an Ogre, tank, own buffs, wiki evidence, dual wield: AC x2, MANA x0.5, SV x2",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"best-sets\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"own\",\"evidence\":\"wiki\",\"setup\":\"dw\"},\"owned\":[[\"w90001@0\",1],[\"w90001@4\",1],[\"w90002@0\",1],[\"w90003@4\",1],[\"w90006@4\",1],[\"w90007@4\",2],[\"w90008@0\",1],[\"w90009@4\",1],[\"w90011@4\",1],[\"w90013@4\",1],[\"w90014@4\",1],[\"w90015@0\",1],[\"w90020@4\",1],[\"w90021@4\",2],[\"w90022@0\",1],[\"w90023@4\",1],[\"w90026@4\",2],[\"w90027@4\",1],[\"w90029@4\",1],[\"w90029@10\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w90037@4\",1],[\"w90038@4\",1],[\"w80988@4\",2],[\"w80113@0\",1],[\"w80923@4\",1],[\"w80524@4\",1],[\"w80758@4\",1],[\"w90040@4\",1],[\"w90041@4\",1],[\"w90004@4\",1]],\"tier_mode\":{\"mode\":\"arrives\",\"D\":2},\"weights\":{\"multipliers\":{\"AC\":2,\"MANA\":0.5,\"SV\":2}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"k\":3}"
+    }
+   ]
+  },
+  {
+   "name": "every-slot/01 an Ogre, tank, own buffs, wiki evidence, dual wield: AC x2, MANA x0.5, SV x2",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"every-slot\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"own\",\"evidence\":\"wiki\",\"setup\":\"dw\"},\"owned\":[[\"w90001@0\",1],[\"w90001@4\",1],[\"w90002@0\",1],[\"w90003@4\",1],[\"w90006@4\",1],[\"w90007@4\",2],[\"w90008@0\",1],[\"w90009@4\",1],[\"w90011@4\",1],[\"w90013@4\",1],[\"w90014@4\",1],[\"w90015@0\",1],[\"w90020@4\",1],[\"w90021@4\",2],[\"w90022@0\",1],[\"w90023@4\",1],[\"w90026@4\",2],[\"w90027@4\",1],[\"w90029@4\",1],[\"w90029@10\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w90037@4\",1],[\"w90038@4\",1],[\"w80988@4\",2],[\"w80113@0\",1],[\"w80923@4\",1],[\"w80524@4\",1],[\"w80758@4\",1],[\"w90040@4\",1],[\"w90041@4\",1],[\"w90004@4\",1]],\"tier_mode\":{\"mode\":\"arrives\",\"D\":2},\"weights\":{\"multipliers\":{\"AC\":2,\"MANA\":0.5,\"SV\":2}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"limit\":3,\"kit\":[\"w90003@4\",\"w90006@4\",\"w90008@0\",\"w90009@4\",\"w90011@4\",\"w90013@4\",\"w90014@4\",null,\"w90021@4\",\"w90021@4\",\"w90023@4\",\"w90026@4\",\"w90027@4\",\"w90029@4\",\"w90030@4\",\"w90032@4\",null,\"w90038@4\",\"w90029@10\",\"w90041@4\",\"w80988@4\",\"w80113@0\"],\"buffs\":[1453]}"
+    }
+   ]
+  },
+  {
+   "name": "equip-now/02 a Troll, tank, group buffs, strict evidence, one-hander and shield, a follower of the Tribunal: AC x0.5, MANA x2, ATK+HASTE x0.5, SV x2, SV_FIRE = 1.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"farm-path\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"TRL\",\"role\":\"tank\",\"buffs\":\"group\",\"evidence\":\"strict\",\"setup\":\"1h-shield\",\"deity\":\"The Tribunal\"},\"owned\":[[\"w90004@4\",1],[\"w90046@4\",1],[\"w90001@4\",1],[\"w90013@4\",1],[\"w90016@4\",1],[\"w90023@4\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w80677@4\",1],[\"w80158@0\",1],[\"w80758@4\",1],[\"w80583@4\",1],[\"w80869@0\",1],[\"w80988@4\",1],[\"w80113@0\",1],[\"w80816@4\",1],[\"w90009@4\",2],[\"w80631@4\",1],[\"w90026@4\",2],[\"w80712@4\",1],[\"w80469@4\",1]],\"tier_mode\":{\"mode\":\"ready4\"},\"weights\":{\"multipliers\":{\"AC\":0.5,\"MANA\":2,\"ATK+HASTE\":0.5,\"SV\":2},\"custom\":{\"SV_FIRE\":1.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"steps\":1}"
+    }
+   ]
+  },
+  {
+   "name": "farm-path/02 a Troll, tank, group buffs, strict evidence, one-hander and shield, a follower of the Tribunal: AC x0.5, MANA x2, ATK+HASTE x0.5, SV x2, SV_FIRE = 1.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"farm-path\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"TRL\",\"role\":\"tank\",\"buffs\":\"group\",\"evidence\":\"strict\",\"setup\":\"1h-shield\",\"deity\":\"The Tribunal\"},\"owned\":[[\"w90004@4\",1],[\"w90046@4\",1],[\"w90001@4\",1],[\"w90013@4\",1],[\"w90016@4\",1],[\"w90023@4\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w80677@4\",1],[\"w80158@0\",1],[\"w80758@4\",1],[\"w80583@4\",1],[\"w80869@0\",1],[\"w80988@4\",1],[\"w80113@0\",1],[\"w80816@4\",1],[\"w90009@4\",2],[\"w80631@4\",1],[\"w90026@4\",2],[\"w80712@4\",1],[\"w80469@4\",1]],\"tier_mode\":{\"mode\":\"arrives\",\"D\":2},\"weights\":{\"multipliers\":{\"AC\":0.5,\"MANA\":2,\"ATK+HASTE\":0.5,\"SV\":2},\"custom\":{\"SV_FIRE\":1.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"steps\":3}"
+    }
+   ]
+  },
+  {
+   "name": "best-sets 2/02 a Troll, tank, group buffs, strict evidence, one-hander and shield, a follower of the Tribunal: AC x0.5, MANA x2, ATK+HASTE x0.5, SV x2, SV_FIRE = 1.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"best-sets\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"TRL\",\"role\":\"tank\",\"buffs\":\"group\",\"evidence\":\"strict\",\"setup\":\"1h-shield\",\"deity\":\"The Tribunal\"},\"owned\":[[\"w90004@4\",1],[\"w90046@4\",1],[\"w90001@4\",1],[\"w90013@4\",1],[\"w90016@4\",1],[\"w90023@4\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w80677@4\",1],[\"w80158@0\",1],[\"w80758@4\",1],[\"w80583@4\",1],[\"w80869@0\",1],[\"w80988@4\",1],[\"w80113@0\",1],[\"w80816@4\",1],[\"w90009@4\",2],[\"w80631@4\",1],[\"w90026@4\",2],[\"w80712@4\",1],[\"w80469@4\",1]],\"tier_mode\":{\"mode\":\"arrives\",\"D\":2},\"weights\":{\"multipliers\":{\"AC\":0.5,\"MANA\":2,\"ATK+HASTE\":0.5,\"SV\":2},\"custom\":{\"SV_FIRE\":1.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"k\":2}"
+    }
+   ]
+  },
+  {
+   "name": "best-sets 3/02 a Troll, tank, group buffs, strict evidence, one-hander and shield, a follower of the Tribunal: AC x0.5, MANA x2, ATK+HASTE x0.5, SV x2, SV_FIRE = 1.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"best-sets\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"TRL\",\"role\":\"tank\",\"buffs\":\"group\",\"evidence\":\"strict\",\"setup\":\"1h-shield\",\"deity\":\"The Tribunal\"},\"owned\":[[\"w90004@4\",1],[\"w90046@4\",1],[\"w90001@4\",1],[\"w90013@4\",1],[\"w90016@4\",1],[\"w90023@4\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w80677@4\",1],[\"w80158@0\",1],[\"w80758@4\",1],[\"w80583@4\",1],[\"w80869@0\",1],[\"w80988@4\",1],[\"w80113@0\",1],[\"w80816@4\",1],[\"w90009@4\",2],[\"w80631@4\",1],[\"w90026@4\",2],[\"w80712@4\",1],[\"w80469@4\",1]],\"tier_mode\":{\"mode\":\"arrives\",\"D\":2},\"weights\":{\"multipliers\":{\"AC\":0.5,\"MANA\":2,\"ATK+HASTE\":0.5,\"SV\":2},\"custom\":{\"SV_FIRE\":1.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"k\":3}"
+    }
+   ]
+  },
+  {
+   "name": "every-slot/02 a Troll, tank, group buffs, strict evidence, one-hander and shield, a follower of the Tribunal: AC x0.5, MANA x2, ATK+HASTE x0.5, SV x2, SV_FIRE = 1.5",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"every-slot\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"TRL\",\"role\":\"tank\",\"buffs\":\"group\",\"evidence\":\"strict\",\"setup\":\"1h-shield\",\"deity\":\"The Tribunal\"},\"owned\":[[\"w90004@4\",1],[\"w90046@4\",1],[\"w90001@4\",1],[\"w90013@4\",1],[\"w90016@4\",1],[\"w90023@4\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w80677@4\",1],[\"w80158@0\",1],[\"w80758@4\",1],[\"w80583@4\",1],[\"w80869@0\",1],[\"w80988@4\",1],[\"w80113@0\",1],[\"w80816@4\",1],[\"w90009@4\",2],[\"w80631@4\",1],[\"w90026@4\",2],[\"w80712@4\",1],[\"w80469@4\",1]],\"tier_mode\":{\"mode\":\"arrives\",\"D\":2},\"weights\":{\"multipliers\":{\"AC\":0.5,\"MANA\":2,\"ATK+HASTE\":0.5,\"SV\":2},\"custom\":{\"SV_FIRE\":1.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"limit\":3,\"kit\":[\"w90001@4\",\"w80816@4\",\"w90009@4\",\"w90009@4\",null,\"w90013@4\",\"w90016@4\",\"w80712@4\",null,null,\"w90023@4\",\"w80631@4\",\"w90026@4\",\"w80469@4\",\"w90030@4\",\"w90033@4\",\"w80158@0\",null,\"w80583@4\",\"w90004@4\",\"w80988@4\",\"w80758@4\"],\"buffs\":[20,43,63,145,154,157,158,159,168,174,314,488,1453,3454,3578]}"
+    }
+   ]
+  },
+  {
+   "name": "farm-path/arrives 2",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"farm-path\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"own\",\"evidence\":\"wiki\",\"setup\":\"dw\"},\"owned\":[[\"w90001@0\",1],[\"w90001@4\",1],[\"w90002@0\",1],[\"w90003@4\",1],[\"w90006@4\",1],[\"w90007@4\",2],[\"w90008@0\",1],[\"w90009@4\",1],[\"w90011@4\",1],[\"w90013@4\",1],[\"w90014@4\",1],[\"w90015@0\",1],[\"w90020@4\",1],[\"w90021@4\",2],[\"w90022@0\",1],[\"w90023@4\",1],[\"w90026@4\",2],[\"w90027@4\",1],[\"w90029@4\",1],[\"w90029@10\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w90037@4\",1],[\"w90038@4\",1],[\"w80988@4\",2],[\"w80113@0\",1],[\"w80923@4\",1],[\"w80524@4\",1],[\"w80758@4\",1],[\"w90040@4\",1],[\"w90041@4\",1],[\"w90004@4\",1]],\"tier_mode\":{\"mode\":\"arrives\",\"D\":2},\"weights\":{\"multipliers\":{\"AC\":0.5,\"MANA\":2,\"ATK+HASTE\":0.5,\"SV\":0.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"steps\":2}"
+    }
+   ]
+  },
+  {
+   "name": "farm-path/fixed 7",
+   "world": "site",
+   "sends": [
+    {
+     "path": "/upgrade",
+     "body": "{\"mode\":\"farm-path\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"scenario\":{\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"own\",\"evidence\":\"wiki\",\"setup\":\"dw\"},\"owned\":[[\"w90001@0\",1],[\"w90001@4\",1],[\"w90002@0\",1],[\"w90003@4\",1],[\"w90006@4\",1],[\"w90007@4\",2],[\"w90008@0\",1],[\"w90009@4\",1],[\"w90011@4\",1],[\"w90013@4\",1],[\"w90014@4\",1],[\"w90015@0\",1],[\"w90020@4\",1],[\"w90021@4\",2],[\"w90022@0\",1],[\"w90023@4\",1],[\"w90026@4\",2],[\"w90027@4\",1],[\"w90029@4\",1],[\"w90029@10\",1],[\"w90030@4\",1],[\"w90032@4\",1],[\"w90033@4\",1],[\"w90037@4\",1],[\"w90038@4\",1],[\"w80988@4\",2],[\"w80113@0\",1],[\"w80923@4\",1],[\"w80524@4\",1],[\"w80758@4\",1],[\"w90040@4\",1],[\"w90041@4\",1],[\"w90004@4\",1]],\"tier_mode\":{\"mode\":\"fixed\",\"N\":7},\"weights\":{\"multipliers\":{\"AC\":0.5,\"MANA\":2,\"ATK+HASTE\":0.5,\"SV\":0.5}},\"budget_ms\":60000,\"expect_release\":\"data-2026-10-14\",\"steps\":2}"
+    }
+   ]
+  },
+  {
+   "name": "kit/value an Ogre, tank, own buffs, wiki evidence, dual wield: tank, own",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"value\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"own\",\"evidence\":\"wiki\",\"kit\":[\"w90003@4\",\"w90006@4\",\"w90008@0\",\"w90009@4\",\"w90011@4\",\"w90013@4\",\"w90014@4\",null,\"w90021@4\",\"w90021@4\",\"w90023@4\",\"w90026@4\",\"w90027@4\",\"w90029@4\",\"w90030@4\",\"w90033@4\",null,\"w90038@4\",\"w90029@10\",\"w90041@4\",\"w80988@4\",\"w80113@0\"],\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/value an Ogre, tank, own buffs, wiki evidence, dual wield: tank, group",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"value\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"group\",\"evidence\":\"wiki\",\"kit\":[\"w90003@4\",\"w90006@4\",\"w90008@0\",\"w90009@4\",\"w90011@4\",\"w90013@4\",\"w90014@4\",null,\"w90021@4\",\"w90021@4\",\"w90023@4\",\"w90026@4\",\"w90027@4\",\"w90029@4\",\"w90030@4\",\"w90033@4\",null,\"w90038@4\",\"w90029@10\",\"w90041@4\",\"w80988@4\",\"w80113@0\"],\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/value a Troll, tank, group buffs, strict evidence, one-hander and shield, a follower of the Tribunal: tank, own",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"value\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"TRL\",\"role\":\"tank\",\"buffs\":\"own\",\"evidence\":\"strict\",\"deity\":\"The Tribunal\",\"kit\":[\"w90001@4\",\"w80816@4\",\"w90009@4\",\"w90009@4\",null,\"w90013@4\",\"w90016@4\",\"w80712@4\",null,null,\"w90023@4\",\"w80631@4\",\"w90026@4\",\"w80469@4\",\"w90030@4\",\"w90033@4\",\"w80677@4\",null,\"w90004@4\",\"w90046@4\",\"w80988@4\",\"w80758@4\"],\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/value pal-mnk-ber, HUM tank, group+enchanter+haste, shuffled",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"value\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"HUM\",\"role\":\"tank\",\"buffs\":\"group+enchanter+haste\",\"evidence\":\"strict\",\"kit\":[\"w90026@0\",\"w90003@4\",\"w80631@4\",\"w90013@0\",\"w90015@4\",\"w90020@0\",\"w80816@4\",null,\"w80113@4\",\"w90022@10\",\"w90007@0\",\"w90032@4\",null,\"w90029@10\",\"w90009@4\",\"w90031@10\",\"w80988@4\",\"w90011@0\",\"w80677@0\",null,\"w90024@0\",\"w80236@10\"],\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/value clr-shd-shm, HUM melee, raid, shuffled",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"value\",\"trio\":\"clr-shd-shm\",\"level\":50,\"race\":\"HUM\",\"role\":\"melee\",\"buffs\":\"raid\",\"evidence\":\"wiki\",\"kit\":[\"w90006@0\",\"w80631@0\",\"w90032@0\",null,\"w90024@0\",\"w90015@10\",\"w90021@4\",\"w90020@10\",\"w80988@0\",null,\"w90029@10\",\"w90027@4\",\"w90038@4\",\"w90008@10\",\"w90009@0\",\"w90031@4\",\"w90002@4\",\"w80158@10\",\"w90011@4\",\"w8091@4\",\"w80417@4\",\"w80113@0\"],\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/value a bow in the range place, with the marker of the Bow setup",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"value\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"group\",\"evidence\":\"wiki\",\"kit\":[\"w90001@4\",\"w90006@4\",\"w90007@4\",\"w90008@0\",\"w90011@4\",\"w90013@4\",\"w90014@4\",\"w80236@4\",\"w90020@4\",\"w90021@4\",\"w90023@4\",\"w80631@4\",\"w90026@4\",\"w90029@4\",\"w90030@4\",\"w90032@4\",\"w80158@4\",\"w90038@4\",null,null,\"w80988@4\",\"w80113@0\"],\"made_for\":\"ranged\",\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/value the kit of a player who has reincarnated 10 times",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"value\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"group\",\"evidence\":\"wiki\",\"reincarnations\":10,\"kit\":[\"w90001@4\",\"w90006@4\",\"w90007@4\",\"w90008@0\",\"w90011@4\",\"w90013@4\",\"w90014@4\",\"w80236@4\",\"w90020@4\",\"w90021@4\",\"w90023@4\",\"w80631@4\",\"w90026@4\",\"w90029@4\",\"w90030@4\",\"w90032@4\",\"w80158@4\",null,null,null,\"w80988@4\",\"w80113@0\"],\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/value the search runs out of its calls by itself: a whole kit, raid",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"value\",\"trio\":\"clr-shd-shm\",\"level\":50,\"race\":\"HUM\",\"role\":\"shield\",\"buffs\":\"raid\",\"evidence\":\"wiki\",\"kit\":[\"w90001@4\",\"w90006@4\",\"w90007@4\",\"w90008@0\",\"w90011@4\",\"w90013@4\",\"w90014@4\",\"w80236@4\",\"w90020@4\",\"w90021@4\",\"w90023@4\",\"w80631@4\",\"w90026@4\",\"w90029@4\",\"w90030@4\",\"w90032@4\",\"w80158@4\",null,null,null,\"w80988@4\",\"w80113@0\"],\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/best_buffs pal-mnk-ber, HUM tank, raid, 1h-shield: the best buffs",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"best_buffs\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"HUM\",\"role\":\"tank\",\"buffs\":\"raid\",\"evidence\":\"wiki\",\"kit\":[\"w90002@10\",\"w90006@0\",\"w90008@0\",\"w90007@4\",\"w90011@10\",\"w90013@4\",\"w90016@10\",\"w80417@10\",\"w90022@4\",\"w90021@0\",\"w90024@10\",\"w80631@4\",\"w90027@10\",\"w90029@4\",\"w90031@4\",\"w90032@0\",\"w80392@4\",null,null,null,\"w80988@4\",\"w80583@4\"],\"setup\":\"1h-shield\",\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/best_buffs pal-mnk-ber, HUM tank, raid, 1h-shield: the best buffs under drawn weights",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"best_buffs\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"HUM\",\"role\":\"tank\",\"buffs\":\"raid\",\"evidence\":\"wiki\",\"kit\":[\"w90002@10\",\"w90006@0\",\"w90008@0\",\"w90007@4\",\"w90011@10\",\"w90013@4\",\"w90016@10\",\"w80417@10\",\"w90022@4\",\"w90021@0\",\"w90024@10\",\"w80631@4\",\"w90027@10\",\"w90029@4\",\"w90031@4\",\"w90032@0\",\"w80392@4\",null,null,null,\"w80988@4\",\"w80583@4\"],\"setup\":\"1h-shield\",\"weights\":{\"multipliers\":{\"AC\":2,\"MANA\":2,\"SV\":2,\"regen\":2}},\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/rates pal-mnk-ber, HUM tank, raid, 1h-shield: the rates",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"rates\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"HUM\",\"role\":\"tank\",\"buffs\":\"raid\",\"evidence\":\"wiki\",\"kit\":[\"w90002@10\",\"w90006@0\",\"w90008@0\",\"w90007@4\",\"w90011@10\",\"w90013@4\",\"w90016@10\",\"w80417@10\",\"w90022@4\",\"w90021@0\",\"w90024@10\",\"w80631@4\",\"w90027@10\",\"w90029@4\",\"w90031@4\",\"w90032@0\",\"w80392@4\",null,null,null,\"w80988@4\",\"w80583@4\"],\"setup\":\"1h-shield\",\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/rates pal-mnk-ber, HUM tank, raid, 1h-shield: the rates under drawn weights",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"rates\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"HUM\",\"role\":\"tank\",\"buffs\":\"raid\",\"evidence\":\"wiki\",\"kit\":[\"w90002@10\",\"w90006@0\",\"w90008@0\",\"w90007@4\",\"w90011@10\",\"w90013@4\",\"w90016@10\",\"w80417@10\",\"w90022@4\",\"w90021@0\",\"w90024@10\",\"w80631@4\",\"w90027@10\",\"w90029@4\",\"w90031@4\",\"w90032@0\",\"w80392@4\",null,null,null,\"w80988@4\",\"w80583@4\"],\"setup\":\"1h-shield\",\"weights\":{\"multipliers\":{\"AC\":2,\"MANA\":2,\"SV\":2,\"regen\":2}},\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/rates clr-shd-shm, HUM shield, group+enchanter, 1h-shield: the rates",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"rates\",\"trio\":\"clr-shd-shm\",\"level\":50,\"race\":\"HUM\",\"role\":\"shield\",\"buffs\":\"group+enchanter\",\"evidence\":\"wiki\",\"kit\":[\"w90001@4\",\"w80816@10\",\"w90007@0\",\"w90009@0\",\"w80974@10\",\"w90013@10\",\"w90014@0\",\"w80712@4\",\"w90022@0\",\"w90021@0\",\"w90024@4\",\"w90026@0\",\"w80631@4\",\"w80469@0\",\"w90031@4\",\"w90032@4\",\"w80677@4\",null,null,null,\"w80988@10\",\"w80583@10\"],\"setup\":\"1h-shield\",\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/motes pal-mnk-ber, HDE tank, raid, dw: the order of motes, every one",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"best_buffs\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"HDE\",\"role\":\"tank\",\"buffs\":\"raid\",\"evidence\":\"strict\",\"kit\":[null,\"w90006@10\",\"w90009@4\",\"w90007@4\",null,null,null,null,null,null,null,null,null,\"w90029@10\",null,null,null,null,null,null,null,null],\"setup\":\"dw\",\"expect_release\":\"data-2026-10-14\"}"
+    },
+    {
+     "path": "/kit/motes",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"HDE\",\"role\":\"tank\",\"buffs\":\"raid\",\"evidence\":\"strict\",\"kit\":[null,\"w90006@10\",\"w90009@4\",\"w90007@4\",null,null,null,null,null,null,null,null,null,\"w90029@10\",null,null,null,null,null,null,null,null],\"setup\":\"dw\",\"chosen\":[10,20,43,138,154,157,158,159,168,423,488,1453,2176,3454,3578],\"motes\":null,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/motes clr-shd-shm, HDE tank, raid, 1h-shield: the order of motes, every one",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"best_buffs\",\"trio\":\"clr-shd-shm\",\"level\":50,\"race\":\"HDE\",\"role\":\"tank\",\"buffs\":\"raid\",\"evidence\":\"strict\",\"kit\":[\"w90001@4\",null,null,null,null,\"w8091@4\",null,null,null,null,\"w90024@0\",null,null,null,null,null,null,null,null,null,null,null],\"setup\":\"1h-shield\",\"expect_release\":\"data-2026-10-14\"}"
+    },
+    {
+     "path": "/kit/motes",
+     "body": "{\"trio\":\"clr-shd-shm\",\"level\":50,\"race\":\"HDE\",\"role\":\"tank\",\"buffs\":\"raid\",\"evidence\":\"strict\",\"kit\":[\"w90001@4\",null,null,null,null,\"w8091@4\",null,null,null,null,\"w90024@0\",null,null,null,null,null,null,null,null,null,null,null],\"setup\":\"1h-shield\",\"chosen\":[20,44,138,154,157,158,159,337,423,428,488,2176,2505,3454,3578],\"motes\":null,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/motes the order of motes of a small kit, with the buffs held fixed and no limit",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/motes",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"OGR\",\"role\":\"tank\",\"buffs\":\"group\",\"evidence\":\"wiki\",\"kit\":[\"w90001@0\",null,null,null,null,null,null,null,null,null,null,null,null,\"w90029@4\",null,null,null,null,null,null,\"w80988@0\",null],\"setup\":\"dw\",\"chosen\":[1453],\"motes\":null,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  },
+  {
+   "name": "kit/motes pal-mnk-ber, HUM tank, raid, 1h-shield: eight motes",
+   "world": "kit",
+   "sends": [
+    {
+     "path": "/kit/value",
+     "body": "{\"want\":\"best_buffs\",\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"HUM\",\"role\":\"tank\",\"buffs\":\"raid\",\"evidence\":\"wiki\",\"kit\":[\"w90002@10\",\"w90006@0\",\"w90008@0\",\"w90007@4\",\"w90011@10\",\"w90013@4\",\"w90016@10\",\"w80417@10\",\"w90022@4\",\"w90021@0\",\"w90024@10\",\"w80631@4\",\"w90027@10\",\"w90029@4\",\"w90031@4\",\"w90032@0\",\"w80392@4\",null,null,null,\"w80988@4\",\"w80583@4\"],\"setup\":\"1h-shield\",\"expect_release\":\"data-2026-10-14\"}"
+    },
+    {
+     "path": "/kit/motes",
+     "body": "{\"trio\":\"pal-mnk-ber\",\"level\":50,\"race\":\"HUM\",\"role\":\"tank\",\"buffs\":\"raid\",\"evidence\":\"wiki\",\"kit\":[\"w90002@10\",\"w90006@0\",\"w90008@0\",\"w90007@4\",\"w90011@10\",\"w90013@4\",\"w90016@10\",\"w80417@10\",\"w90022@4\",\"w90021@0\",\"w90024@10\",\"w80631@4\",\"w90027@10\",\"w90029@4\",\"w90031@4\",\"w90032@0\",\"w80392@4\",null,null,null,\"w80988@4\",\"w80583@4\"],\"setup\":\"1h-shield\",\"chosen\":[10,20,43,138,154,158,159,168,423,428,488,1453,2176,3454,3578],\"motes\":8,\"expect_release\":\"data-2026-10-14\"}"
+    }
+   ]
+  }
+ ]
+}

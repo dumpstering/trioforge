@@ -47,7 +47,7 @@ const ROOT = path.resolve(HERE, "..");
 const PAGE_ENTRY = path.join(HERE, "phone-bench-page.mjs");
 const FIXTURES_DIRECTORY = path.join(ROOT, "build", "fixtures");
 const HIGHS_DIRECTORY = path.join(ROOT, "node_modules", "highs");
-const MAKE_FULL = "PYTHONPATH=pipeline python -m trioforge.export.fixtures --out build/fixtures --seed 20261014";
+const MAKE_FULL = "PYTHONPATH=pipeline python -m trioforge.export.fixtures --out build/fixtures --seed 20261014 --root fixtures/frozen-level-50 --catalog fixtures/frozen-level-50/derived/catalog.json";
 const PROFILES_PATH = "evaluate/profiles.json";
 
 /** The farm path streams if the 95th percentile of one farm step is at most this many milliseconds. */

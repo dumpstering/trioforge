@@ -181,6 +181,7 @@ describe("constants", () => {
   });
 
   it("RACE_CODES is the race table of rules/races.json, in file order", () => {
+    // (live on purpose: a fact about the live race table and the live link code, which are held to each other whatever the level)
     const races = JSON.parse(readFileSync(new URL("../rules/races.json", import.meta.url), "utf8")).races;
     expect(races).toHaveLength(16);
     expect([...RACE_CODES]).toEqual(races.map((race) => race.code));

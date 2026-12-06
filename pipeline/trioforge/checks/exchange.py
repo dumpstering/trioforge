@@ -24,12 +24,11 @@ import dataclasses
 from typing import Any
 
 from trioforge.checks.results import Kit, ResultsError
-from trioforge.data.jsonio import load_strict
 from trioforge.model import formulas as fm
-from trioforge.model import tables as tables_module
 from trioforge.model.buffs import buffsets
 from trioforge.model.procs import RecordedProcs
 from trioforge.model.profile import eval_buffs, make_profile
+from trioforge.sources.client_spells import known_spells
 
 __all__ = ["TERMS", "TOLERANCE", "ExchangeRates"]
 
@@ -40,44 +39,40 @@ TOLERANCE = 0.0051  # a shard keeps the value of a kit to two decimals: the eval
 
 
 class ExchangeRates:
-    """The rates of the kits of one results folder (``context`` is the :class:`trioforge.checks.kits.Context`: the item table and the rules). The tables of the model, the
-    spells of a level, and the buffs and profile of a trio, race and role are made once."""
+    """The rates of the kits of one results folder (``context`` is the :class:`trioforge.checks.kits.Context`: the item table, the rules, and the tables root the model's tables and the client's spell files are read
+    from). The spells of a level, and the buffs and profile of a trio, race and role are made once."""
 
     def __init__(self, context: Any) -> None:
         self.table = context.table
         self.rules = context.rules
-        self._tables: Any = None
+        self.context = context
         self._buffsets: dict[tuple[tuple[str, ...], int], Any] = {}
         self._profiles: dict[tuple[Any, ...], Any] = {}
 
     def _model_tables(self) -> Any:
-        if self._tables is None:
-            try:
-                self._tables = tables_module.load()
-            except (OSError, ValueError) as error:
-                raise ResultsError(f"K10: the tables of the model cannot be read ({type(error).__name__})") from None
-        return self._tables
+        return self.context.tables
 
     def buffset(self, trio: tuple[str, ...], level: int) -> Any:
         """The own buffs of the trio at the level of the results, resolved as the precompute resolves them."""
         key = (trio, level)
         if key not in self._buffsets:
-            path = tables_module.REPO / "derived" / "client" / f"spells-l{level}.json"
             try:
-                spells = load_strict(path)
+                spells = known_spells(self.context.tables_root / "derived" / "client", self.rules, level)
                 self._buffsets[key] = buffsets(trio, level, spells, self.rules, ("own",))["own"]
             except (OSError, ValueError) as error:
-                raise ResultsError(f"the buffs of the trio at level {level} cannot be made: {path.name} ({type(error).__name__})") from None
+                raise ResultsError(f"the buffs of the trio at level {level} cannot be made: the spell file of the level ({type(error).__name__})") from None
         return self._buffsets[key]
 
     def buff_totals(self, kit: Kit) -> dict[str, Any]:
         """The totals of the buffs of the kit (the buffs that are always on and the optional ones the shard names), in the shape the evaluator reads."""
+        self.context.require_level(kit)
         try:
             return eval_buffs(self.buffset(kit.trio, kit.level).totals(tuple(kit.buff_ids)))
         except KeyError as error:
             raise ResultsError(f"{kit.slug}: the buff {error.args[0]} that its shard names is not one of the own buffs of the trio") from None
 
     def _profile(self, kit: Kit) -> Any:
+        self.context.require_level(kit)
         key = (kit.trio, kit.race, kit.role, kit.level, kit.evidence)
         if key not in self._profiles:
             pool = [self.table.vec(r.key, 0) for r in self.table.eligible(kit.trio, kit.race, kit.evidence)]  # (only its shields are read: the setups follow the pool)

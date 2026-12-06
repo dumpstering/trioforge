@@ -126,7 +126,7 @@ def view_value(view: dict[str, Any], ppm: Fraction, ctx: Any, j: Judgment, class
 def candidate_views(effect: dict[str, Any], book: sp.SpellBook, j: Judgment) -> list[dict[str, Any]]:
     """The spells an ambiguous record may be, as views: the same-named spells of the client that the pick chooses among, for a caster of the cast level."""
     rows = book.by_name.get(ALIASES.get(effect["name"], effect["name"]), [])
-    level = min(effect.get("cast_level") or j.cap, j.cap)
+    level = min(effect.get("cast_level") or j.level, j.level)
     spells = [sp.spell_from_row(row, level) for row in rows]
     views = []
     for spell in sp.pick_pool(spells, "proc") if spells else []:

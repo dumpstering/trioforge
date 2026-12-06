@@ -40,8 +40,7 @@ from trioforge.model import procs as procs_module
 from trioforge.model import roles
 from trioforge.model.buffs import COMPONENTS, Buff, BuffSet, Dropped, buffsets
 from trioforge.model.items import SLOT_INSTANCES, ItemVec, at_tier
-from trioforge.model.profile import Profile, make_profile
-from trioforge.model.tables import REPO
+from trioforge.model.profile import Profile, make_profile, with_weights
 from trioforge.model.tables import load as load_tables
 from trioforge.model.tiers import arrival_tier, cost_to_reach
 from trioforge.precompute import grid
@@ -49,6 +48,10 @@ from trioforge.solver.haste import HasteSolve, solve_scenario
 from trioforge.solver.model import BuildOptions, build_milp, eval_buff_totals, ident
 from trioforge.solver.prune import prune
 from trioforge.solver.solve import Solution, solve_canonical
+from trioforge.sources.client_spells import known_spells
+
+#: the highest level a fixture can be made for (the readers of the exporter's files take a level from 1 to 99)
+MAX_LEVEL = 99
 
 __all__ = [
     "FORBIDDEN_REASONS",
@@ -227,7 +230,7 @@ def _by_community_alone(evidence: Mapping[str, Any]) -> bool:
 
 
 def _ladder_without_reports(root: Path, items: Sequence[Mapping[str, Any]]) -> Any:
-    """The context the catalog builder gives the ladder, without the reports of players, a seen flag or a listing: the rules, the client data and the quests of the checkout, and the
+    """The context the catalog builder gives the ladder, without the reports of players, a seen flag or a listing: the rules (the held list included), the client data and the quests of the checkout, and the
     items of the catalog (for the names that are out of era and the names two pages share). :class:`FixtureError` where a file cannot be read."""
     from trioforge.data import catalog as catalog_module
     from trioforge.data import evidence as ladder
@@ -236,12 +239,11 @@ def _ladder_without_reports(root: Path, items: Sequence[Mapping[str, Any]]) -> A
         client = catalog_module.check_client(root / "derived" / "client")
         hand = ladder.load_hand_lists(root / "rules" / "hand-lists.json")
         aliases = ladder.load_aliases(root / "rules" / "zone-aliases.json", zone_ids=client.ids)
+        held = ladder.load_held_lists(root / "rules" / "held.json", zone_ids=client.ids)
         quests = ladder.QuestTable.from_data(load_strict(root / "derived" / "quests.json"), "quests.json")
     except (OSError, ValueError, catalog_module.BuildError) as error:
         raise FixtureError(f"the ladder cannot be asked again about the items that reports made strict: {type(error).__name__}") from error
-    return ladder.Context(
-        flagged=client.flagged, aliases=aliases, hand=hand, quests=quests, out_of_era_names=ladder.out_of_era_names(items, hand), ambiguous_names=ladder.ambiguous_names(items)
-    )
+    return ladder.context_for(items, flagged=client.flagged, aliases=aliases, hand=hand, quests=quests, held=held)
 
 
 class Inputs:
@@ -255,9 +257,14 @@ class Inputs:
     of such an item holds the report and a conflict-note and none of the signals the report lifted it over, so the ladder is asked
     again about it without the reports (:func:`_ladder_without_reports`, from the files of ``root``), and what it answers is the
     evidence of the item here, whichever level that is: wiki, disputed or hidden. It is what the catalog without the report has,
-    and the fixtures do not change for the report."""
+    and the fixtures do not change for the report.
 
-    def __init__(self, root: Path = REPO, catalog_path: Path | None = None) -> None:
+    ``level`` is the character level the cases are made at (``level`` of the Inputs): the ``level.current`` of the rules of ``root`` when none is given. A scenario or a session of the plan that names a level
+    of its own (the ``level:55`` stratum) keeps it. The fixtures of the repository are made from the frozen level-50 root (``fixtures/frozen-level-50``), whose ``level.current`` is 50."""
+
+    def __init__(self, root: Path, catalog_path: Path | None = None, level: int | None = None) -> None:
+        if level is not None and (not isinstance(level, int) or isinstance(level, bool) or not 1 <= level <= MAX_LEVEL):
+            raise ValueError(f"the level is a whole number from 1 to {MAX_LEVEL}")
         self.root = Path(root)
         self.tables = load_tables(self.root)
         self.rules = self.tables.rules
@@ -293,7 +300,7 @@ class Inputs:
         self.version = document.get("version")
         self.data_release = f"data-{self.version}" if isinstance(self.version, str) else None
         self.rules_version = self.rules.version
-        self.level = self.rules.get("level.current")
+        self.level = self.rules.get("level.current") if level is None else level  # (the level the cases are made at: the rules' own, unless the run says another)
         self.items_by_key = {item["key"]: item for item in document["items"]}
         self.table = browser.items(document, self.rules)
         self.defaults = self.table["defaults"]
@@ -310,7 +317,7 @@ class Inputs:
 
     def spells(self, level: int) -> Any:
         if level not in self._spells:
-            self._spells[level] = load_strict(self.root / "derived" / "client" / f"spells-l{level}.json")
+            self._spells[level] = known_spells(self.root / "derived" / "client", self.rules, level)  # (the spells the character of the level knows under the rules of the root)
         return self._spells[level]
 
     def buffsets(self, codes: Sequence[str], level: int, spell_haste: bool | None = None) -> dict[str, BuffSet]:
@@ -494,6 +501,7 @@ def make_scenario(inputs: Inputs, spec: ScenarioSpec) -> Scenario:
     if spec.multipliers or spec.custom or spec.regen_T is not None:
         base = dict(profile.weights)
         reachable = bool(profile.pools["MANA"])
+        # (the case records what weights_override makes of the weights, as it makes it, which the browser's port is held to; the profile is the one a request gets)
         composed = roles.weights_override(
             base, dict(spec.multipliers), dict(spec.custom), spec.regen_T, mana_reachable=reachable
         )
@@ -501,7 +509,7 @@ def make_scenario(inputs: Inputs, spec: ScenarioSpec) -> Scenario:
             "multipliers": dict(spec.multipliers), "custom": dict(spec.custom), "regen_T": spec.regen_T,
             "mana_reachable": reachable, "base": base, "result": composed,
         }  # fmt: skip
-        profile = dataclasses.replace(profile, weights=composed)
+        profile = with_weights(profile, dict(spec.multipliers), dict(spec.custom), spec.regen_T)
     items = inputs.pool(spec.trio, spec.evidence, with_deity=spec.deity is not None)
     return Scenario(
         spec, profile, inputs.buffsets(spec.trio, spec.level, haste)[spec.buffs], weights, inputs.vecs(items, spec.tier), items,
@@ -909,7 +917,7 @@ def slot_cases(inputs: Inputs) -> list[dict[str, Any]]:
     estimate), a two-hander that is not offered over a worn off hand, and the same in the two-hand setup."""
     make = brute.make_item
     trio = ("PAL", "MNK", "BER")
-    softcap = brute.make_profile(trio, "OGR", {"AC": 6}, softcap=(60, 0.25), setup="stick")
+    softcap = brute.make_profile(trio, "OGR", {"AC": 6}, level=inputs.level, softcap=(60, 0.25), setup="stick")
     chest = make("it-chest", {"CHEST"}, stats={"AC": 30})
     helm = make("it-helm", {"HEAD"}, stats={"AC": 20})
     chest_plus = make("it-chest-plus", {"CHEST"}, stats={"AC": 40})
@@ -920,7 +928,7 @@ def slot_cases(inputs: Inputs) -> list[dict[str, Any]]:
             {chest: 1, helm: 1}, [chest_plus, cloak], 2,
         )
     ]
-    hp = brute.make_profile(trio, "OGR", {"HP": 1}, setup="stick")
+    hp = brute.make_profile(trio, "OGR", {"HP": 1}, level=inputs.level, setup="stick")
     sword = make("it-sword", {"PRIMARY"}, stats={"HP": 10}, weapon=_one_hand())
     guard = make("it-guard", {"SECONDARY"}, stats={"AC": 5, "HP": 4}, shield=True)
     axe = make("it-axe", {"PRIMARY"}, stats={"HP": 90}, weapon=_two_hand())
@@ -930,7 +938,7 @@ def slot_cases(inputs: Inputs) -> list[dict[str, Any]]:
             ["swap:two-hander"], hp, "stick", {sword: 1, guard: 1}, [axe], 2,
         )
     )
-    hp2 = brute.make_profile(trio, "OGR", {"HP": 1}, setup="2h")
+    hp2 = brute.make_profile(trio, "OGR", {"HP": 1}, level=inputs.level, setup="2h")
     axe_two = make("it-axe-two", {"PRIMARY"}, stats={"HP": 95}, weapon=_two_hand())
     cases.append(
         _slot_session(

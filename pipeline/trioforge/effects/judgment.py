@@ -13,7 +13,7 @@ from typing import Any
 
 from trioforge import rules as rules_module
 
-__all__ = ["Judgment", "default"]
+__all__ = ["Judgment"]
 
 
 def _ranged(templates: dict, factors: dict) -> dict:
@@ -23,9 +23,14 @@ def _ranged(templates: dict, factors: dict) -> dict:
 
 @dataclass(frozen=True)
 class Judgment:
-    """The constants, as the rules give them. ``relevance`` and ``dispel_relevance`` are ``(tank, melee, caster)``."""
+    """The constants, as the rules give them. ``relevance`` and ``dispel_relevance`` are ``(tank, melee, caster)``.
 
-    cap: int
+    ``level`` is the level of the character (``level.current``): the level its spells are cast at, the level an item must not ask for more than, and the level an item's own effect is cast at. ``learn_cap`` is the
+    highest level a known spell is learned at (``level.spell_knowledge``, else the level): which class spells a class has. The two are different numbers from the first release at a level that keeps the spell
+    knowledge of the one before, and nothing in the layer is both."""
+
+    level: int
+    learn_cap: int
     late: int
     cast_mass_full: float
     cast_categories: frozenset[str]
@@ -66,7 +71,8 @@ class Judgment:
         haste = get("effects.haste_buff")
         restricted = get("effects.restricted_targets")
         return cls(
-            cap=get("level.current"),
+            level=get("level.current"),
+            learn_cap=rules_module.learn_limit(rules),
             late=get("effects.late_level"),
             cast_mass_full=get("effects.cast_mass_full"),
             cast_categories=frozenset(get("effects.cast_categories")),
@@ -115,13 +121,3 @@ class Judgment:
             raise ValueError(f"the relevance of a click is that of a build, and {role!r} is not one ({', '.join(index)})")
         return table[index[role]]
 
-
-_default: Judgment | None = None
-
-
-def default() -> Judgment:
-    """The constants of the rules file in the repository (read once)."""
-    global _default
-    if _default is None:
-        _default = Judgment.from_rules(rules_module.load())
-    return _default

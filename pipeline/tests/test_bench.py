@@ -27,6 +27,7 @@ from collections import Counter
 from functools import cache
 
 import pytest
+import frozen
 
 from trioforge import bench
 from trioforge.bench import (
@@ -58,7 +59,7 @@ from trioforge.solver import _highs
 from trioforge.solver.model import BINARY_KINDS
 from trioforge.solver.solve import solve
 
-TABLES = load()
+TABLES = frozen.tables()  # (the benchmark states level-50 facts here: the frozen rules and tables, whatever level the checkout is at)
 RULES = TABLES.rules
 ALL_TRIOS = list(itertools.combinations(CLASS_CODES, 3))
 
@@ -415,7 +416,7 @@ def test_compare_solutions_classifies_a_pair_of_solves():
 
 
 def tiny_inputs():
-    return Inputs.from_items(synthetic_items(), tables=TABLES)
+    return Inputs.from_items(synthetic_items(), frozen.ROOT, tables=TABLES)
 
 
 def test_the_solver_layer_takes_option_overrides_for_one_call_only():
@@ -691,7 +692,7 @@ def test_the_whole_command_line_writes_a_json_and_a_short_markdown_report(tmp_pa
     catalog.write_text(json.dumps({"version": "test", "items": synthetic_items()}), encoding="utf-8")
     out = tmp_path / "bench-test.json"
     code = bench.main([
-        "--catalog", str(catalog), "--out", str(out), "--sample", "4", "--bench-trios", "2", "--races", "HUM",
+        "--root", str(frozen.ROOT), "--catalog", str(catalog), "--out", str(out), "--sample", "4", "--bench-trios", "2", "--races", "HUM",
         "--tiers", "4", "--max-scenarios", "6", "--uniform", "4", "--mps", "2", "--mps-dir", str(tmp_path / "mps"),
         "--workers", "1", "--no-node", "--time-limit", "60", "--seed", "1",
     ])  # fmt: skip
@@ -712,7 +713,7 @@ def test_a_gate_only_run_writes_just_the_gate_and_exits_zero_when_it_passes(tmp_
     catalog.write_text(json.dumps({"version": "test", "items": synthetic_items()}), encoding="utf-8")
     out = tmp_path / "gate.json"
     code = bench.main([
-        "--catalog", str(catalog), "--out", str(out), "--gate-only", "--sample", "3", "--workers", "1",
+        "--root", str(frozen.ROOT), "--catalog", str(catalog), "--out", str(out), "--gate-only", "--sample", "3", "--workers", "1",
         "--canonical-every", "0", "--time-limit", "60", "--seed", "5",
     ])  # fmt: skip
     assert code == 0
@@ -725,9 +726,9 @@ def test_a_gate_only_run_exits_one_on_a_mismatch(tmp_path, monkeypatch):
     catalog = tmp_path / "catalog.json"
     catalog.write_text(json.dumps({"version": "test", "items": synthetic_items()}), encoding="utf-8")
     real = bench.presolve_gate
-    monkeypatch.setattr(bench, "presolve_gate", lambda *a, **k: {**real(2, 1, inputs=bench.Inputs.load(catalog)), "n_mismatch": 1})
+    monkeypatch.setattr(bench, "presolve_gate", lambda *a, **k: {**real(2, 1, inputs=bench.Inputs.load(catalog, frozen.ROOT)), "n_mismatch": 1})
     out = tmp_path / "gate.json"
-    code = bench.main(["--catalog", str(catalog), "--out", str(out), "--gate-only", "--sample", "2", "--workers", "1"])
+    code = bench.main(["--root", str(frozen.ROOT), "--catalog", str(catalog), "--out", str(out), "--gate-only", "--sample", "2", "--workers", "1"])
     assert code == 1 and json.loads(out.read_text(encoding="utf-8"))["gate"]["n_mismatch"] == 1
 
 
@@ -738,7 +739,7 @@ def test_the_real_catalog_gives_a_wiki_pool_and_a_scenario_that_solves():
     path = bench.find_catalog()
     if path is None:
         pytest.skip("derived/catalog.json is not built")
-    inputs = Inputs.load(path)
+    inputs = Inputs.load(path, frozen.ROOT)
     assert len(inputs.items) > 1000 and all(item["slots"] for item in inputs.items)
     proxy = bench.strict_proxy(inputs.items)
     assert 0.3 < len(proxy) / len(inputs.items) < 0.6 and {i["key"] for i in proxy} <= {i["key"] for i in inputs.items}
@@ -797,9 +798,9 @@ def test_a_gate_only_run_exits_one_when_the_tie_stage_disagrees_or_nothing_was_c
     catalog = tmp_path / "catalog.json"
     catalog.write_text(json.dumps({"version": "test", "items": synthetic_items()}), encoding="utf-8")
     real = bench.presolve_gate
-    monkeypatch.setattr(bench, "presolve_gate", lambda *a, **k: {**real(2, 1, inputs=bench.Inputs.load(catalog)), **changes})
+    monkeypatch.setattr(bench, "presolve_gate", lambda *a, **k: {**real(2, 1, inputs=bench.Inputs.load(catalog, frozen.ROOT)), **changes})
     out = tmp_path / "gate.json"
-    assert bench.main(["--catalog", str(catalog), "--out", str(out), "--gate-only", "--sample", "2", "--workers", "1"]) == 1
+    assert bench.main(["--root", str(frozen.ROOT), "--catalog", str(catalog), "--out", str(out), "--gate-only", "--sample", "2", "--workers", "1"]) == 1
     text = out.with_suffix(".md").read_text(encoding="utf-8")
     assert "The gate fails" in text and "The gate passes" not in text
 

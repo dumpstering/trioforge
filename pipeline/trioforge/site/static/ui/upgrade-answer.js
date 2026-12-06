@@ -86,6 +86,9 @@ const WORKING = "Working out your answer…";
 const REST = "The rest could not be computed.";
 const NOT_LOADED = "The optimizer was not loaded, so there is no answer for your gear yet.";
 const CODE_NOT_LOADED = "Couldn't load the optimizer. Reload the page to try again.";
+/** The words of a remote build (the kit service answers: no optimizer is loaded) for two of the sentences here that name the optimizer: the calculation. */
+const CODE_NOT_LOADED_REMOTE = "Couldn't load the calculation. Reload the page to try again.";
+const WORKER_DROPPED_REMOTE = "Couldn't work out your answer. The calculation gave something that was not expected, so it was stopped.";
 const WORKER_DROPPED = "Couldn't work out your answer. The optimizer sent something that was not expected, so it was stopped.";
 /** The sizes of the sets the optimizer works out, the swaps it gives for a place, and what the expanders say while they wait (they are worked out when the path has ended). */
 const SET_SIZES = [2, 3];
@@ -148,6 +151,8 @@ function spareText(entry, elsewhere) {
 
 export function createUpgradeAnswer(root, env) {
   const { gear, records, trio, level, view, onView, words, clientPath, announce, onUpdated, reload } = env;
+  /** Is the page a remote build's (the build marks the main element)? Its sentences name the calculation where the optimizer's name the optimizer. */
+  const remote = () => doc.querySelector('[data-engine="remote"]') !== null;
   const onEquipKit = typeof env.onEquipKit === "function" ? env.onEquipKit : null; // told the kit of Equip now whenever it is drawn, and null when there is none (the section Effects to exalt matches a plan to it)
   const onGear = typeof env.onGear === "function" ? env.onGear : null; // told the same for the panel Spend your motes (motes.js), which also needs the request the kit was worked out for
   const doc = env.doc ?? root.ownerDocument;
@@ -437,6 +442,32 @@ export function createUpgradeAnswer(root, env) {
 
   const gainOf = (step) => signed(step.gainValue);
 
+  /**
+   * What a step or a set whose gain is 0 or below says. The kit of a build that swings a weapon wears the best haste it can, whatever it costs (the rule `haste.wear_best`), so what brings that haste can add nothing to the
+   * value of the kit before it, or take some off: "Costs 148 kit value" or "No change in kit value", with "against Equip now" after them for a set, and the words of the rule as a link to it. A gain above 0 reads as it did.
+   */
+  const HASTE_WORDS = "this build wears the best haste it can";
+  const hasteLink = (text = HASTE_WORDS) => el("a", { href: "/rules/#haste.wear_best", text });
+  /**
+   * What a swap of Every slot says when it carries the mark of the service (`belowHaste`) and gains: the swapped kit counts less worn haste than the best haste the visitor's items can count, which Equip now is held to, so the
+   * gain is not a better kit of the items the visitor has. The words are about what the visitor owns ("the best haste you own"), as the bar is the best the owned items can count. A swap with no mark, and one that does not gain, read as
+   * they did.
+   */
+  const BELOW_HASTE_WORDS = "does not wear the best haste you own";
+  /** Whether the exact change of a swap (the reduced text p/q of the protocol) is above 0: by the sign of the exact value, never the number or what the page rounds it to. */
+  const gains = (delta) => !delta.startsWith("-") && !/^0(?:\/|$)/.test(delta);
+  const changeWords = (value, against = "") => {
+    if (value >= 0) return `No change in kit value${against}`;
+    const shown = words.displayInt(-value);
+    return `Costs ${shown === 0 ? "<1" : words.fmtInt(shown)} kit value${against}`; // (a loss that rounds to nothing is "<1", as a gain is "+<1")
+  };
+  /** What is said of the gain of a step that is found: "gain +341" for a gain, else the words above in a sentence. */
+  const gainSaid = (step) => {
+    if (step.gainValue > 0) return `gain ${gainOf(step)}`;
+    const said = changeWords(step.gainValue);
+    return `${said.charAt(0).toLowerCase()}${said.slice(1)}: ${HASTE_WORDS}`;
+  };
+
   function costText(step, tier) {
     const cost = step.cost;
     if (cost === null) return "";
@@ -456,9 +487,11 @@ export function createUpgradeAnswer(root, env) {
         ? `Upgrade your ${name} ${words.tierLabel(step.sourceTier)} to ${words.tierLabel(tier)}`
         : `Get ${step.kind === "copy" ? "another " : ""}${name} ${words.tierLabel(tier)}`;
     const source = withSource ? sourceText(records.get(key)) : "";
+    // the gain: "Gain +341 kit value", or for a gain of 0 or below the words of the rule with their link (a node, where the others are text)
+    const gain = inSet ? "" : step.gainValue > 0 ? `Gain ${gainOf(step)} kit value` : el("span", { class: "owned-meta step-gain" }, `${changeWords(step.gainValue)}: `, hasteLink());
     const parts = [
       [withSource && !inSet ? "owned-name step-what" : "step-what", what],
-      ["owned-meta step-gain", inSet ? "" : `Gain ${gainOf(step)} kit value`],
+      ["owned-meta step-gain", gain],
       ["owned-meta step-source", source === "" ? "" : `Source: ${source}`],
       ["owned-meta step-cost", costText(step, tier)],
       ["owned-meta step-hint", hintOf(ctx, step, key, tier)],
@@ -470,7 +503,8 @@ export function createUpgradeAnswer(root, env) {
     }
     const nodes = [];
     for (const [className, text] of parts) {
-      if (text !== "") nodes.push(el("span", { class: className, text }), " ");
+      if (text === "") continue;
+      nodes.push(typeof text === "string" ? el("span", { class: className, text }) : text, " ");
     }
     return { what, nodes };
   }
@@ -482,7 +516,7 @@ export function createUpgradeAnswer(root, env) {
       nextBody.replaceChildren(...line.nodes);
       next.hidden = false;
       ctx.drawn = true;
-      tell(ctx, lost ? `Next step: ${step.label}.` : `Next step: ${line.what}, gain ${gainOf(step)}.`);
+      tell(ctx, lost ? `Next step: ${step.label}.` : `Next step: ${line.what}, ${gainSaid(step)}.`);
       return;
     }
     const line = lost ? { nodes: [`Step ${step.index}: ${step.label}.`] } : describe(ctx, step, false);
@@ -654,9 +688,14 @@ export function createUpgradeAnswer(root, env) {
       }
       const lines = found.map((addition) => el("li", {}, ...describe(counts, { ...addition, kit: result.kit }, true, true).nodes));
       block.append(el("ul", { class: "steps" }, ...lines));
-      if (found.length < k) block.append(el("p", { class: "note set-other", text: `Only ${found.length} ${plural(found.length, "addition gains", "additions gain")} anything.` }));
       const label = result.status === "optimal" ? "" : ` (${result.label})`;
-      block.append(el("p", { class: "set-gain", text: `Gain over Equip now: ${signed(result.gainValue)} kit value${label}` }));
+      if (result.gainValue > 0) {
+        if (found.length < k) block.append(el("p", { class: "note set-other", text: `Only ${found.length} ${plural(found.length, "addition gains", "additions gain")} anything.` }));
+        block.append(el("p", { class: "set-gain", text: `Gain over Equip now: ${signed(result.gainValue)} kit value${label}` }));
+      } else {
+        // a set that costs value, or changes none, for a build that swings a weapon: it says so with the words of the rule (and says nothing of how many of its additions gain)
+        block.append(el("p", { class: "set-gain" }, `${changeWords(result.gainValue, " against Equip now")}: `, hasteLink(), label));
+      }
     }
     holdFocus(exp, () => exp.body.append(block));
   }
@@ -664,7 +703,8 @@ export function createUpgradeAnswer(root, env) {
   /**
    * Every slot: for each place what Equip now wears there and the best swaps, each with its change in kit value and, for an item on the list, what the visitor has of it: "you have it"
    * (and where the spare is) when a copy is spare, "get another copy" when the kit wears every copy the visitor has. The optimizer counts the copies, so every swap it gives is one that
-   * can be made, by a copy the visitor has or by one that can be got; none is hidden.
+   * can be made, by a copy the visitor has or by one that can be got; none is hidden. A swap that gains and carries the mark of the service says, after all that, that it does not wear the best
+   * haste the visitor owns, with a link to the rule (see `BELOW_HASTE_WORDS`): it values the kit as it is, and Equip now is held to the rule.
    */
   function drawSlots(exp, ctx, result) {
     exp.redraw = () => drawSlots(exp, ctx, result);
@@ -680,6 +720,7 @@ export function createUpgradeAnswer(root, env) {
           const spare = spareText(owned, elsewhere);
           parts.push(" ", spare === null ? el("span", { class: "owned-meta swap-get", text: GET_ANOTHER }) : el("span", { class: "owned-meta swap-have", text: spare }));
         }
+        if (swap.belowHaste === true && gains(swap.delta)) parts.push(" ", el("span", { class: "owned-meta swap-haste" }, hasteLink(BELOW_HASTE_WORDS)));
         return el("li", {}, ...parts);
       });
       const under = swaps.length === 0 ? el("span", { class: "muted slot-none", text: NOTHING_FITS }) : el("ol", { class: "swaps" }, ...swaps);
@@ -966,11 +1007,11 @@ export function createUpgradeAnswer(root, env) {
       [text, label, action, released] = [SECTION_UPDATED, "Reload", () => reload(), true];
     } else if (code === "declined" || (code === "cancelled" && client?.consentState?.() !== "granted")) {
       // (a request that is cancelled once the optimizer was agreed to, from the Cancel of its panel after it had started, is a request that was cancelled, and not an optimizer that was not loaded)
-      [text, label, action] = [NOT_LOADED, "Load the optimizer", () => ask(again)];
+      [text, label, action] = [client?.words?.notRun ? `${client.words.notRun}, so there is no answer for your gear yet.` : NOT_LOADED, client?.words?.run ?? "Load the optimizer", () => ask(again)];
     } else if (code === "bad-request") {
-      text = `The optimizer would not take your gear list: ${detail.endsWith(".") ? detail.slice(0, -1) : detail}.`;
+      text = `${remote() ? "The calculation" : "The optimizer"} would not take your gear list: ${detail.endsWith(".") ? detail.slice(0, -1) : detail}.`;
     } else if (code === "protocol") {
-      text = WORKER_DROPPED; // (the detail is the protocol's, written for whoever reads the code)
+      text = remote() ? WORKER_DROPPED_REMOTE : WORKER_DROPPED; // (the detail is the protocol's, written for whoever reads the code)
     } else {
       text = `Couldn't work out your answer. ${detail === "" ? "Something went wrong." : detail}`;
       if (code === "unsupported") label = null;
@@ -1124,7 +1165,7 @@ export function createUpgradeAnswer(root, env) {
     try {
       engine = await getClient();
     } catch {
-      if (ctx.id === run) failed(ctx, CODE_NOT_LOADED, "Reload", () => reload());
+      if (ctx.id === run) failed(ctx, remote() ? CODE_NOT_LOADED_REMOTE : CODE_NOT_LOADED, "Reload", () => reload());
       return;
     }
     if (ctx.id !== run) return; // (a newer request was made, or the list was emptied, while the code of the optimizer came)

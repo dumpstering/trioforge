@@ -17,6 +17,7 @@ import types
 from fractions import Fraction
 from pathlib import Path
 
+import frozen
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -47,12 +48,14 @@ from trioforge.model.formulas import (
     weapon_index,
 )
 from trioforge.model.items import SLOT_INSTANCES, ItemVec, WeaponVec
-from trioforge.model.tables import load
 
 F = Fraction
 REPO = Path(__file__).resolve().parents[2]
 GOLDENS = REPO / "fixtures" / "goldens"
-TABLES = load()
+#: the tables of the frozen level-50 world (``fixtures/frozen-level-50``): the goldens were made in it, and the numbers written out in these tests are the ones of its level, whatever the checkout's say now (the same hand sums at
+#: level 55 are ``test_level55_hand_sums.py``)
+TABLES = frozen.tables()
+GOLDEN_TABLES = TABLES
 CLASS_CODES = "WAR CLR PAL RNG SHD DRU MNK BRD ROG SHM NEC WIZ MAG ENC BST BER".split()
 SCHOOLS = "FIRE COLD MAGIC POISON DISEASE".split()
 
@@ -242,10 +245,10 @@ def ids(case):
 def test_exact_pools_match_the_goldens(case):
     trio, level, want = case["trio"], case["level"], case["expected"]
     a, item, buff = case["attrs"], case["item"], case["buff"]
-    assert hp_total(trio, level, a["STA"], item["HP"], buff["HP"], TABLES) == F(want["HP"])
-    assert mana_total(trio, level, a["WIS"], a["INT"], item["MANA"], buff["MANA"], TABLES) == F(want["MANA"])
-    assert end_total(trio, level, a["STR"], a["STA"], a["DEX"], a["AGI"], item["END"], buff["END"], TABLES) == F(want["END"])
-    assert counted_pools(trio, level, a, TABLES) == {
+    assert hp_total(trio, level, a["STA"], item["HP"], buff["HP"], GOLDEN_TABLES) == F(want["HP"])
+    assert mana_total(trio, level, a["WIS"], a["INT"], item["MANA"], buff["MANA"], GOLDEN_TABLES) == F(want["MANA"])
+    assert end_total(trio, level, a["STR"], a["STA"], a["DEX"], a["AGI"], item["END"], buff["END"], GOLDEN_TABLES) == F(want["END"])
+    assert counted_pools(trio, level, a, GOLDEN_TABLES) == {
         "HP": tuple(want["hp_pools"]), "MANA": tuple(want["mana_pools"]), "END": tuple(want["end_pools"]),
     }
 
@@ -255,7 +258,7 @@ def test_evaluate_aggregates_the_same_pools(case):
     trio, level, want = case["trio"], case["level"], case["expected"]
     a, item, buff = case["attrs"], case["item"], case["buff"]
     prof = EvalProfile(
-        level=level, naked={**a, "CHA": 0}, weights={"HP": 1, "MANA": 1, "END": 1}, pools=pools_for(trio, level, TABLES),
+        level=level, naked={**a, "CHA": 0}, weights={"HP": 1, "MANA": 1, "END": 1}, pools=pools_for(trio, level, GOLDEN_TABLES),
         buff_totals={"HP": buff["HP"], "MANA": buff["MANA"], "END": buff["END"]},
     )
     kit = kit_of(("ANY", vec(stats={k: v for k, v in item.items() if v})))
@@ -275,7 +278,7 @@ DERIVED_FROM_NAKED = [
 
 @pytest.mark.parametrize("case", DERIVED_FROM_NAKED, ids=ids)
 def test_golden_attributes_are_the_naked_stats_plus_the_gear_they_name(case):
-    got = naked(case["race"], case["trio"], TABLES)
+    got = naked(case["race"], case["trio"], GOLDEN_TABLES)
     for stat in ("STR", "STA", "AGI", "DEX"):
         assert case["attrs"][stat] == got[stat] + case["gear_added"].get(stat, 0)
 
@@ -449,7 +452,7 @@ def test_the_window_is_the_exact_value_with_floors_never_above_it(sta, wis, int_
 
 @pytest.mark.parametrize("case", WINDOW_FILE["cases"], ids=ids)
 def test_the_window_matches_the_goldens(case):
-    got = stat_window(case["trio"], case["level"], case["attrs"], case["item"], case["buff"], TABLES)
+    got = stat_window(case["trio"], case["level"], case["attrs"], case["item"], case["buff"], GOLDEN_TABLES)
     want = case["expected"]
     assert [got[k] for k in ("HP", "MANA", "END")] == [want[k] for k in ("HP", "MANA", "END")]
     for family in ("hp", "mana", "end"):

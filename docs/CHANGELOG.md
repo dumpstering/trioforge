@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-03: Weapon damage bonus and best haste
+
+- **Best haste.** The kit of a build that swings a weapon (Tank, Melee damage, Archer) always wears the highest worn haste it can use, even when another kit would score higher.
+- **How many.** In the sample of 328 views, 40 of the 208 kits that swing a weapon change (24 Tank, 16 Melee damage), by 0.30 percent of their value on average and 0.58 at the most.
+- **With a haste spell.** If you tick "I have a haste spell", the kit wears only as much worn haste as still counts under the cap of your level.
+- **Other builds and links.** The Shield caster, Caster tank and Caster builds are not held to it, and a kit that is only valued (a shared link) is valued as it is.
+- **Upgrade.** A step or a set that brings the haste item can cost value, or change none, and says why: "Costs 148 kit value: this build wears the best haste it can", the last words linking to the rule.
+- **Every slot.** A swap that takes off the best haste you own can score higher than Equip now, which wears it. It now says so: "does not wear the best haste you own", linking to the rule.
+- **Close alternatives.** Under a place of a kit that wears the best haste, the page still lists the swaps that cost value, as it did; a swap that would give up haste for more value is not offered, because the kit may not take it.
+- **Worked out from the level.** The damage bonus of a main hand is now always worked out the way the game does it, from your level, the weapon's damage at its tier and its delay. The number an item page lists is no longer used.
+- **Why.** A listed number is what one character saw at its own level with the item at +0. It is out of date at any other level and does not follow the tier.
+- **How many.** 60 weapons with a damage and a delay list a bonus. For 58 of them it is what the formula gives at some level from 39 to 52 (37 at level 50). The other two are hidden items.
+- **An example.** At level 55 Efreeti Zweihander, which lists 30, has about 37.4.
+- **Pages.** Item pages and the rows of Wear this no longer state a listed bonus.
+- **Kits.** A kit that swings a weapon can move, and every published kit is worked out again. The files made for level 50 keep the old reading.
+
 ## 2026-11-28: Who drops an item
 
 - **Creatures.** After the zone of a drop, the site names the creatures that drop it there: one or two by name ("Plane of Hate (Innoruuk)"), more than two as "various" ("Plane of Fear (various)"). A zone with no creature in the wiki stands alone.

@@ -1134,7 +1134,7 @@ def test_the_run_needs_no_account_and_says_who_runs_it_by_the_about_page_of_the_
     result = run(tmp_path)
     assert result.code == 0 and result.transport.calls
     assert {call[2]["User-Agent"] for call in result.transport.calls} == {USER_AGENT}
-    assert "(+https://trioforge.pages.dev/about/;" in USER_AGENT
+    assert "(+https://trioforge.app/about/;" in USER_AGENT
 
 
 def test_another_contact_page_can_be_given_and_it_is_the_one_the_user_agent_carries(tmp_path):

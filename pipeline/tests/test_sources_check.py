@@ -1091,7 +1091,7 @@ def test_a_whole_run_goes_a_request_a_second_in_the_order_wiki_then_tools(tmp_pa
 def test_every_request_has_the_user_agent_that_names_the_project_and_the_about_page_of_the_site(tmp_path):
     result = run(tmp_path)
     assert {call[2]["User-Agent"] for call in result.transport.calls} == {USER_AGENT}
-    assert "TrioForge" in USER_AGENT and "(+https://trioforge.pages.dev/about/;" in USER_AGENT and "github" not in USER_AGENT
+    assert "TrioForge" in USER_AGENT and "(+https://trioforge.app/about/;" in USER_AGENT and "github" not in USER_AGENT
 
 
 def test_only_eqlwiki_and_eqltools_are_asked_by_get_and_no_issue_can_be_opened(tmp_path):

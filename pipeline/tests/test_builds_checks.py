@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 
 import pytest
+import frozen
 from kits_fixture import base_items, make_results, row
 
 from trioforge import rules as rules_module
@@ -26,7 +27,7 @@ KIT = {"FACE": "Glimmer Idol", "WAIST": "Brawn Belt", "CHEST": "Ombrel Vestment"
 
 @pytest.fixture(scope="module")
 def rules():
-    return rules_module.load()
+    return frozen.rules()
 
 
 @pytest.fixture
@@ -36,7 +37,7 @@ def folder(tmp_path, rules):
     def make(rows, trio=TRIO, **kwargs):
         root = make_results(tmp_path / f"results-{next(count)}", base_items(), {trio: rows}, **kwargs)
         results = Results(root, rules=rules)
-        return results, Context(results, min_set_items=2)
+        return results, Context(results, frozen.ROOT, min_set_items=2)
 
     return make
 
@@ -220,7 +221,7 @@ def old_style_folder(tmp_path):
 
 def test_a_default_run_on_an_old_folder_gives_k9_and_k10_as_not_applicable_with_one_warning_and_runs_the_rest(tmp_path, capsys):
     root = old_style_folder(tmp_path)
-    code = kits_module.main(["--results", str(root), "--json", str(tmp_path / "old.json")])  # (the named cases are on: no --no-named)
+    code = kits_module.main(["--results", str(root), "--json", str(tmp_path / "old.json"), "--root", str(frozen.ROOT)])  # (the named cases are on: no --no-named)
     out = capsys.readouterr().out
     assert code == 0  # as for a normal run
     assert out.count("warning: the results were made with the rules of 2026-10-13") == 1 and out.count("warning:") == 1
@@ -231,7 +232,7 @@ def test_a_default_run_on_an_old_folder_gives_k9_and_k10_as_not_applicable_with_
 
 
 def test_the_gate_still_refuses_an_old_folder(tmp_path, capsys):
-    code = kits_module.main(["--results", str(old_style_folder(tmp_path)), "--gate"])
+    code = kits_module.main(["--results", str(old_style_folder(tmp_path)), "--gate", "--root", str(frozen.ROOT)])
     err = capsys.readouterr().err
     assert code == 2 and "2026-10-13" in err
 
@@ -239,7 +240,7 @@ def test_the_gate_still_refuses_an_old_folder(tmp_path, capsys):
 def test_a_folder_of_the_current_rules_with_a_kit_whose_value_the_evaluator_does_not_give_still_stops_the_named_cases(tmp_path, capsys):
     rows = [row("tank", 4, KIT, value=1000.0)]
     root = make_results(tmp_path / "wrong", base_items(), {TRIO: rows})  # the current rules version, and a value that is nobody's
-    code = kits_module.main(["--results", str(root)])
+    code = kits_module.main(["--results", str(root), "--root", str(frozen.ROOT)])
     assert code == 2 and "the evaluator values the kit" in capsys.readouterr().err
 
 
@@ -258,7 +259,7 @@ def with_a_buff(root, spell_id):
 def test_a_buff_a_shard_names_that_is_not_in_the_own_buffs_of_the_trio_is_refused_for_results_of_the_current_rules(tmp_path, rules):
     root = with_a_buff(make_results(tmp_path / "now", base_items(), {TRIO: [row("tank", 4, KIT, value=None)]}), ENCHANTER_HASTE_ID)
     results = Results(root, rules=rules)
-    context = Context(results, min_set_items=2)
+    context = Context(results, frozen.ROOT, min_set_items=2)
     (kit,) = [k for k in results.kits(TRIO) if k.role == "tank"]
     assert results.rules_mismatch() is None and kit.buff_ids == (ENCHANTER_HASTE_ID,)
     with pytest.raises(ResultsError, match=r"the buff 172 that its shard names is not one of the own buffs of the trio"):
@@ -268,7 +269,7 @@ def test_a_buff_a_shard_names_that_is_not_in_the_own_buffs_of_the_trio_is_refuse
 def test_the_same_buff_is_found_in_the_other_flavour_of_the_own_buffs_for_results_of_other_rules(tmp_path, rules):
     root = with_a_buff(make_results(tmp_path / "before", base_items(), {TRIO: [row("tank", 4, KIT, value=1000.0)]}, rules_version=RULES_BEFORE_THE_BUILDS), ENCHANTER_HASTE_ID)
     results = Results(root, rules=rules)
-    context = Context(results, min_set_items=2)
+    context = Context(results, frozen.ROOT, min_set_items=2)
     (kit,) = [k for k in results.kits(TRIO) if k.role == "tank"]
     assert results.rules_mismatch() == (RULES_BEFORE_THE_BUILDS, rules.version)
     assert context.buff_totals(kit)["haste"] == 60  # (the earlier rules counted the spell haste: the fallback finds the buff that this checkout leaves out)
@@ -331,11 +332,11 @@ def test_a_folder_whose_items_say_the_rules_of_today_but_a_trio_file_records_oth
     results = Results(root, rules=rules)
     assert results.release["rules_version"] == rules.version  # (the table says today's rules: only a trio file says otherwise)
     assert results.rules_mismatch() == (RULES_BEFORE_THE_BUILDS, rules.version)
-    assert Context(results, min_set_items=2).other_rules is True
-    code = kits_module.main(["--results", str(root), "--gate", "--no-named"])
+    assert Context(results, frozen.ROOT, min_set_items=2).other_rules is True
+    code = kits_module.main(["--results", str(root), "--gate", "--no-named", "--root", str(frozen.ROOT)])
     err = capsys.readouterr().err
     assert code == 2 and "the gate is refused" in err and RULES_BEFORE_THE_BUILDS in err
-    code = kits_module.main(["--results", str(root), "--json", str(tmp_path / "out.json")])
+    code = kits_module.main(["--results", str(root), "--json", str(tmp_path / "out.json"), "--root", str(frozen.ROOT)])
     out = capsys.readouterr().out
     assert code == 0 and f"made with the rules of {RULES_BEFORE_THE_BUILDS}" in out
     document = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))

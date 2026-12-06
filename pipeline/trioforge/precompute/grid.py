@@ -46,8 +46,8 @@ in both directions** within the solver's exactness tolerance (the solver itself 
 so a model that understated its optimum would pass without this). A failure is an
 :class:`~trioforge.solver.solve.ExactnessError` or a :class:`ScenarioError`, and the run stops. Time limits are never used:
 every solve is called with the model alone. The builder options of every model and of the pruning are one object
-(:data:`BUILD_OPTIONS`, with the table of procs of the trio added: :attr:`Context.options`). The shards record the solver settings (:func:`solver_info`) and the builder options that
-:func:`build_info` gives, which are ``any_rule`` and ``haste_assumed`` only: the table of procs is **not** in ``build_info``. Its effect is recorded per scenario, under ``procs`` (below). The
+(:func:`build_options` of the rules of the run, with the table of procs of the trio added: :attr:`Context.options`). The shards record the solver settings (:func:`solver_info`) and the builder options that
+:func:`build_info` gives, which are ``any_rule`` and ``haste_assumed`` and, only when the rule ``haste.wear_best`` holds the kit of a build to the highest worn haste, ``wear_best_haste`` (the builds it holds): the table of procs is **not** in ``build_info``. Its effect is recorded per scenario, under ``procs`` (below). The
 fingerprint of the chunk files holds the builder options and the solver settings, and what the table is made from (the catalog, the rules file, the spell file and the code of the chunks, the
 effects code among it), so a change of any of them redoes the chunks.
 
@@ -98,6 +98,7 @@ from typing import Any, NamedTuple
 
 import highspy
 
+from trioforge import rules as rules_module
 from trioforge.classes import CLASS_CODES
 from trioforge.data import races as races_module
 from trioforge.data.jsonio import load_strict
@@ -105,21 +106,22 @@ from trioforge.model import formulas as fm
 from trioforge.model import procs as procs_module
 from trioforge.model import tables as tables_module
 from trioforge.model import weapons as wp
-from trioforge.model.buffs import buffsets
+from trioforge.model.buffs import ALL_BUFF_SETS, keyed_buffsets
 from trioforge.model.items import SLOT_GROUPS, SLOT_INSTANCES, ItemVec, at_tier
-from trioforge.model.profile import make_profile
-from trioforge.model.roles import roles_for
+from trioforge.model.profile import Profile, make_profile, with_weights
+from trioforge.model.roles import ROLES, roles_for, weapon_factor
 from trioforge.precompute import shards
 from trioforge.solver import _highs
 from trioforge.solver import solve as solver_solve
 from trioforge.solver.haste import solve_scenario
-from trioforge.solver.model import BuildOptions, eval_buff_totals
+from trioforge.solver.model import BuildOptions, eval_buff_totals, held_to_best_haste
 from trioforge.solver.prune import prune
 from trioforge.solver.solve import ExactnessError
+from trioforge.sources.client_spells import known_spells
 
 __all__ = [
+    "ALL_BUFFS",
     "BUFFS",
-    "BUILD_OPTIONS",
     "EVIDENCE",
     "TIERS",
     "ChunkKey",
@@ -131,12 +133,15 @@ __all__ = [
     "Scenario",
     "ScenarioError",
     "Selection",
+    "View",
+    "ViewError",
     "audit_race",
     "check_kit",
     "chunk_key",
     "code_files",
     "chunks",
     "build_info",
+    "build_options",
     "creation_legal",
     "find_catalog",
     "init_worker",
@@ -161,6 +166,8 @@ __all__ = [
 
 EVIDENCE = ("strict", "wiki")
 BUFFS = ("own", "group")
+#: the eight buff sets a view can name: the four of :data:`trioforge.model.buffs.BUFF_SETS` and the twin of each that keeps the haste of the spells (the precompute makes :data:`BUFFS` alone)
+ALL_BUFFS = ALL_BUFF_SETS
 TIERS = tuple(range(11))
 CODE_VERSION = 1  # bump when the format of a chunk changes: every finished chunk is then redone
 #: the source whose content decides what a chunk holds (the model, the solver, this module and what they read: the buff engine
@@ -169,9 +176,6 @@ CODE_VERSION = 1  # bump when the format of a chunk changes: every finished chun
 #: for a module that is neither here nor explained there.
 CODE_DIRS = ("model", "solver", "effects")
 CODE_FILES = ("rules.py", "classes.py", "precompute/grid.py", "sources/client_spells.py", "data/races.py")
-#: the builder options of every model of a run (and of its pruning); the shards record them
-BUILD_OPTIONS = BuildOptions()
-
 #: the slots of an item that the model has a place for (``ANY`` is a place, never a slot of an item)
 WEARABLE_SLOTS = frozenset(name for name, _ in SLOT_GROUPS)
 HANDS = ("PRIMARY", "SECONDARY")
@@ -443,14 +447,30 @@ def solver_info(canonical: bool) -> dict[str, Any]:
     return {"canonical": canonical, **options, "time_limit": None, "highs": engine.version(), "revision": engine.githash()}
 
 
-def build_info() -> dict[str, Any]:
-    """The builder options of a run as the shards record them: ``any_rule``, which items fit the Any places, and
-    ``haste_assumed``, null while the weapon index is taken at the haste the kit counts (its value is in the row).
+def build_options(rules: Any) -> BuildOptions:
+    """The builder options of every model of a run (and of its pruning) on the rules document ``rules``: the options a model has by default, and the builds that the rule ``haste.wear_best`` holds to the highest worn
+    haste they can use. **This is the one place that sets ``wear_best_haste``** (a test scans the package for any other). The rule applies to the builds that swing a weapon, and the rules say which they are: the weapon
+    factor of a build (``roles.weapon_factor``) is above zero for a build that scores weapon damage and zero for one whose weapon is a stat stick, whatever a visitor's own weights are. A document that does not hold the
+    rule (a document that is not strict: the frozen level-50 one) holds no build to it, and these are then the default options, as they always were. It is made from the rules each time and kept in no constant of the module,
+    since one process may compute on the frozen root and on the live files, in any order."""
+    if not rules_module.wears_best_haste(rules):
+        return BuildOptions()
+    return BuildOptions(wear_best_haste=frozenset(role for role in ROLES if weapon_factor(rules, role) > 0))
+
+
+def build_info(rules: Any) -> dict[str, Any]:
+    """The builder options of a run on ``rules`` as the shards record them: ``any_rule``, which items fit the Any places, and
+    ``haste_assumed``, null while the weapon index is taken at the haste the kit counts (its value is in the row), and, **only when it is on**, ``wear_best_haste``: the builds held to the highest worn haste they can use
+    (sorted). A run with the rule off therefore records what it recorded before the rule, byte for byte.
     The other options of :class:`~trioforge.solver.model.BuildOptions` (the test hook, the legacy objective and the owned-item
-    options of the Upgrade tab) never apply to a shard and are not recorded; :data:`BUILD_OPTIONS` sets none of them."""
-    assert BUILD_OPTIONS.mutation is None and BUILD_OPTIONS.legacy is None
-    options = dataclasses.asdict(BUILD_OPTIONS)
-    return {name: options[name] for name in ("any_rule", "haste_assumed")}
+    options of the Upgrade tab) never apply to a shard and are not recorded; :func:`build_options` sets none of them."""
+    chosen = build_options(rules)
+    assert chosen.mutation is None and chosen.legacy is None
+    options = dataclasses.asdict(chosen)
+    info = {name: options[name] for name in ("any_rule", "haste_assumed")}
+    if chosen.wear_best_haste:
+        info["wear_best_haste"] = sorted(chosen.wear_best_haste)
+    return info
 
 
 # ---- the inputs of a run -------------------------------------------------------------------------------------------
@@ -514,9 +534,16 @@ def _file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def fingerprint_of(inputs: Mapping[str, Any]) -> str:
+    """The fingerprint of what a chunk is made from: the SHA-256 of ``inputs`` (the level, the trio, the hashes of the files, the code and the solver settings of :func:`load_inputs`), as JSON with sorted keys.
+    Two runs that differ in any one of them, the level among them, have different fingerprints."""
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True, default=str).encode()).hexdigest()
+
+
 def load_inputs(
     trio: Sequence[str], *, catalog_path: str | os.PathLike[str], seen_path: str | os.PathLike[str] | None = None,
     tables_root: str | os.PathLike[str] | None = None, canonical: bool = True, code_hash: str | None = None, procs: bool = True,
+    document: Mapping[str, Any] | None = None, tables: Any = None,
 ) -> tuple[Config, Meta]:
     """Read the catalog, the tables' hashes and the spell file; return the :class:`Config` and :class:`Meta` of a run.
 
@@ -529,7 +556,10 @@ def load_inputs(
     made it was loaded. None hashes the files now.
 
     Raises ``ValueError`` for a catalog that is not in the builder's form or a ``code_hash`` that is not a SHA-256, ``OSError`` for a file that cannot be read (or is not there) and
-    :class:`trioforge.data.catalog.BuildError` for a bad seen-flags file."""
+    :class:`trioforge.data.catalog.BuildError` for a bad seen-flags file.
+
+    ``document`` (the catalog as :func:`~trioforge.data.jsonio.load_strict` reads it from ``catalog_path``) and ``tables`` (:func:`trioforge.model.tables.load` of ``tables_root``) are for a process
+    that serves many trios: it reads them once and gives them to every call, so that neither is read again (``catalog_path`` still names the file, whose hash is in the fingerprint)."""
     from trioforge.data import catalog as catalog_module  # imported here: the module is heavy and only the parent needs it
 
     if code_hash is not None and not (isinstance(code_hash, str) and re.fullmatch(r"[0-9a-f]{64}", code_hash)):
@@ -537,11 +567,11 @@ def load_inputs(
 
     codes = parse_trio(trio)
     root = Path(tables_root) if tables_root is not None else tables_module.REPO
-    tables = tables_module.load(root)
+    tables = tables_module.load(root) if tables is None else tables
     rules = tables.rules
     level = rules.get("level.current")
     path = Path(catalog_path)
-    document = load_strict(path)
+    document = load_strict(path) if document is None else document
     if not isinstance(document, dict) or not isinstance(document.get("items"), list) or not isinstance(document.get("version"), str):
         raise ValueError(f"{path.name}: not a catalog (an object with a version and a list of items)")
     for item in document["items"]:
@@ -549,11 +579,15 @@ def load_inputs(
             raise ValueError(f"{path.name}: an item has no key or no evidence level (is this the catalog the builder writes?)")
     seen = catalog_module.load_seen_keys(seen_path) if seen_path is not None else frozenset()
     selection = select_items(document["items"], codes, seen)
-    spells = load_strict(root / "derived" / "client" / f"spells-l{level}.json")
+    spells = known_spells(root / "derived" / "client", rules)  # (the spells of the level the character knows: the learn limit of the rules)
     strict_empty = not pool_dicts(selection, "strict")
     manifest = load_strict(root / "derived" / "client" / "manifest.json")
     dates = [entry["date"] for entry in manifest.get("inputs", []) if isinstance(entry.get("date"), str)]
     effect_spells = root / "derived" / "client" / "effect-spells.json"
+    if effect_spells.is_file():  # (made for the learn limit of the rules, or refused whether the run has procs or not: the file is part of the inputs of a run that has them)
+        from trioforge.effects.spells import SpellBook  # (imported here: the layer is heavy and only the parent needs it)
+
+        SpellBook.load(effect_spells, learn_cap=rules_module.learn_limit(rules))
     if procs and not effect_spells.is_file():
         raise FileNotFoundError(
             "derived/client/effect-spells.json is not there: the weapon procs of the score are made from it (derive it with trioforge.effects.derive, or ask for a run with no procs)"
@@ -569,10 +603,11 @@ def load_inputs(
             for name in ("rules/rules.json", "rules/races.json", "derived/client/basedata.json",
                          "derived/client/acmitigation.json", "derived/client/skillcaps.json",
                          f"derived/client/spells-l{level}.json")
-        } | ({"derived/client/effect-spells.json": _file_sha256(effect_spells)} if procs else {}),  # fmt: skip
-        "solver": solver_info(canonical), "build": build_info(), "procs": procs,
+        } | {"rules/levels.json": _file_sha256(rules_module.LEVELS_PATH)}  # (how each rule depends on the level: read from the code's own checkout, not from the root)
+          | ({"derived/client/effect-spells.json": _file_sha256(effect_spells)} if procs else {}),  # fmt: skip
+        "solver": solver_info(canonical), "build": build_info(rules), "procs": procs,
     }
-    fingerprint = hashlib.sha256(json.dumps(inputs, sort_keys=True, default=str).encode()).hexdigest()
+    fingerprint = fingerprint_of(inputs)
     config = Config(
         trio=codes, level=level, tables_root=str(root), items=tuple(selection.items), levels=dict(selection.levels),
         spells=spells, canonical=canonical, fingerprint=fingerprint, default_evidence="wiki" if strict_empty else "strict", procs=table,
@@ -597,7 +632,7 @@ def proc_table(items: Sequence[Mapping[str, Any]], trio: Sequence[str], rules: A
     if not carriers:
         return None
     j = judgment.Judgment.from_rules(rules)
-    book = effect_spell_book.SpellBook.load(effect_spells)
+    book = effect_spell_book.SpellBook.load(effect_spells, learn_cap=j.learn_cap)
     # (an effect the catalog has and the file was not derived for would count 0 as a proc, in silence: the run stops and says which)
     book.check_names({derive.ALIASES.get(effect["name"], effect["name"]) for item in carriers for effect in item["effects"]})
     effects, _ = effect_donors.build_effects(carriers, book, j)
@@ -683,17 +718,40 @@ class RunnerupInput(NamedTuple):
     haste: int
 
 
-class Context:
-    """Tables, buff sets and item vectors of one process (built from a :class:`Config`)."""
+class ViewError(ValueError):
+    """A choice of a view that the data refuses (:meth:`Context.view_profile`), told apart by where it was raised: ``part`` is ``"role"`` (a build the trio is not offered at this evidence level), ``"profile"`` (anything
+    else that making the profile of the race refuses: a deity, a count), ``"setup"`` (a weapon setup the role does not play at the evidence level) or ``"weights"`` (what the rules refuse of the weights)."""
 
-    def __init__(self, config: Config) -> None:
+    def __init__(self, part: str, message: str) -> None:
+        super().__init__(message)
+        self.part = part
+
+
+class View(NamedTuple):
+    """One view as it is solved (:meth:`Context.view`): the ``profile`` of the race in its role, with the deity, the reincarnations and the weights of the request, its ``buffset``, the builder's
+    ``options`` (the context's, with the backstab requirement when the view has one), the whole solve ``pool`` at the tier and the ``pruned`` pool the model is made of."""
+
+    profile: Profile
+    buffset: Any
+    options: BuildOptions
+    pool: list[ItemVec]
+    pruned: list[ItemVec]
+
+
+class Context:
+    """Tables, buff sets and item vectors of one process (built from a :class:`Config`).
+
+    ``buff_sets`` are the keys of the buff sets it makes (:data:`BUFFS`, the two the precompute solves, unless it is told more; :data:`ALL_BUFFS` for every set a request can name);
+    a key that is none of the eight is a ``ValueError``. ``tables`` are the client tables of the config's ``tables_root`` when the caller has read them already (None: read them)."""
+
+    def __init__(self, config: Config, buff_sets: Sequence[str] = BUFFS, tables: Any = None) -> None:
         self.config = config
         self.trio = config.trio
-        self.tables = tables_module.load(config.tables_root)
+        self.tables = tables_module.load(config.tables_root) if tables is None else tables  # (a process that serves many trios reads the tables once and shares them)
         self.rules = self.tables.rules
-        # the buff sets a kit is chosen with: no spell haste in them while the rule haste.assume_spell is false (trioforge.model.buffs.buffsets)
-        self.buffsets = buffsets(self.trio, config.level, config.spells, self.rules, BUFFS)
-        self.options = dataclasses.replace(BUILD_OPTIONS, procs=config.procs)  # the options of every model of the run: the builder's, and the table of procs
+        # the buff sets a kit is chosen with: no spell haste in them while the rule haste.assume_spell is false, and a twin of each keeps it (trioforge.model.buffs.keyed_buffsets)
+        self.buffsets = keyed_buffsets(self.trio, config.level, config.spells, self.rules, buff_sets)
+        self.options = dataclasses.replace(build_options(self.rules), procs=config.procs)  # the options of every model of the run: the builder's (from the rules of the run), and the table of procs
         self._vecs: dict[int, dict[str, ItemVec]] = {}
         self._profiles: dict[tuple[str, str, str, str], Any] = {}
 
@@ -703,11 +761,14 @@ class Context:
             self._vecs[tier] = {item["key"]: at_tier(item, tier, self.rules) for item in self.config.items}
         return self._vecs[tier]
 
-    def pool(self, evidence: str, tier: int) -> list[ItemVec]:
-        """The solve pool of an evidence level at ``tier``, sorted by key (no deity-locked item)."""
+    def pool(self, evidence: str, tier: int, deity: str | None = None) -> list[ItemVec]:
+        """The solve pool of an evidence level at ``tier``, sorted by key: no deity-locked item, unless ``deity`` names a deity, whose items are in it too (the precompute assumes none)."""
         wanted = ("strict",) if evidence == "strict" else ("strict", "wiki")
         vecs = self.vecs(tier)
-        return [vecs[i["key"]] for i in self.config.items if self.config.levels[i["key"]] in wanted and i["deity"] is None]
+        return [
+            vecs[i["key"]] for i in self.config.items
+            if self.config.levels[i["key"]] in wanted and (i["deity"] is None or (deity is not None and deity in i["deity"]))
+        ]  # fmt: skip
 
     def pool_items(self, evidence: str) -> list[dict[str, Any]]:
         """The catalog items behind :meth:`pool`: a caller that builds them again under another rule, as a robustness variant
@@ -732,6 +793,61 @@ class Context:
                 items=self.pool(evidence, 0),
             )
         return self._profiles[key]
+
+    def offers_bow(self, race: str, evidence: str) -> bool:
+        """Whether the solve pool of an evidence level offers a bow to a race: a class of the trio shoots, and the pool has a bow the race can wear. The builds that play the bow are offered then
+        (:func:`~trioforge.model.roles.roles_for`), and each of their setups ends in ``ranged``."""
+        pool = self.pool(evidence, 0)
+        return wp.bow_available(self.trio, [i for i in pool if i.races is None or race in i.races], tables=self.tables, level=self.config.level)
+
+    def view_profile(
+        self, race: str, role: str, buffs: str, evidence: str, setup: str | None, *, deity: str | None = None, reincarnations: int = 0,
+        multipliers: Mapping[str, Any] | None = None, custom: Mapping[str, Any] | None = None, regen_T: Any = None,
+    ) -> Profile:
+        """The profile of a view: the race's in its role, made with the solve pool of the evidence level (so that its setups follow it), the ``deity``, the number of ``reincarnations`` and the request's weights
+        (:func:`trioforge.model.profile.with_weights`). A :class:`ViewError` says which choice the data refuses (``role``, ``profile``, ``setup`` or ``weights``); ``ValueError`` for a buff set the context did not make.
+        A ``setup`` of None is not checked: it is the profile of a kit whose weapon setup is read from its hands."""
+        if buffs not in self.buffsets:
+            raise ValueError(f"unknown buff set {buffs!r}: this context made {', '.join(self.buffsets)}")
+        pool = self.pool(evidence, 0)
+        offered = roles_for(self.trio, bow=self.offers_bow(race, evidence))  # (the builds a pool offers: what make_profile reads, told apart here)
+        if role not in offered:
+            raise ViewError("role", f"role {role!r} is not offered to {' '.join(self.trio)}; its roles are {', '.join(offered)}")
+        try:
+            profile = make_profile(
+                race, self.trio, self.config.level, role, self.buffsets[buffs], None, self.tables, evidence=evidence, deity=deity, items=pool, reincarnations=reincarnations
+            )
+        except ValueError as error:
+            raise ViewError("profile", str(error)) from error
+        if setup is not None and setup not in profile.setups:
+            raise ViewError("setup", f"the setup {setup!r} is not one the {role} role plays at the {evidence} evidence level ({', '.join(profile.setups)})")
+        try:
+            return with_weights(profile, multipliers, custom, regen_T)
+        except ValueError as error:
+            raise ViewError("weights", str(error)) from error
+
+    def view(
+        self, race: str, role: str, buffs: str, evidence: str, tier: int, setup: str, *, deity: str | None = None, reincarnations: int = 0,
+        multipliers: Mapping[str, Any] | None = None, custom: Mapping[str, Any] | None = None, regen_T: Any = None, backstab: str | None = None,
+    ) -> View:
+        """The :class:`View` of a race in a role: what the best kit of it is solved from, put together as the precompute puts the default view together.
+
+        The profile is the race's, made with the solve pool of the evidence level (so that its setups follow it), the ``deity`` (None: items locked to a deity are left out of the pool), the
+        number of ``reincarnations`` and the request's weights (:func:`trioforge.model.profile.with_weights`: ``multipliers``, ``custom`` and ``regen_T``). The pool is the solve pool at ``tier``
+        (:meth:`pool`, with the deity's items), and ``pruned`` is that pool pruned for the profile, the setup, the buff set and the options. ``backstab`` (None, ``"any"`` or ``"main"``) is the
+        requirement that the kit hold a piercing weapon a Rogue can use where it counts one (:class:`~trioforge.solver.model.BuildOptions`): the pruning keeps the piercers it needs, and a pool
+        with none that can stand there has no model, which the builder says with a :class:`~trioforge.solver.model.NoPiercerError` when the view is solved.
+
+        Raises :class:`ViewError` for a role the trio is not offered, a ``setup`` the role does not play at this evidence level and weights the rules refuse (:meth:`view_profile`), and ``ValueError`` for a buff
+        set the context did not make, a race the tables do not have and a requirement or count that is none."""
+        profile = self.view_profile(
+            race, role, buffs, evidence, setup, deity=deity, reincarnations=reincarnations, multipliers=multipliers, custom=custom, regen_T=regen_T
+        )
+        buffset = self.buffsets[buffs]
+        options = self.options if backstab is None else dataclasses.replace(self.options, backstab=backstab)
+        pool = self.pool(evidence, tier, deity)
+        pruned = prune(pool, profile, tier, setup, buffset, options) if pool else []
+        return View(profile, buffset, options, pool, pruned)
 
     def empty_value(self, race: str, role: str, buffs: str) -> float:
         """The value of the naked character with its best buffs: the solve of an empty pool (the base of a gain)."""
@@ -787,6 +903,10 @@ def _solve_one(ctx: Context, key: ChunkKey, race: str, pruned: list[ItemVec]) ->
         raise ExactnessError(
             f"the kit counts a haste of {exact.totals['haste']['counted']}% but its value assumes {milp.haste_assumed}%"
         )
+    if solved_one.bar:  # the rule haste.wear_best holds the build: the kit counts at least min(H*, room) of worn haste, by the evaluator's own count (the room is what the spell haste leaves under the cap)
+        room = max(0, fm.fr(profile.eval_profile.haste_cap) - fm.fr(exact.totals["haste"]["spell"]))
+        if fm.fr(exact.totals["haste"]["worn_counted"]) < min(solved_one.bar, room):
+            raise ScenarioError(f"the kit counts a worn haste of {exact.totals['haste']['worn_counted']}%, below the bar of min({solved_one.bar}, {room}) that the rule holds its build to")
     # The model's own objective for the kit must be the evaluator's value, on whichever side it errs. The solver refuses only a
     # model that overstates its kit: it has to allow an objective below the value in general (a solve cut short, or the tie
     # stage, which minimizes a rank and leaves the continuous columns anywhere in its band). Here every solve ran to its end,
@@ -812,6 +932,15 @@ def _solve_one(ctx: Context, key: ChunkKey, race: str, pruned: list[ItemVec]) ->
         if records:
             row["procs"] = records
     return row, built - started, solved - built
+
+
+def haste_split(ctx: Context, key: ChunkKey, row: Mapping[str, Any]) -> tuple[int, int]:
+    """``(spell haste counted, worn haste counted)`` of a solved row, from what the row holds: the total of haste its kit counts (``haste``: the spell haste cut at the cap, and the worn haste that counts under the room it leaves)
+    and the buffs it chose, with the buff set of the context (the spell haste is the haste of the always-on buffs and the chosen ones, the best of them, and the flat haste of Unbound Alacrity)."""
+    profile = ctx.profile(row["race"], key.role, key.buffs, key.evidence).eval_profile
+    spell = eval_buff_totals(ctx.buffsets[key.buffs].totals(tuple(row["buffs"])))["HASTE"] + profile.haste_bonus
+    spell_counted = min(fm.fr(spell), fm.fr(profile.haste_cap))
+    return int(spell_counted), int(row["haste"]) - int(spell_counted)
 
 
 def _rotation(key: ChunkKey) -> int:
@@ -896,9 +1025,10 @@ def solve_chunk(ctx: Context, key: ChunkKey, races: Sequence[str], audit: int | 
 # ---- runner-ups ----------------------------------------------------------------------------------------------------
 
 
-def _fits(item: ItemVec, place: str, setup: str) -> bool:
+def _fits(item: ItemVec, place: str, setup: str, any_rule: str) -> bool:
+    """Whether ``item`` can stand in ``place`` under the setup and the Any rule of the run (``ctx.options.any_rule``: with ``"all"`` an item of any wearable place fits an Any place, with ``"explicit"`` only an item that lists Any does), as ``upgrade._fits_place`` does."""
     if place == "ANY":
-        return "ANY" in item.slots or bool(WEARABLE_SLOTS & item.slots)
+        return "ANY" in item.slots or (any_rule == "all" and bool(WEARABLE_SLOTS & item.slots))
     if place not in item.slots:
         return False
     return wp.allowed_in_hand(item, place.lower(), setup) if place in WEAPON_PLACES else True
@@ -909,8 +1039,15 @@ def runnerup_chunk(ctx: Context, role: str, tier: int, entries: Sequence[Runneru
 
     A swap puts one candidate in one place of the kit and nothing else changes (the buffs are those
     of the solved kit; the swapped kit is valued at the haste it counts, as the kit is). Its delta is the exact value of the
-    swapped kit minus the exact value of the kit, so it is
-    at most 0 for every item of the solve pool (the kit is the best there is) and may be positive for a deity-locked item.
+    swapped kit minus the exact value of the kit, so for a build the rule does not hold it is at most 0 for every item of the solve pool (the kit is the best there is), and it may be positive for a deity-locked item. For a build the rule holds
+    (below) the item that the rule replaced can be worth more than the kit: its delta is positive and it is no swap to list. The items that fit a place are the ones the model puts there under the options of the run: an Any place takes an item of any
+    wearable place under the Any rule ``"all"`` and only an item that lists Any under ``"explicit"``.
+
+    **A build the rule ``haste.wear_best`` holds** (``ctx.options.wear_best_haste`` has the role) has a kit that is the best of the kits that count at least ``min(H*, room)`` of worn haste, and the kit counts exactly that
+    (with the same buffs the room is the same). A swap that counts less worn haste than the kit is **listed as before when it is worth no more than the kit**: its delta is the change of the kit's value if just that place were swapped, which is
+    what the page says, so a held kit that the rule did not change has the lists it has with the rule off, entry for entry. One that is worth more than the kit (beyond the tolerance below) is the kit the rule rules out, not a better kit: it is left
+    out and is no violation. A locked swap is always judged as before (it is badged and never stops a run). **A new violation:** a swap of an item anyone can wear that is a legal kit and counts MORE worn haste than the kit shows that the kit is below
+    the highest worn haste a legal kit counts, which is a violation whatever the swap is worth (one text for each view, for the swap that counts the most). A swap that counts as much worn haste as the kit is judged as before, and so is a build the rule does not hold.
     A candidate is skipped when the swapped kit is not a legal one (:func:`check_kit` is asked of every trial kit: a Lore item
     already worn elsewhere, a two-hander beside an off-hand item, in either hand, a hand the setup does not allow ...), or
     when the race cannot wear the item (its race list leaves the race out, as the model does). A swap of an item anyone can
@@ -933,14 +1070,18 @@ def runnerup_chunk(ctx: Context, role: str, tier: int, entries: Sequence[Runneru
         ep = profile.eval_profile
         totals = eval_buff_totals(buffset.totals(entry.buffs))
         kit = [vecs[k] if k is not None else None for k in entry.kit]
+        held = held_to_best_haste(profile, ctx.options)  # (the build is held to the highest worn haste it can use: see the docstring for what that does to a swap)
 
-        def value(trial: list[ItemVec | None]) -> Any:
-            return fm.evaluate_truthful(ep, trial, totals, setup=entry.setup, procs=ctx.options.procs).F
+        def breakdown(trial: list[ItemVec | None]) -> Any:
+            return fm.evaluate_truthful(ep, trial, totals, setup=entry.setup, procs=ctx.options.procs)
 
-        base = value(kit)
+        base_breakdown = breakdown(kit)
+        base = base_breakdown.F
+        counted = base_breakdown.totals["haste"]["worn_counted"]  # (the kit counts exactly min(H*, room): its haste is at most H*, and at least that, and the room is the buffs')
+        most: tuple[Any, str, int] | None = None  # the swap of an item anyone can wear that counts the most worn haste above the kit's: (worn haste, key, place)
         beaten = EXACT_TOLERANCE * max(1.0, abs(float(base)))  # the most a swap of an item anyone can wear may be worth
         wearable = [c for c in candidates if c.races is None or entry.race in c.races]  # the model leaves out the others too
-        by_place = {place: [c for c in wearable if _fits(c, place, entry.setup)] for place in dict.fromkeys(SLOT_INSTANCES)}
+        by_place = {place: [c for c in wearable if _fits(c, place, entry.setup, ctx.options.any_rule)] for place in dict.fromkeys(SLOT_INSTANCES)}
         places = []
         for index, place in enumerate(SLOT_INSTANCES):
             current = kit[index]
@@ -956,7 +1097,14 @@ def runnerup_chunk(ctx: Context, role: str, tier: int, entries: Sequence[Runneru
                 locks = sorted(cand.deity) if cand.deity else []
                 if check_kit(trial, entry.setup, ctx.trio, deity=locks[0] if locks else None, race=entry.race):
                     continue
-                options.append((value(trial) - base, cand.key, cand.deity is not None))
+                swapped = breakdown(trial)
+                worn = swapped.totals["haste"]["worn_counted"]
+                if held and cand.deity is None:
+                    if worn > counted and (most is None or worn > most[0]):
+                        most = (worn, cand.key, index)  # (a legal kit counts more than the kit does: the kit is not one of the rule)
+                    if worn < counted and swapped.F - base > beaten:
+                        continue  # (the kit the rule rules out, worth more with less haste: not the next best choice)
+                options.append((swapped.F - base, cand.key, cand.deity is not None))
             options.sort(key=lambda option: (-option[0], option[1]))
             better = next((option for option in options if not option[2] and option[0] > beaten), None)
             if better is not None:
@@ -971,6 +1119,11 @@ def runnerup_chunk(ctx: Context, role: str, tier: int, entries: Sequence[Runneru
             kept = [*plain, *(option for option in locked if not plain or option[0] > plain[0][0])]
             kept.sort(key=lambda option: (-option[0], option[1]))
             places.append([[key, _delta(delta)] for delta, key, _ in kept])
+        if most is not None:
+            violations.append(
+                f"the solved kit of {entry.race} ({role}, +{tier}, {entry.setup}) wears less haste than a legal kit counts: the swap of {shards.PLACES[most[2]]} to {most[1]} counts {most[0]!r} worn haste "
+                f"and the kit counts {counted!r}, so the kit is below the highest worn haste a legal kit counts"
+            )
         views.append({"race": entry.race, "setup": entry.setup, "places": places})
     return {"format": 1, "kind": "runnerups", "key": {"role": role, "tier": tier}, "views": views, "violations": violations}
 

@@ -324,24 +324,23 @@ def war_clr_mnk_melee_plus_four():
     them. The build is what matters here and the rule about spell haste is not: the own buffs of this trio carry no haste spell (a Cleric and a Monk have none), so the buffs are the
     same whether the rule ``haste.assume_spell`` is true or false. The probe of 2026-10-22 was made for the Tank of the time, which weighed the weapon enough for the first pass to
     miss the belt; the Tank of the builds weighs it at a factor of 0.5 and has no gap in this view (new F equals the old truth), and Melee damage, which weighs it in full, does."""
+    import frozen
     from trioforge.precompute import grid
 
-    catalog = grid.find_catalog()
-    if catalog is None:
-        pytest.skip("derived/catalog.json is not built")
-    config, _ = grid.load_inputs(grid.parse_trio("war-clr-mnk"), catalog_path=catalog, canonical=True)
+    # (level 50, the rules and tables of the frozen world and its catalog: the belt of the probe is a fact of that world, whatever level the live files are at)
+    config, _ = grid.load_inputs(grid.parse_trio("war-clr-mnk"), catalog_path=frozen.CATALOG, tables_root=frozen.ROOT, canonical=True)
     context = grid.Context(config)
     prof = context.profile("OGR", "melee", "own", "wiki")
     buffset = context.buffsets["own"]
-    pruned = prune(context.pool("wiki", 4), prof, 4, "dw", buffset, grid.BUILD_OPTIONS)
+    pruned = prune(context.pool("wiki", 4), prof, 4, "dw", buffset, grid.build_options(context.rules))
     return grid, context, prof, buffset, pruned
 
 
 def test_war_clr_mnk_wears_the_belt_of_the_four_winds_and_its_value_is_its_truthful_value():
     grid, context, prof, buffset, pruned = war_clr_mnk_melee_plus_four()
-    old = solve_canonical(build_milp(prof, pruned, "dw", buffset, grid.BUILD_OPTIONS))
+    old = solve_canonical(build_milp(prof, pruned, "dw", buffset, grid.build_options(context.rules)))
     old_truth = truthful(prof.eval_profile, old, buffset)
-    new = solve_scenario(prof, pruned, "dw", buffset, grid.BUILD_OPTIONS)
+    new = solve_scenario(prof, pruned, "dw", buffset, grid.build_options(context.rules))
     waist = [item.name for item, place in zip(new.solution.kit, SLOT_INSTANCES) if item is not None and place == "WAIST"]
     assert waist == ["Belt of the Four Winds"]
     assert new.solution.breakdown.F > old_truth  # the old kit, valued at the haste it counts, is worth less

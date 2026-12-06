@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import frozen
 from kits_fixture import base_items, make_results, row
 
 from trioforge.checks import kits as kits_module
@@ -46,7 +47,7 @@ def clean(tmp_path):
 
 
 def run(capsys, *args):
-    code = kits_module.main([str(arg) for arg in args])
+    code = kits_module.main([*(str(arg) for arg in args), "--root", str(frozen.ROOT)])
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -81,7 +82,7 @@ def test_the_output_does_not_depend_on_the_order_of_a_set_or_a_dictionary(dirty)
     outputs = []
     for seed in ("1", "2", "3"):
         done = subprocess.run(
-            [sys.executable, "-m", "trioforge.checks.kits", "--results", str(dirty)],
+            [sys.executable, "-m", "trioforge.checks.kits", "--results", str(dirty), "--root", str(frozen.ROOT)],
             capture_output=True, text=True, timeout=300, check=False, env={**os.environ, "PYTHONPATH": str(PIPELINE), "PYTHONHASHSEED": seed},
         )  # fmt: skip
         assert done.returncode == 0, done.stderr
@@ -193,7 +194,7 @@ def test_a_gate_check_that_does_not_apply_does_not_fail(tmp_path, capsys):
 
 def test_the_module_runs_from_the_command_line(dirty):
     done = subprocess.run(
-        [sys.executable, "-m", "trioforge.checks.kits", "--results", str(dirty), "--no-named", "--gate"],
+        [sys.executable, "-m", "trioforge.checks.kits", "--results", str(dirty), "--no-named", "--gate", "--root", str(frozen.ROOT)],
         capture_output=True, text=True, timeout=300, check=False, env={**os.environ, "PYTHONPATH": str(PIPELINE)},
     )  # fmt: skip
     assert done.returncode == 1 and done.stdout.startswith("TrioForge kit checks: 8 kits") and "gate fails for K2, K3.robe" in done.stderr
@@ -272,9 +273,9 @@ def test_a_closed_pipe_does_not_hide_a_failed_gate(dirty, clean, monkeypatch):
             raise BrokenPipeError
 
     monkeypatch.setattr(sys, "stdout", Closed())
-    assert kits_module.main(["--results", str(dirty), "--no-named", "--gate"]) == 1  # the gate fails: not 0
-    assert kits_module.main(["--results", str(clean), "--no-named", "--gate"]) == 0
-    assert kits_module.main(["--results", str(dirty), "--no-named"]) == 0  # no gate was asked for
+    assert kits_module.main(["--results", str(dirty), "--no-named", "--gate", "--root", str(frozen.ROOT)]) == 1  # the gate fails: not 0
+    assert kits_module.main(["--results", str(clean), "--no-named", "--gate", "--root", str(frozen.ROOT)]) == 0
+    assert kits_module.main(["--results", str(dirty), "--no-named", "--root", str(frozen.ROOT)]) == 0  # no gate was asked for
 
 
 def test_a_named_kit_whose_value_the_evaluator_does_not_give_stops_the_run(tmp_path, capsys):

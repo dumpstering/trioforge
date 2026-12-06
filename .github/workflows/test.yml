@@ -57,7 +57,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: python -m pip install --require-hashes -r requirements.lock
       # The parity tests of the engine read the full set of fixtures, which git ignores: made here with the seed the tests were written for.
-      - run: python -m trioforge.export.fixtures --out build/fixtures --seed 20261014
+      - run: python -m trioforge.export.fixtures --out build/fixtures --seed 20261014 --root fixtures/frozen-level-50 --catalog fixtures/frozen-level-50/derived/catalog.json
         env:
           PYTHONPATH: pipeline
       - run: npm test

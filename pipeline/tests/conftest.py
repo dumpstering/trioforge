@@ -72,3 +72,13 @@ def pytest_collection_modifyitems(config, items):
     if dropped:
         config.hook.pytest_deselected(items=dropped)
     items[:] = kept
+
+
+@pytest.fixture(scope="session")
+def root55(tmp_path_factory):
+    """A tables root made of the live files at level 55 (``levels.root_at_55``): the rules as a level-55 document, the live races and the live client tables. A test that states a fact about level 55 on the live
+    files reads it with this; once the live document is at level 55 it is a copy of the live files."""
+    import levels
+
+    return levels.root_at_55(tmp_path_factory.mktemp("live-root-55"))
+

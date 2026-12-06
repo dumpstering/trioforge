@@ -17,6 +17,7 @@ here is invented.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import random
 import sys
@@ -73,16 +74,32 @@ BUILDERS = {
 }
 
 
+@contextlib.contextmanager
+def frozen_world():
+    """The models of these fixtures are made from the client tables and the rules of the frozen level-50 world (``fixtures/frozen-level-50``), which the committed files were made from, whatever the checkout's say
+    now: the tables of the solver tests' helper (``solver_helpers.TABLES``, which the upgrade helpers read through it) are the frozen root's for the length of the block, and the checkout's again after it."""
+    import frozen
+
+    before = H.TABLES
+    H.TABLES = frozen.tables()
+    try:
+        yield
+    finally:
+        H.TABLES = before
+
+
 def model_texts() -> dict[str, str]:
     """name -> the canonical text of the model, as the file holds it (with the line end)."""
-    return {name: MJ.to_json(build()) + "\n" for name, build in BUILDERS.items()}
+    with frozen_world():
+        return {name: MJ.to_json(build()) + "\n" for name, build in BUILDERS.items()}
 
 
 def expected() -> dict[str, dict[str, object]]:
     """name -> what the Python solver finds: its status and the objective with the model's constant (``null`` when it has none)."""
     found: dict[str, dict[str, object]] = {}
     for name, build in BUILDERS.items():
-        milp = build()
+        with frozen_world():
+            milp = build()
         if milp.num_cols == 0:  # nothing to solve: the answer is the constant (the browser engine answers it without a solver, too)
             found[name] = {"status": "optimal", "objective": float(milp.const), "integer_columns": 0}
             continue

@@ -301,7 +301,7 @@ def test_the_fetch_asks_for_the_zone_and_each_item_once_a_second_and_nothing_els
 
 
 def test_the_user_agent_names_the_project_and_its_about_page():
-    assert "TrioForge" in eqlt.USER_AGENT and "(+https://trioforge.pages.dev/about/;" in eqlt.USER_AGENT and "1 request/s" in eqlt.USER_AGENT
+    assert "TrioForge" in eqlt.USER_AGENT and "(+https://trioforge.app/about/;" in eqlt.USER_AGENT and "1 request/s" in eqlt.USER_AGENT
 
 
 def test_a_rerun_of_the_same_folder_fetches_nothing_it_has(tmp_path):

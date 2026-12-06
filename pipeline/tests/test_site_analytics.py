@@ -713,9 +713,11 @@ STORED = {
     "trioforge-theme": ("localStorage", ("light or dark choice", "theme button", "local storage")),
     "trioforge-gear": ("localStorage", ("remember my gear on this device", "forget", "local storage")),
     "trioforge-engine-consent": ("sessionStorage", ("optimizer", "session storage", "for the browser session")),
+    # a remote build's client keeps its own flag (the visitor agreed that the items and counts go to the server): its About page says it, and says it in the same words about the session
+    "trioforge-service-consent": ("sessionStorage", ("session storage", "for the browser session")),
 }
 #: the files of the static code that touch the browser's storage (a file that is not here and does is a new stored thing)
-STORAGE_FILES = {"engine/client.js", "theme.js", "trio.js", "ui/remember.js"}
+STORAGE_FILES = {"engine/client.js", "remote/client.js", "remote/consent.js", "theme.js", "trio.js", "ui/remember.js"}  # (remote/consent.js keeps the flag of the remote client's question, which the evaluator of the page shares)
 STORAGE_CALL = re.compile(
     r"""\.(?:getItem|setItem|removeItem)\(|\blocalStorage\b|\bsessionStorage\b|\[\s*["'`](?:getItem|setItem|removeItem|localStorage|sessionStorage)["'`]\s*\]|document\.cookie|\bindexedDB\b|\bcaches\.|\bserviceWorker\b|\bwindow\.name\b"""
 )

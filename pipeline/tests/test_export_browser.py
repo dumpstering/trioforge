@@ -26,6 +26,7 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
+import frozen
 import pytest
 from after_an_add import AfterAnAdd, strict_without_a_report
 from unpaged_case import with_an_unpaged_wearable
@@ -54,9 +55,9 @@ from trioforge.precompute import grid
 from trioforge.rules import Rules
 
 REPO = Path(__file__).resolve().parents[2]
-TABLES = load_tables()
+TABLES = frozen.tables()  # (the exporter's numbers here are the frozen level-50 world's: its tables and rules, its catalog, its spell files)
 RULES = TABLES.rules
-RAW_RULES = json.loads((REPO / "rules" / "rules.json").read_text(encoding="utf-8"))
+RAW_RULES = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
 RATIONAL = re.compile(r"-?[0-9]+/[1-9][0-9]*")
 # a Monk trio, a mixed WIS/INT mana trio, an all-caster trio, a trio with no mana class, a melee/caster mix
 FIVE_TRIOS = [
@@ -70,7 +71,7 @@ RATIONAL_BLOCKS = ("constants", "monk_bins", "tier_rules", "weapon_rules", "weig
 
 
 def spells_file(level):
-    return json.loads((REPO / "derived" / "client" / f"spells-l{level}.json").read_text(encoding="utf-8"))
+    return json.loads(frozen.spells(level).read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="module")
@@ -313,7 +314,7 @@ def test_assemble_reproduces_the_profiles_of_random_trios(l50):
 
 def test_the_assembled_profiles_are_the_ones_the_precompute_pipeline_solves():
     codes = ("PAL", "MNK", "BER")
-    config, meta = grid.load_inputs(codes, catalog_path=REPO / "derived" / "catalog.json")
+    config, meta = grid.load_inputs(codes, catalog_path=frozen.CATALOG, tables_root=frozen.ROOT)
     ctx = grid.Context(config)
     made = bundle(codes, config.level, TABLES, RULES, config.spells, data_release=meta.data_release)
     assert (made["data_release"], made["rules_version"]) == (meta.data_release, meta.rules_version)
@@ -330,7 +331,7 @@ def test_the_assembled_profiles_are_the_ones_the_precompute_pipeline_solves():
 
 @pytest.mark.parametrize("trio", FIVE_TRIOS[1:])
 def test_the_assembled_profiles_of_the_other_trio_types_are_the_ones_the_precompute_pipeline_solves(trio):
-    config, meta = grid.load_inputs(trio, catalog_path=REPO / "derived" / "catalog.json")
+    config, meta = grid.load_inputs(trio, catalog_path=frozen.CATALOG, tables_root=frozen.ROOT)
     ctx = grid.Context(config)
     made = bundle(trio, config.level, TABLES, RULES, config.spells, data_release=meta.data_release)
     for race, _ in grid.race_order(trio, TABLES):
@@ -357,7 +358,7 @@ def test_the_evidence_label_and_the_deity_are_the_two_choices_assemble_takes_on_
     trio, buffsets = ("PAL", "MNK", "BER"), buffsets_for(("PAL", "MNK", "BER"), 50, l50)
     wiki = assemble(pmb, "OGR", "tank", "group", evidence="wiki")
     # the setups of a level follow its solve pool (a shield makes the shield setup, a bow the bow setup), so the reference is given the wiki pool the bundle was made from
-    pool = grid.Context(grid.load_inputs(trio, catalog_path=REPO / "derived" / "catalog.json")[0]).pool("wiki", 0)
+    pool = grid.Context(grid.load_inputs(trio, catalog_path=frozen.CATALOG, tables_root=frozen.ROOT)[0]).pool("wiki", 0)
     assert wiki == reference_dict(trio, 50, "OGR", "tank", buffsets["group"], evidence="wiki", items=pool)
     assert pmb["evidence_levels"] == ["strict", "wiki"] and pmb["profile_common"]["evidence"] == "strict"
     locked = assemble(pmb, "OGR", "tank", "group", deity="Tunare")
@@ -389,7 +390,7 @@ def test_assemble_hands_out_copies_so_that_a_caller_cannot_change_the_bundle(pmb
 
 
 def test_the_profile_parts_are_split_by_what_varies_and_nothing_is_in_two_places(pmb):
-    fields = [item.name for item in dataclasses.fields(Profile)]
+    fields = [item.name for item in dataclasses.fields(Profile) if item.name != "reincarnations"]  # (the field is left out of the JSON of a profile that has none, which every profile of the bundle is)
     common, race_part, role_part, buff_part = (
         set(pmb["profile_common"]),
         {"race", "naked", "iksar_ac"},
@@ -878,7 +879,7 @@ def test_a_regen_window_that_is_not_whole_is_a_reduced_ratio_of_integers(l50):
 
 @pytest.fixture(scope="module")
 def committed_doc():
-    return loads_strict((REPO / "derived" / "catalog.json").read_text(encoding="utf-8"), "catalog.json")
+    return loads_strict(frozen.CATALOG.read_text(encoding="utf-8"), "catalog.json")
 
 
 @pytest.fixture(scope="module")
@@ -1397,12 +1398,12 @@ def test_a_bundle_whose_setups_do_not_reassemble_for_an_evidence_level_is_never_
 def test_the_command_gives_the_bundle_the_catalog_it_reads(tmp_path):
     # a strict shield: the real catalog has none, so a bundle made from another catalog would show it
     path = write_catalog(tmp_path, [shield(2, "strict")], "small.json")
-    assert browser.main(["--out", str(tmp_path / "o"), "--trio", "pal-mnk-ber", "--catalog", str(path)]) == 0
+    assert browser.main(["--root", str(frozen.ROOT), "--level", "50", "--out", str(tmp_path / "o"), "--trio", "pal-mnk-ber", "--catalog", str(path)]) == 0
     written = json.loads((tmp_path / "o" / "bundles" / "pal-mnk-ber-l50.json").read_text(encoding="utf-8"))
     assert written["roles"]["tank"]["setups_by_evidence"] == {"strict": WITH_SHIELD, "wiki": WITH_SHIELD}
     assert assemble(written, "HUM", "tank", "own", evidence="strict")["setups"] == WITH_SHIELD
     empty = write_catalog(tmp_path, [levelled(1, "wiki")], "bare.json")  # and one with no shield: the real one has many
-    assert browser.main(["--out", str(tmp_path / "p"), "--trio", "pal-mnk-ber", "--catalog", str(empty)]) == 0
+    assert browser.main(["--root", str(frozen.ROOT), "--level", "50", "--out", str(tmp_path / "p"), "--trio", "pal-mnk-ber", "--catalog", str(empty)]) == 0
     bare = json.loads((tmp_path / "p" / "bundles" / "pal-mnk-ber-l50.json").read_text(encoding="utf-8"))
     assert bare["roles"]["tank"]["setups_by_evidence"] == {"strict": WITHOUT_SHIELD, "wiki": WITHOUT_SHIELD}
 
@@ -1412,7 +1413,7 @@ def test_the_command_gives_the_bundle_the_catalog_it_reads(tmp_path):
 
 def test_the_command_writes_a_bundle_for_each_trio_and_one_item_table_and_reports_sizes(tmp_path, capsys):
     out = tmp_path / "browser"
-    code = browser.main(["--out", str(out), "--trio", "pal-mnk-ber", "--trio", "WIZ-MAG-ENC"])
+    code = browser.main(["--root", str(frozen.ROOT), "--level", "50", "--out", str(out), "--trio", "pal-mnk-ber", "--trio", "WIZ-MAG-ENC"])
     assert code == 0
     first = json.loads((out / "bundles" / "pal-mnk-ber-l50.json").read_text(encoding="utf-8"))
     assert first["trio"] == ["PAL", "MNK", "BER"] and first["data_release"].startswith("data-")
@@ -1430,14 +1431,14 @@ def test_the_command_writes_a_bundle_for_each_trio_and_one_item_table_and_report
 
 def test_the_command_writes_the_same_bytes_twice(tmp_path):
     for name in ("a", "b"):
-        assert browser.main(["--out", str(tmp_path / name), "--trio", "pal-mnk-ber"]) == 0
+        assert browser.main(["--root", str(frozen.ROOT), "--level", "50", "--out", str(tmp_path / name), "--trio", "pal-mnk-ber"]) == 0
     for relative in ("bundles/pal-mnk-ber-l50.json", "items.json"):
         assert (tmp_path / "a" / relative).read_bytes() == (tmp_path / "b" / relative).read_bytes()
         assert (tmp_path / "a" / relative).read_bytes().endswith(b"\n")
 
 
 def test_the_command_reassembles_what_it_wrote(tmp_path, l50):
-    browser.main(["--out", str(tmp_path), "--trio", "shd-clr-shm"])  # the page and the file take the class order
+    browser.main(["--root", str(frozen.ROOT), "--level", "50", "--out", str(tmp_path), "--trio", "shd-clr-shm"])  # the page and the file take the class order
     written = json.loads((tmp_path / "bundles" / "clr-shd-shm-l50.json").read_text(encoding="utf-8"))
     trio = grid.parse_trio("shd-clr-shm")
     expected = reference_dict(trio, 50, "HUM", "tank", buffsets_for(trio, 50, l50)["raid"])
@@ -1446,9 +1447,9 @@ def test_the_command_reassembles_what_it_wrote(tmp_path, l50):
 
 def test_the_command_refuses_a_bad_trio_a_missing_catalog_and_a_level_without_client_data(tmp_path, capsys):
     out = str(tmp_path / "x")
-    assert browser.main(["--out", out, "--trio", "pal-mnk"]) == 2
-    assert browser.main(["--out", out, "--trio", "pal-mnk-ber", "--catalog", str(tmp_path / "none.json")]) == 2
-    assert browser.main(["--out", out, "--trio", "pal-mnk-ber", "--level", "77"]) == 2
+    assert browser.main(["--root", str(frozen.ROOT), "--out", out, "--trio", "pal-mnk"]) == 2
+    assert browser.main(["--root", str(frozen.ROOT), "--out", out, "--trio", "pal-mnk-ber", "--catalog", str(tmp_path / "none.json")]) == 2
+    assert browser.main(["--root", str(frozen.ROOT), "--out", out, "--trio", "pal-mnk-ber", "--level", "77"]) == 2
     assert not (tmp_path / "x").exists() or not list((tmp_path / "x").rglob("*.json"))
     assert capsys.readouterr().err.count("trioforge.export.browser") >= 3
 
@@ -1457,7 +1458,7 @@ def test_the_item_table_of_a_small_catalog_goes_through_the_command(tmp_path):
     catalog = {"version": "2030-01-02", "items": [cat_item(3, "Third"), cat_item(1, "First (Dup)")]}
     path = tmp_path / "small.json"
     path.write_text(json.dumps(catalog), encoding="utf-8")
-    assert browser.main(["--out", str(tmp_path / "o"), "--trio", "pal-mnk-ber", "--catalog", str(path)]) == 0
+    assert browser.main(["--root", str(frozen.ROOT), "--level", "50", "--out", str(tmp_path / "o"), "--trio", "pal-mnk-ber", "--catalog", str(path)]) == 0
     table = json.loads((tmp_path / "o" / "items.json").read_text(encoding="utf-8"))
     assert table["data_release"] == "data-2030-01-02" and [r["id"] for r in table["items"]] == [1, 3]
     first = json.loads((tmp_path / "o" / "bundles" / "pal-mnk-ber-l50.json").read_text(encoding="utf-8"))
@@ -1601,7 +1602,7 @@ def test_a_seen_flag_that_removes_nothing_leaves_the_bundle_alone_when_no_pool_c
 def test_the_texts_of_the_two_files_are_the_ones_the_command_writes(tmp_path, l50):
     listed = [levelled(1, "strict"), shield(2, "wiki")]
     path = write_catalog(tmp_path, listed, "small.json")
-    assert browser.main(["--out", str(tmp_path / "o"), "--trio", "pal-mnk-ber", "--catalog", str(path)]) == 0
+    assert browser.main(["--root", str(frozen.ROOT), "--level", "50", "--out", str(tmp_path / "o"), "--trio", "pal-mnk-ber", "--catalog", str(path)]) == 0
     document = {"version": "2030-01-02", "items": listed}
     made = bundle(PBM, 50, TABLES, RULES, l50, data_release="data-2030-01-02", catalog=document)
     assert browser.render_bundle(made) == (tmp_path / "o" / "bundles" / "pal-mnk-ber-l50.json").read_text(encoding="utf-8")

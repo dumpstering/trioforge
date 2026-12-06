@@ -92,8 +92,13 @@ at two tiers is two items.
 ``buff.clique[..]``, ``buff.conflict[a,b]``, ``buff.limit``, ``<curve label>.total|deficit|flat|ord<i>.full|empty<j>``,
 ``cap.<ATTR>.max``, ``pool.<family>.kept.<cls>.le_pool|le_chosen``, ``pool.<family>.picks|twin<i>``,
 ``monk.one|upper|lower``, ``sheet.below|past``, ``haste.y<value>.worn|one|best|room``, ``haste.floor``, ``haste.ceil[<spell>]``, ``haste.over[<spell>]``, ``regen.<NAME>.max``,
-``sv.<SCHOOL>.max``, ``made.<ident>`` (each before the ``own.`` row of its source), ``own.<ident>`` and ``new.limit``. A name that would repeat (a hand-made buff set can list a clique
+``sv.<SCHOOL>.max``, ``haste.bar``, ``made.<ident>`` (each before the ``own.`` row of its source), ``own.<ident>`` and ``new.limit``. A name that would repeat (a hand-made buff set can list a clique
 twice) gets ``#2``, ``#3`` and so on: the names are unique, and the same on every build.
+
+**The bar** (the rule ``haste.wear_best``, :mod:`trioforge.solver.haste`). With ``bar`` given to :func:`build_milp` (or set on :class:`LevelPrograms`) the program has one more row, ``haste.bar``, that the worn haste the kit counts, ``haste.q``, is at least
+``min(bar, room)``, ``room`` being what the active spell haste leaves under the cap (so the need falls with the room a haste buff takes: the row has a term for each haste buff). It is a hard row of the program, so every stage of the canonical solve, the
+levels of the truthful solve and their relaxations hold it. The ``bar`` is the highest worn haste that any kit of the program's hard conditions counts (:func:`best_worn_haste`: one small program of the same columns and hard rows, whose objective
+is ``haste.q`` and nothing else: the weights are no condition and enter it nowhere). With no ``bar`` the program is what it was, row for row.
 
 ``BuildOptions.mutation`` breaks the builder on purpose (a moved END knee, a dropped ordering binary, a missing
 haste clamp); the brute-force suite must fail on each (``test_milp_bruteforce.py``). It is never set in production.
@@ -127,9 +132,11 @@ from trioforge.model import weapons as wp
 from trioforge.model.buffs import Buff, BuffSet
 from trioforge.model.items import SLOT_GROUPS, ItemVec
 from trioforge.model.procs import PER_MINUTE_TO_INDEX, ProcTable
+from trioforge.solver._highs import run_arrays
 
 __all__ = [
     "ANY_RULES",
+    "BarTimeLimit",
     "BuildOptions",
     "Csr",
     "Decoded",
@@ -140,6 +147,8 @@ __all__ = [
     "build_milp",
     "eval_buff_totals",
     "haste_levels",
+    "best_worn_haste",
+    "held_to_best_haste",
     "ident",
     "plan_top_pools",
 ]
@@ -214,6 +223,10 @@ class BuildOptions:
     ``backstab``: None (no requirement, the default), ``"any"`` or ``"main"``: the kit must hold a piercing weapon a Rogue can use in the main hand, the off hand or an Any place, or in the main hand (see the module docstring); it has
     no weight, and with None nothing changes.
 
+    ``wear_best_haste``: the builds whose kit is held to the rule ``haste.wear_best`` (the ids of the builds, a frozenset; empty by default: no build is, and nothing changes). A solve for a profile whose ``role`` is one of them
+    returns a kit that counts at least ``min(H*, room)`` of worn haste, ``H*`` being the highest worn haste that any kit allowed by the hard conditions of the solve counts (see :mod:`trioforge.solver.haste`). It is set from the rules
+    of the run by :func:`trioforge.precompute.grid.build_options` and nowhere else: a visitor's request cannot set it.
+
     ``owned_caps``, ``new_keys``, ``max_new`` and ``upgrades`` are the owned-item options (see the module docstring);
     items are named by their idents ``key@tier``. They are checked here: an ident of the wrong form, a count or a limit
     that is not a whole number from 0 up, an upgrade whose target is not the same key at a higher tier, whose source is
@@ -232,6 +245,7 @@ class BuildOptions:
     upgrades: Mapping[str, str] | None = None
     procs: ProcTable | None = None
     backstab: str | None = None
+    wear_best_haste: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if self.legacy is not None and not isinstance(self.legacy, fm.LegacyTerms):
@@ -240,6 +254,8 @@ class BuildOptions:
             raise TypeError(f"procs must be a ProcTable, not {type(self.procs).__name__}")
         if self.any_rule not in ANY_RULES:
             raise ValueError(f"any_rule is one of {', '.join(ANY_RULES)}, not {self.any_rule!r}")
+        if type(self.wear_best_haste) is not frozenset or not all(type(build) is str and build for build in self.wear_best_haste):
+            raise ValueError(f"wear_best_haste is a frozenset of build ids (the empty set: no build is held to the rule), not {self.wear_best_haste!r}")
         if self.backstab is not None and (type(self.backstab) is not str or self.backstab not in wp.BACKSTAB_MODES):
             raise ValueError(f"backstab is None or one of {', '.join(wp.BACKSTAB_MODES)}, not {self.backstab!r}")
         if self.mutation not in MUTATIONS:
@@ -446,13 +462,53 @@ class Conv(NamedTuple):
 
 def build_milp(
     profile: Any, items: Iterable[ItemVec], setup: str | None, buffset: BuffSet | None = None,
-    options: BuildOptions | None = None,
+    options: BuildOptions | None = None, *, bar: int | None = None,
 ) -> Milp:
     """Build the program for ``profile`` (an EvalProfile or anything with its attributes), the item pool ``items``,
-    the weapon ``setup`` and the buff set; see the module docstring. Raises ``ValueError`` for an unknown setup or
+    the weapon ``setup`` and the buff set; see the module docstring. ``bar`` (None or 0: none) is the worn haste the kit must count
+    (or the room that is left of it: the row ``haste.bar``). Raises ``ValueError`` for an unknown setup or
     stat, a repeated item, a ``buff_totals`` that is not the always-on buffs, or optional haste buffs that can be
     active together."""
-    return _Builder(profile, items, setup, buffset, options or BuildOptions()).build()
+    builder = _Builder(profile, items, setup, buffset, options or BuildOptions())
+    builder.bar = _bar_of(bar)
+    return builder.build()
+
+
+def _bar_of(bar: Any) -> int | None:
+    """``bar`` as the builder holds it: None for none (None or 0), else a whole number above 0."""
+    if bar is None or bar == 0:
+        return None
+    if type(bar) is not int or bar < 0:
+        raise ValueError(f"the bar is a whole number of percent of at least 0, not {bar!r}")
+    return bar
+
+
+def held_to_best_haste(profile: Any, options: BuildOptions | None) -> bool:
+    """Whether the solve for ``profile`` under ``options`` is held to the rule ``haste.wear_best``: the build of the profile (its ``role``; a profile with none, an evaluator's, is no build) is one of ``options.wear_best_haste``.
+    It does not look at the weights: a request that gives haste or damage a weight of zero is held to the rule all the same."""
+    return options is not None and bool(options.wear_best_haste) and getattr(profile, "role", None) in options.wear_best_haste
+
+
+class BarTimeLimit(Exception):
+    """The solve that works out H* (:func:`best_worn_haste`) ended on its time limit before it was proven optimal: no bar is known, and none is guessed. :func:`~trioforge.solver.haste.solve_scenario` answers it as it answers a level that
+    stopped on its time with no kit (the status ``time_limit`` and no kit)."""
+
+
+def best_worn_haste(
+    profile: Any, items: Iterable[ItemVec], setup: str | None, buffset: BuffSet | None = None, options: BuildOptions | None = None, *, time_limit: float | None = None,
+) -> int:
+    """H*, the highest worn haste, in whole percent, that a kit counts among every kit the hard conditions of the program allow (the places, the weapon setup, Lore, the requirement, the owned-item options,
+    the optional buffs, the pool as it is given: ``items``, and the rows of a haste level that ``options`` themselves give, ``haste_floor`` and the ceiling of ``haste_exact``: for a caller that asks for one exact level they are hard rows of that
+    very program, so its H* holds them). It is the optimum of one program with the columns and the hard rows of the program (but for the bar, which is what this works out) and the one objective ``haste.q`` (the worn haste a kit counts, under the
+    room the active spell haste leaves), so it is found by feasibility and no weight, no priority and no value enters it. 0 when no item of the pool can count any haste (nothing is built or solved then: the pool says so) or no kit is allowed
+    at all (the program is infeasible).
+
+    ``time_limit`` is the one the caller of :func:`~trioforge.solver.haste.solve_scenario` gave, which that function gives to every solve it makes (per solve, not what is left of a whole): the solve is held to it. H* is taken only from a solve
+    that ended proven optimal: one that stopped on its time raises :class:`BarTimeLimit` (never a guessed bar), and any status but optimal, infeasible or time limit is a ``RuntimeError``."""
+    pool = list(items)
+    if not any(item.haste > 0 for item in pool):
+        return 0  # (no worn haste can count: no program, no solve; the solve itself still checks the pool as it always did)
+    return _Builder(profile, pool, setup, buffset, options or BuildOptions()).best_worn_haste(time_limit)
 
 
 def haste_levels(
@@ -510,6 +566,17 @@ class LevelPrograms:
         self.levels = builder.haste_levels()
         self._base = builder._build_terms()
         self._made: dict[int, Milp] = {}
+
+    @property
+    def bar(self) -> int | None:
+        """The worn haste every program is held to (None: none), see :meth:`set_bar`."""
+        return self._builder.bar
+
+    def set_bar(self, bar: int | None) -> None:
+        """Hold every program to the worn haste ``bar`` (the row ``haste.bar``): the highest worn haste of the scenario (:func:`best_worn_haste`). Set before the first program is made; a program already made has none."""
+        if self._made:
+            raise RuntimeError("the bar is set before the first program of the levels is made")
+        self._builder.bar = _bar_of(bar)
 
     def program_for(self, level: int) -> Milp:
         """The program of ``level`` (made once)."""
@@ -605,6 +672,7 @@ class _Builder:
         self._haste_ctx: tuple[Fraction, Fraction, list[tuple[int, Fraction]], int | None] | None = None
         self._haste_slot = 0
         self._weapon_cols: list[tuple[int, str, ItemVec]] = []
+        self.bar: int | None = None  # the worn haste the kit must count (the rule haste.wear_best), or None: see _bar_row
         self.items = self._collect(items)
 
     # -- small helpers ------------------------------------------------------------------------------------------
@@ -1281,10 +1349,13 @@ class _Builder:
             self._row("haste.one", {y: ONE for y, _ in flags}, None, 1)
         return flags
 
-    def _term_haste(self) -> None:
+    def _term_haste(self, columns_only: bool = False, level_rows: bool = False) -> None:
+        """The haste term: the columns and rows of the worn haste (``haste.q`` and the rows that bound it) and, unless ``columns_only`` (the program of :func:`best_worn_haste`, which has no objective but ``haste.q``), the part of the objective
+        that pays the haste and the row of the bar. With a ``bar`` the term is made whatever the weight of haste is (the rule holds a build whose visitor gave haste no weight too). ``level_rows`` makes the rows of the level that the options give
+        (``haste.floor`` and, with ``haste_exact``, the ceiling) in a ``columns_only`` program too: they are hard rows of the program ``build_milp`` makes for those options, and so of its H*."""
         w = self._weight("HASTE")
         floor = self.opts.haste_floor
-        if w == 0 and floor is None:
+        if w == 0 and floor is None and not self.bar and not columns_only:
             return
         cap = Fraction(self.p.haste_cap)
         if floor is not None and floor > cap:
@@ -1298,9 +1369,10 @@ class _Builder:
         # Only the best spell haste counts and the haste buffs exclude each other, so the spell haste is one of a few
         # constants: the base while no haste buff is active, max(base, h) while the buff of haste h is.
         choices = [(col, fm.fr(buff.haste) + bonus) for col, buff in self.buff_of_col.items() if buff.haste > 0]
-        self.const += w * min(base, cap)
-        for col, h in choices:
-            self._add_obj(col, w * (min(max(base, h), cap) - min(base, cap)))
+        if not columns_only:
+            self.const += w * min(base, cap)
+            for col, h in choices:
+                self._add_obj(col, w * (min(max(base, h), cap) - min(base, cap)))
         # worn haste: the best piece counts, up to the room the active spell haste leaves, max(0, cap - spell)
         room0 = clamp(cap - base)
         rooms = [(col, clamp(cap - max(base, h))) for col, h in choices]
@@ -1311,15 +1383,62 @@ class _Builder:
             q = self._new("haste.q", 0, None)
             self._row("haste.best", {q: ONE, **{y: -v for y, v in flags}}, None, 0)  # no more than the best worn piece
             self._row("haste.room", {q: ONE, **{col: -(room - room0) for col, room in rooms}}, None, room0)  # nor than the room left
-            if w != 0:
+            if w != 0 and not columns_only:
                 self._add_obj(q, w)
         self._haste_ctx = (base, cap, choices, q)
         self._haste_slot = len(self.rows)
-        if floor is not None and not self._capture:
-            self._haste_level_rows(floor)
+        if floor is not None and not self._capture and (not columns_only or level_rows):
+            self._haste_level_rows(floor, bar=not columns_only)
+        elif floor is None and not self._capture and not columns_only:
+            self._bar_row()
 
-    def _haste_level_rows(self, floor: int) -> None:
-        """The rows that make the kit count the haste ``floor`` (the only rows of the haste term that depend on it)."""
+    def _bar_row(self) -> None:
+        """The row ``haste.bar`` (only with a bar): the worn haste the kit counts, ``haste.q``, is at least ``min(bar, room)``, where ``room`` is what the active spell haste leaves of the cap. With no haste buff
+        active the room is the one of the always-on buffs and Unbound Alacrity (``room0``); a haste buff that is stronger takes its own haste off the room, and the need falls to ``min(bar, room of that buff)``, which is a term of the row
+        for each such buff (the haste buffs exclude each other, as the rows ``haste.best`` and ``haste.room`` already rely on): ``q + sum((need0 - need[b]) x[b]) >= need0``. A bar that no worn haste can count (no
+        item with haste, or no room) has no row: it is 0 by its own definition (:func:`best_worn_haste`), and a program with no column ``haste.q`` and a bar is a program made for another pool."""
+        bar = self.bar
+        if not bar:
+            return
+        assert self._haste_ctx is not None
+        base, cap, choices, q = self._haste_ctx
+        if q is None:
+            raise ValueError(f"the bar is {bar}% of worn haste and no item of the pool can count any: the bar is the highest worn haste of this very pool")
+        room0 = max(ZERO, cap - base)
+        need0 = min(Fraction(bar), room0)
+        terms: dict[int, Fraction] = {q: ONE}
+        for col, h in choices:
+            need = min(Fraction(bar), max(ZERO, cap - max(base, h)))
+            if need != need0:
+                terms[col] = need0 - need
+        self._row("haste.bar", terms, need0, None)
+
+    def best_worn_haste(self, time_limit: float | None = None) -> int:
+        """:func:`best_worn_haste` of the columns and the hard rows of this builder (see there)."""
+        self._item_columns()
+        self._buff_columns()
+        self.haste_assumed = 0
+        self._term_haste(columns_only=True, level_rows=True)
+        q = self._haste_ctx[3] if self._haste_ctx is not None else None
+        if q is None:
+            return 0  # (no item counts any haste, or the cap is already reached by the spells)
+        milp = self._finish()
+        c = np.zeros(milp.num_cols)
+        c[q] = 1.0
+        result = run_arrays(c, milp.A.start, milp.A.index, milp.A.value, milp.row_lb, milp.row_ub, milp.col_lb, milp.col_ub, milp.integrality, maximize=True, time_limit=time_limit)
+        if result.status == "infeasible":
+            return 0  # (no kit is allowed at all: the program of the solve has none either)
+        if result.status == "time_limit":
+            raise BarTimeLimit(f"the solve of the highest worn haste stopped on its time limit ({time_limit!r} seconds) before it was proven optimal")
+        if result.status != "optimal" or result.objective is None:
+            raise RuntimeError(f"the solve of the highest worn haste ended with status {result.status!r}, not optimal")
+        found = round(result.objective)
+        if abs(result.objective - found) > 1e-6 or found < 0:
+            raise ValueError(f"the highest worn haste of the pool is {result.objective!r}, which is not a whole percent")
+        return int(found)
+
+    def _haste_level_rows(self, floor: int, bar: bool = True) -> None:
+        """The rows that make the kit count the haste ``floor`` (the only rows of the haste term that depend on it), then the row of the bar (not for the program that works out the bar: ``bar=False``)."""
         assert self._haste_ctx is not None
         base, cap, choices, q = self._haste_ctx
         if floor > cap:
@@ -1333,6 +1452,8 @@ class _Builder:
             self._row("haste.floor", terms, floor - min(base, cap), None)
         if self.opts.haste_exact and floor < cap:
             self._haste_ceiling(Fraction(floor), base, choices)
+        if bar:
+            self._bar_row()
 
     def _haste_ceiling(self, floor: Fraction, base: Fraction, choices: list[tuple[int, Fraction]]) -> None:
         """The kit counts no more than ``floor`` (below the cap): under each spell haste ``s`` that a choice of buffs can make

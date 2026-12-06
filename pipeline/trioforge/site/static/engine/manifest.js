@@ -10,6 +10,11 @@
 //    "items": {"path", "bytes", "gzip", "sha256"},
 //    "trios": {"pal-mnk-ber": [50], ...}}
 //
+// A build that asks a server (the remote build: `--engine remote`) writes version 2 with a `service` in place of the optimizer's own files: `{"address": "/v1"}`, the address of the kit service,
+// and no `highs`, `worker` or `wasm`: there is no solver to download. Its `client` and `kitvalue` are the remote client and the remote evaluator (static/remote/), the same two roles with the same
+// hashed names, which the page loads as it loads the optimizer's. A manifest that has a `service` and any of the three is refused; the service itself is read by the remote client (transport.js), the
+// only code that asks for it.
+//
 // `kitvalue` is the evaluator of a kit that came in a link (engine/kitvalue.js): a script of its own, which the page runs for a shared kit and nothing else runs, so the optimizer's
 // client does not carry it. The page fetches it, checks its size and its SHA-256, and only then imports it. It is optional here, since the worker and the client need none: a
 // manifest that lists none is read, and `kitvalue` is null (the page then cannot work out the value of a shared kit, and says so). The build always writes it.
@@ -242,18 +247,25 @@ function bundlesOf(value, code, levels) {
 }
 
 /**
- * Read the parsed main manifest. Returns `{version, highs, dataRelease, rulesVersion, client, worker, wasm, kitvalue, items, trios}`, where `trios` is a Map from the
+ * Read the parsed main manifest. Returns `{version, highs, dataRelease, rulesVersion, client, worker, wasm, kitvalue, items, trios}` (and `service`, as the manifest has it, for a remote build, whose
+ * `highs`, `worker` and `wasm` are null), where `trios` is a Map from the
  * trio's code to `{levels}` and `kitvalue` the file of the evaluator of a shared kit, or null when the manifest lists none. Throws a ManifestError for anything else, a manifest
  * of version 1 included.
  */
 export function parseManifest(value) {
   const given = new Map(plainEntries(value, (detail) => fail(`it ${detail}`)));
   for (const key of given.keys()) {
-    if (!["version", "highs", "data_release", "rules_version", "client", "worker", "wasm", "kitvalue", "items", "trios"].includes(key)) throw fail("it has a field that is not allowed");
+    if (!["version", "highs", "data_release", "rules_version", "client", "worker", "wasm", "kitvalue", "items", "trios", "service"].includes(key)) throw fail("it has a field that is not allowed");
   }
   if (given.get("version") !== MANIFEST_VERSION) throw fail("it is of another version");
-  const highs = given.get("highs");
-  if (typeof highs !== "string" || !VERSION_TEXT.test(highs)) throw fail("it does not name the solver's version");
+  const remote = given.has("service");
+  if (remote) {
+    for (const key of ["highs", "worker", "wasm"]) {
+      if (given.has(key)) throw fail(`it names a service and has a ${key}`);
+    }
+  }
+  const highs = remote ? null : given.get("highs");
+  if (!remote && (typeof highs !== "string" || !VERSION_TEXT.test(highs))) throw fail("it does not name the solver's version");
   const dataRelease = given.get("data_release");
   if (typeof dataRelease !== "string" || !DATA_RELEASE.test(dataRelease)) throw fail("it does not name the release of the data");
   const rulesVersion = given.get("rules_version");
@@ -273,8 +285,9 @@ export function parseManifest(value) {
     dataRelease,
     rulesVersion,
     client: fileEntry(given.get("client"), "client"),
-    worker: fileEntry(given.get("worker"), "worker"),
-    wasm: fileEntry(given.get("wasm"), "wasm"),
+    worker: remote ? null : fileEntry(given.get("worker"), "worker"),
+    wasm: remote ? null : fileEntry(given.get("wasm"), "wasm"),
+    ...(remote ? { service: given.get("service") } : {}), // (what it is is for the remote client to check: static/remote/transport.js)
     kitvalue: given.has("kitvalue") ? fileEntry(given.get("kitvalue"), "kitvalue") : null,
     items: dataEntry(given.get("items"), "the item table", ITEMS_FILE, DATA_LIMITS.items).entry,
     trios,

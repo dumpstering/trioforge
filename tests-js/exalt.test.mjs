@@ -297,6 +297,66 @@ describe("what goes wrong", () => {
     expect(reload).toHaveBeenCalled();
   });
 
+  describe("the rules version of a page that says one (a remote build stamps it)", () => {
+    const RULES = "2026-11-19";
+    const stamped = (rules = RULES) => PAGE_HTML.replace(`data-release="${EXALT.release}"`, `data-release="${EXALT.release}" data-rules-version="${rules}"`);
+    /** The kit of the page is changed to another tier, so that the plan is made again from the item list, which the manifest names. */
+    const rematch = async (app) => {
+      await open(app);
+      const tier = document.querySelector("#sw-tier");
+      tier.value = "0";
+      tier.dispatchEvent(new Event("change", { bubbles: true }));
+      await flush(app);
+    };
+    const answers = (manifestRules, tableRules) => ({
+      "/engine-manifest.json": { json: { data_release: EXALT.release, rules_version: manifestRules, items: { path: ITEM_PATH } } },
+      [ITEM_PATH]: { json: { data_release: EXALT.release, rules_version: tableRules, defaults: ITEMS.defaults, items: ITEMS.items } },
+    });
+
+    it("makes the plan again from an item list that is made under the page's rules", async () => {
+      expect(PAGE_HTML).toContain(`data-release="${EXALT.release}"`);
+      const { app } = mount({ html: stamped(), behaviour: answers(RULES, RULES) });
+      await rematch(app);
+      await vi.waitFor(() => expect($("#exalt-plan-lead").textContent).not.toMatch(/Couldn't load|Data updated|^Matching/));
+      expect($("#status").textContent).not.toContain("Data updated");
+    });
+
+    it("refuses a list of files made under other rules, and an item list made under other rules, as a release that changed: the page's notice and a reload", async () => {
+      for (const [manifestRules, tableRules] of [["2031-01-01", RULES], [RULES, "2031-01-01"], [RULES, undefined], [undefined, RULES]]) {
+        const reload = vi.fn();
+        document.body.innerHTML = stamped();
+        const calls = [];
+        const app = initTrio({ document, window, fetch: makeFetch(calls, answers(manifestRules, tableRules)), reload });
+        await rematch(app);
+        await vi.waitFor(() => expect($("#status").textContent, `${manifestRules} ${tableRules}`).toContain("Data updated"));
+        expect($("#exalt-status").textContent).toContain("Data updated");
+        $("#exalt-status button").click();
+        expect(reload).toHaveBeenCalled();
+      }
+    });
+
+    it("takes a page that says an empty rules version as the transport takes it, a page that is not of this release: the page's notice and a reload, whatever the lists say", async () => {
+      for (const [manifestRules, tableRules] of [[RULES, RULES], ["", ""], [undefined, undefined]]) {
+        const reload = vi.fn();
+        document.body.innerHTML = stamped("");
+        expect(document.getElementById("main").dataset.rulesVersion).toBe("");
+        const app = initTrio({ document, window, fetch: makeFetch([], answers(manifestRules, tableRules)), reload });
+        await rematch(app);
+        await vi.waitFor(() => expect($("#status").textContent, `${manifestRules} ${tableRules}`).toContain("Data updated"));
+        expect($("#exalt-status").textContent).toContain("Data updated");
+        $("#exalt-status button").click();
+        expect(reload).toHaveBeenCalled();
+      }
+    });
+
+    it("holds a page that says no rules version to nothing of the kind: the lists need not say theirs", async () => {
+      const { app } = mount({ behaviour: answers("2031-01-01", "2031-01-01") });
+      await rematch(app);
+      await vi.waitFor(() => expect($("#exalt-plan-lead").textContent).not.toMatch(/Couldn't load|Data updated|^Matching/));
+      expect($("#status").textContent).not.toContain("Data updated");
+    });
+  });
+
   it("says that the files could not be had, and tries again when asked", async () => {
     const behaviour = { "/data/effects.json": "offline" };
     const { app } = mount({ behaviour });

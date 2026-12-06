@@ -5,6 +5,7 @@
 // `section` is the details element #exalt the page is made with (its summary, a short note, a status line and an empty #exalt-body). `env` is what the page script gives it:
 //   doc, win, fetch(url, init)            the document and window, and the page's fetch (it asks for nothing but the two files below, and the item list of the site when a plan is re-matched)
 //   effectsUrl, exaltUrl, release         the addresses of the two files the section is made from (the shared effects.json and the trio's exalt.json), and the data release the page was built for
+//   rulesVersion                          the rules version the page was made under (a remote build stamps it; null or absent for the others): the list of files and the item list, which say theirs, are held to it
 //   view()                                the view the page shows: {role, race, tier, exact, kit, standIn, pending}. `kit` is the 22 places of the kit drawn in Wear this, `{key, name}` or null for an empty place; `exact` is true when it is the kit
 //                                         the files were made for (the default race at the default tier, buffs and weights, the role's best setup); `standIn` is true when the kit is the shard's for the nearest settings, drawn in place
 //                                         of one that no shard has, and the plan then says so
@@ -351,8 +352,10 @@ export function initExalt(section, env) {
     const path = manifest?.items?.path;
     if (typeof path !== "string" || !/^\/assets\/engine\/data\/items-[A-Z0-9]{16}\.json$/.test(path)) throw new Failure("the item list is not where the site says");
     if (env.release && manifest.data_release !== env.release) throw new Updated();
+    const rules = env.rulesVersion !== null && env.rulesVersion !== undefined; // (a page that says its rules version, which a remote build does)
+    if (rules && (env.rulesVersion === "" || manifest.rules_version !== env.rulesVersion)) throw new Updated(); // (the list says the rules it was made under; an empty version is no page of this release, whatever the list says, as the transport takes it)
     const table = await getJson(path);
-    if (!Array.isArray(table?.items) || (env.release && table.data_release !== env.release)) throw new Updated();
+    if (!Array.isArray(table?.items) || (env.release && table.data_release !== env.release) || (rules && table.rules_version !== env.rulesVersion)) throw new Updated();
     const found = new Map();
     for (const record of table.items) {
       if (record === null || typeof record !== "object") continue;

@@ -7,17 +7,15 @@ held to.
 
 import json
 from fractions import Fraction
-from pathlib import Path
 
+import frozen
 import pytest
 from test_procs_model import blade, donor, effect, table
 
 from trioforge.export import browser
 from trioforge.model import procs as procs_module
-from trioforge.model.tables import load as load_tables
 
 TRIO = ("PAL", "MNK", "BER")
-REPO = Path(__file__).resolve().parents[2]
 
 
 def sample():
@@ -78,8 +76,8 @@ def test_a_document_that_is_not_what_to_doc_writes_is_refused(change):
 
 
 def test_a_bundle_carries_the_table_of_its_trio_or_null():
-    tables = load_tables()
-    spells = json.loads((REPO / "derived" / "client" / "spells-l50.json").read_text(encoding="utf-8"))
+    tables = frozen.tables()  # (level 50: the frozen world's tables and spell text)
+    spells = json.loads(frozen.spells().read_text(encoding="utf-8"))
     plain = browser.bundle(TRIO, 50, tables, tables.rules, spells, data_release="data-2030-01-02")
     assert plain["procs"] is None
     made = table([effect("rare", 900)], [donor("rare", "relic", classes=TRIO, lore=True)], trio=TRIO)

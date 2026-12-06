@@ -16,6 +16,7 @@ Every name here is invented; item keys are plain labels.
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import math
@@ -35,9 +36,26 @@ from trioforge.model import formulas as fm
 from trioforge.model.buffs import COMPONENTS, Buff, BuffSet
 from trioforge.model.formulas import evaluate
 from trioforge.model.items import SLOT_GROUPS, SLOT_INSTANCES, ItemVec, WeaponVec, at_tier
-from trioforge.model.tables import REPO, load
+from trioforge.model.tables import REPO
 
-TABLES = load()
+import frozen
+
+TABLES = frozen.tables()  # (the tables of the world the instances are made in: the frozen level-50 root, unless a block of :func:`world` says another)
+LEVELS = (50, 55)  # (the levels of the random instances: the level-50 world's, with one instance in five at level 55 on the frozen rules; :func:`world` can name others)
+
+
+@contextlib.contextmanager
+def world(tables, levels):
+    """Within the block the instances are made from ``tables`` (a :class:`trioforge.model.tables.Tables`) at ``levels`` (the level of four draws in five, and of one in five): the live files at level 55 are ``world(tables, (55, 55))``."""
+    global TABLES, LEVELS
+    before = TABLES, LEVELS
+    TABLES, LEVELS = tables, tuple(levels)
+    try:
+        yield
+    finally:
+        TABLES, LEVELS = before
+
+
 GROUP_SIZE = dict(SLOT_GROUPS)
 MODEL_SLOTS = tuple(name for name, _ in SLOT_GROUPS if name != "ANY")
 HANDS = ("PRIMARY", "SECONDARY")
@@ -386,11 +404,12 @@ def random_pools(rng, trio):
     return {"HP": hp, "MANA": mana, "END": end}
 
 
-def random_instance(rng, *, trio_index=None, with_buffs=None, any_rule=None, monk_curve=None, setup=None, haste_buffs=False):
-    """One small random instance: 4 to 6 groups of 2 to 4 items, a real trio, random weights, optional buffs."""
+def random_instance(rng, *, trio_index=None, with_buffs=None, any_rule=None, monk_curve=None, setup=None, haste_buffs=False, real_buffs=None):
+    """One small random instance: 4 to 6 groups of 2 to 4 items, a real trio, random weights, optional buffs. ``real_buffs`` (a list of :class:`~trioforge.model.buffs.Buff`, such as the own buffs of the trio from
+    the client's spells) replaces the invented buffs: two to four of them are the optional ones of an instance that has buffs."""
     race, trio = rng.choice(TRIO_MENU) if trio_index is None else TRIO_MENU[trio_index]
     monk = "MNK" in trio
-    level = 55 if rng.random() < 0.2 else 50
+    level = LEVELS[1] if rng.random() < 0.2 else LEVELS[0]
     if any_rule is None:
         any_rule = "all" if rng.random() < 0.3 else "explicit"
     menu = ["HEAD", "NECK", "CHEST", "LEGS", "ARMS", "EAR", "FINGER", "WRIST", "PRIMARY", "SECONDARY", "HANDS"]
@@ -433,7 +452,11 @@ def random_instance(rng, *, trio_index=None, with_buffs=None, any_rule=None, mon
 
     want_buffs = (rng.random() < 0.6 if with_buffs is None else with_buffs) or haste_buffs
     buffset = None
-    if want_buffs:
+    if want_buffs and real_buffs is not None:
+        always, optional, conflicts, card = [], rng.sample(list(real_buffs), min(rng.randint(2, 4), len(real_buffs))), set(), None
+        buffset = make_buffset(always, optional, conflicts, card, cliques=edge_cover(sorted(conflicts)))
+        buff_totals = eval_totals(buffset, ())
+    elif want_buffs:
         always, optional, conflicts, card = random_buffs(rng, haste_cap, spell_const, force_haste=haste_buffs)
         buffset = make_buffset(always, optional, conflicts, card, cliques=edge_cover(sorted(conflicts)))
         buff_totals = eval_totals(buffset, ())

@@ -27,7 +27,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from trioforge import rules as rules_module
 from trioforge.classes import CLASS_CODES
 from trioforge.model.items import SLOT_GROUPS, ItemVec, at_tier
 from trioforge.oldresults import other_rules_files
@@ -151,10 +150,10 @@ class ItemTable:
     items are in no pool); ``eligible(trio, race, evidence)`` the records of that pool that a trio and a race can wear, which is the pool a kit of that view was chosen
     from: a class of the trio and the race besides."""
 
-    def __init__(self, document: Mapping[str, Any], rules: Any = None) -> None:
+    def __init__(self, document: Mapping[str, Any], rules: Any) -> None:
         if not isinstance(document, Mapping) or not isinstance(document.get("items"), list):
             raise ResultsError("items.json: not an item table (it has no list of items)")
-        self.rules = rules_module.load() if rules is None else rules
+        self.rules = rules
         fill = {**_DEFAULTS, **(document.get("defaults") or {})}
         self.records: dict[str, Record] = {}
         self._names: dict[str, list[str]] = {}
@@ -208,7 +207,7 @@ class ItemTable:
         return list(self._names.get(norm_name(name), ()))
 
 
-def load_table(root: Path | str, rules: Any = None) -> ItemTable:
+def load_table(root: Path | str, rules: Any) -> ItemTable:
     """The item table of the results folder ``root``."""
     return ItemTable(_read(Path(root) / "items.json"), rules)
 
@@ -242,7 +241,7 @@ class Kit:
     places: tuple[str | None, ...]
     totals: Mapping[str, int]
     softcap: int
-    level: int = 50
+    level: int
     buff_ids: tuple[int, ...] = ()  # the optional buffs the solver chose (spell ids)
     setups: tuple[str, ...] = ()  # the weapon setups the shard (the evidence level) has for the kit's role, sorted: what the level offers, of which the kit's own setup is the best
     procs: tuple[tuple[Any, ...], ...] = ()  # the weapon procs the kit counts, ``(hand, name, donor, mode, value)`` (:func:`trioforge.model.procs.record`); none in results made before procs
@@ -275,6 +274,16 @@ def _procs_of(shard: Mapping[str, Any], number: int) -> tuple[tuple[Any, ...], .
         return ()
     index = table["at"][number]
     return () if index < 0 else tuple(tuple(entry) for entry in table["rows"][index])
+
+
+def _level_of(name: str, shard: Mapping[str, Any]) -> int:
+    """The level a shard says its kits are for. Every committed fixture shard and every published shard names it, so a shard that does not is refused: it was read as level 50, a level it never said."""
+    if "level" not in shard:
+        raise ResultsError(f"{name}: it names no level (a shard says which level its kits are for)")
+    level = shard["level"]
+    if type(level) is not int:
+        raise ResultsError(f"{name}: its level is {level!r} ({type(level).__name__}), and a level is a whole number (a shard says which level its kits are for)")
+    return level
 
 
 def _kits_of(folder: Path, evidence: str | None, buffs: str, race: str | None) -> list[Kit]:
@@ -311,7 +320,7 @@ def _kits_of(folder: Path, evidence: str | None, buffs: str, race: str | None) -
                 Kit(
                     slug=folder.name, trio=trio, role=role, tier=tier, race=race, setup=row[3], evidence=level, value=row[5],
                     places=tuple(None if index < 0 else keys[index] for index in shard["kits"][row[4]]), totals=totals,
-                    softcap=int(shard["caps"]["sheet_softcap"]), level=int(shard.get("level", 50)),
+                    softcap=int(shard["caps"]["sheet_softcap"]), level=_level_of(name, shard),
                     buff_ids=tuple(shard["buff_sets"][row[8]]) if shard.get("buff_sets") else (), procs=_procs_of(shard, number),
                     setups=tuple(sorted(level_setups[role])),
                 )  # fmt: skip
@@ -331,7 +340,7 @@ class Results:
     the default view of each trio names (``strict`` or ``wiki``); a pool of the level that is empty gives kits of nothing at all, which the checks count as they
     count any other kit."""
 
-    def __init__(self, root: Path | str, *, evidence: str | None = None, buffs: str = BUFFS, rules: Any = None) -> None:
+    def __init__(self, root: Path | str, *, rules: Any, evidence: str | None = None, buffs: str = BUFFS) -> None:
         self.root = Path(root)
         if not self.root.is_dir():
             raise ResultsError(f"{self.root.name or os.fspath(self.root)}: not a folder")

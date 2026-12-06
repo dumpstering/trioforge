@@ -8,6 +8,7 @@ import json
 import re
 from pathlib import Path
 
+import frozen
 import pytest
 
 from trioforge import rules as rules_module
@@ -138,7 +139,9 @@ def test_values_are_shown_plainly():
     assert f({"breaks": [1, 2], "slopes": [0, 1, 2]}) == '{"breaks": [1, 2], "slopes": [0, 1, 2]}'
 
 
-def test_a_superseded_rule_is_left_out(tmp_path):
+def test_a_superseded_rule_is_left_out(tmp_path, monkeypatch):
+    real = rules_module.load_classes()
+    monkeypatch.setattr(rules_module, "_checkout_classes", lambda: {**real, "level.old": "free"})  # (the id of an invented rule needs a class, as every id does)
     document = json.loads((REPO / "rules" / "rules.json").read_text(encoding="utf-8"))
     old = dict(document["rules"][0], id="level.old", title="Old level cap", status="superseded")
     document["rules"].append(old)
@@ -198,10 +201,10 @@ def test_a_manifest_of_the_wrong_shape_is_refused(tmp_path, change):
 
 
 def test_the_caps_come_from_the_model_for_the_trio():
-    rules = rules_module.load()
-    monk = view.trio_caps(("PAL", "MNK", "BER"), 50, rules)
+    rules = frozen.rules()
+    monk = view.trio_caps(("PAL", "MNK", "BER"), 50, rules, frozen.ROOT)
     assert (monk.softcap, monk.haste, monk.resist, monk.regen, monk.haste_rule) == (439, 85, 1000, (30, 15, 15), "haste.cap_pct_with_monk")
-    plain = view.trio_caps(("PAL", "SHD", "BER"), 50, rules)
+    plain = view.trio_caps(("PAL", "SHD", "BER"), 50, rules, frozen.ROOT)
     assert (plain.haste, plain.haste_rule) == (75, "haste.cap_pct")
 
 
@@ -243,8 +246,8 @@ def test_the_section_words_the_weapon_setups_of_a_shared_kit_like_the_pages():
     assert words == view.SETUP_PHRASES
 
 
-def render_trio(page, book):
-    """The trio page rendered with the context the build gives every page (the values that do not matter here are placeholders)."""
+def render_trio(page, book, **more):
+    """The trio page rendered with the context the build gives every page (the values that do not matter here are placeholders): the browser build's, unless ``more`` says another (``engine_remote``)."""
     from types import SimpleNamespace
 
     from trioforge.site import build
@@ -255,16 +258,31 @@ def render_trio(page, book):
         meta=SimpleNamespace(data_date="2026-10-14", game_patch="2026-09-22", level=50),
         disclaimer="x", attribution="y", attribution_parts=(("y", None),), licence_sentence="z",
         level_rule=view.rule_ref(book, "level.current"), partial=False, reports_not_open="n", report_url="https://x/", page=page,
+        **{"engine_remote": False, **more},
     )  # fmt: skip
+
+
+def test_the_page_of_a_trio_is_not_rendered_in_any_build_but_the_one_it_is_told():
+    """The page asks the build it is made for: the browser build's words when told so, the remote build's when told so, and an error when it is not told (the context of the build always says)."""
+    import jinja2
+
+    results = frozen.load_trio(REPO / "fixtures" / "site" / "results" / "pal-mnk-ber")
+    book = frozen.rulebook()
+    page = frozen.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, frozen.rules(), frozen.ROOT))
+    browser, remote = render_trio(page, book), render_trio(page, book, engine_remote=True)
+    assert 'data-engine="remote"' not in browser and 'data-engine="remote"' in remote
+    assert "only the items and counts are sent" not in browser and "only the items and counts are sent" in remote
+    with pytest.raises(jinja2.UndefinedError, match="engine_remote"):
+        render_trio(page, book, engine_remote=jinja2.StrictUndefined(name="engine_remote"))
 
 
 def test_the_section_get_these_first_is_in_the_page_of_a_trio_of_two_roles_or_more_and_not_in_the_page_of_one():
     """A trio with one role has nothing to compare: its page is built without the section, so that nobody opens a disclosure that would have nothing in it."""
     from site_helpers import parse
 
-    results = data.load_trio(REPO / "fixtures" / "site" / "results" / "pal-mnk-ber")
-    book = content.load_rulebook(REPO / "rules" / "rules.json")
-    page = view.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, rules_module.load()))
+    results = frozen.load_trio(REPO / "fixtures" / "site" / "results" / "pal-mnk-ber")
+    book = frozen.rulebook()
+    page = frozen.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, frozen.rules(), frozen.ROOT))
     assert [role.code for role in page.roles] == ["tank", "melee"]
     for roles in (page.roles, page.roles[:2]):
         html = render_trio(dataclasses.replace(page, roles=roles), book)
@@ -283,11 +301,11 @@ def test_every_hook_the_browser_code_writes_is_in_the_generated_page():
 
     from trioforge.site import build
 
-    results = data.load_trio(REPO / "fixtures" / "site" / "results" / "pal-mnk-ber")
-    book = content.load_rulebook(REPO / "rules" / "rules.json")
+    results = frozen.load_trio(REPO / "fixtures" / "site" / "results" / "pal-mnk-ber")
+    book = frozen.rulebook()
     table = json.loads((REPO / "fixtures" / "site" / "results" / "items.json").read_text(encoding="utf-8"))
     records = {r.get("key") or f"w{r['id']}": r for r in table["items"]}  # (the page has the panels of the rows only when it is given the stats of the items)
-    page = view.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, rules_module.load()), None, view.tier_vecs(records, table["defaults"], rules_module.load()))
+    page = frozen.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, frozen.rules(), frozen.ROOT), None, view.tier_vecs(records, table["defaults"], frozen.rules()))
     page = dataclasses.replace(page, exalt_files=("/data/effects.json", "/data/pal-mnk-ber/exalt.json"), stab=view.STAB_HINT)  # (a page of results that have the effects layer: the hooks of its section are looked up too; and the page of a trio with a Rogue, which has the select of the backstab weapon that the code looks up)
     html = render_trio(page, book)
     root = parse(html)
@@ -313,13 +331,13 @@ def test_a_kit_item_that_needs_a_deity_carries_the_badge_in_the_page(tmp_path):
 
     from trioforge.site import build
 
-    results = data.load_trio(REPO / "fixtures" / "site" / "results" / "pal-mnk-ber")
-    book = content.load_rulebook(REPO / "rules" / "rules.json")
+    results = frozen.load_trio(REPO / "fixtures" / "site" / "results" / "pal-mnk-ber")
+    book = frozen.rulebook()
     scenario = results.shards[("strict", "own")].scenario("OGR", "tank", 4, "dw")
     locked = dataclasses.replace(scenario.kit[0], deity=("The Tribunal", "Rodcet Nife"))
     rows = view.kit_rows(dataclasses.replace(scenario, kit=(locked, *scenario.kit[1:])))
     assert rows[0].deity == "Needs deity: The Tribunal or Rodcet Nife" and rows[1].deity == ""
-    page = view.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, rules_module.load()))
+    page = frozen.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, frozen.rules(), frozen.ROOT))
     html = render_trio(dataclasses.replace(page, rows=rows), book)
     badges = [n for n in parse(html).by_id("kit-body").find_all(data_f="deity")]
     assert [b.text() for b in badges if not b.has("hidden")] == ["Needs deity: The Tribunal or Rodcet Nife"]

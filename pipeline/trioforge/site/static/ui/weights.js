@@ -5,7 +5,7 @@
 //
 // `app` is the page script's own object (trio.js), and this code is the part of the page that only the sliders and the answers for the settings that no shard answers use, so it works on that
 // object: what the page is (`doc`, `win`, `root` (the main element of the page), `groups` (the weight groups of the trio's bundle, in its order), `own` (every slider at x1), `displayed` (the
-// view shown, and its sliders), `fetchJson`, `release` (the data release the page was built for, or null), `loadEngine(url)` (imports the optimizer's client; the default is the browser's own
+// view shown, and its sliders), `fetchJson`, `release` (the data release the page was built for, or null), `rulesVersion` (the rules version it was made under, which a remote build stamps, or null), `loadEngine(url)` (imports the optimizer's client; the default is the browser's own
 // import)), what it knows of words and requests (`weightsTable(positions)`: the sliders as a request carries them, or null for the role's own; `buffsPhrase(code)`; `nearest(buffs)`: the
 // assumptions of the precomputed answer nearest to a buff choice), and what it does for this code (`track(promise)`, `desired(setup)` and `apply(desired, options)`: the view the controls ask
 // for, and the change of the view; `drawSolved(answer)`: put the optimizer's kit in the rows of Wear this and say it, which says whether it did, since it does not while the page loads another
@@ -60,6 +60,7 @@ import { MANIFEST_PATH, ManifestReleaseError, fetchTextWithin, parseManifest, pa
 import { BEST_KIT, LIMITS, NO_PIERCER_WORDS, PROTOCOL_VERSION, STARTUP_COMPILE_MS, STARTUP_STALL_MS } from "../engine/protocol.js";
 import { MAX_DIFFICULTY, arrivalTier, wornHaste } from "../engine/tiers.js";
 import { allOff as everyStatOff, countedOf, customOf, normalizeOf, ratesText } from "./priority-weights.js";
+import { FALLBACK, readGate } from "./gate.js";
 import { sourceText } from "./source-text.js";
 
 /** The list of the pictures of the items of the item table (site/data.py: ICONS_NAME), at a fixed address like the shared file of the effects. */
@@ -97,6 +98,8 @@ const COULD_NOT = "Couldn't work out the kit for these settings.";
 const UPDATED = "Data updated, reload the page to see this answer.";
 /** The note near the kit for a choice of priorities, and its button. */
 const NOTICE = "Your priorities: re-solved in your browser; no runner-ups or robustness labels for this kit.";
+/** The same in a remote build (the kit service solves it). */
+const NOTICE_REMOTE = "Your priorities: re-solved on TrioForge's server; no runner-ups or robustness labels for this kit.";
 const RESET = "Reset";
 /** The exchange rates: what the line says while it works, when it cannot, and for a kit that has none to say it of. */
 const RATES_WORKING = "Working out what a point is worth on this kit…";
@@ -145,6 +148,8 @@ export function initWeights(app, words) {
   const { doc, win, root, groups, own } = app;
   const fetchImpl = app.fetchJson;
   const importModule = app.loadEngine ?? ((url) => import(url));
+  const remote = doc.querySelector('[data-engine="remote"]') !== null; // (a remote build asks the kit service: its sentences name the calculation where the optimizer's name the optimizer)
+  const optimizer = remote ? "The calculation" : "The optimizer";
   const section = root.querySelector("#upgrade"); // (what a request names: the trio and the level of the page)
   const trio = section?.dataset.trio ?? "";
   const level = Number(section?.dataset.level);
@@ -251,7 +256,7 @@ export function initWeights(app, words) {
       note.replaceChildren();
       return;
     }
-    if (note.childNodes.length === 0) note.append(NOTICE, " ", noteReset);
+    if (note.childNodes.length === 0) note.append(remote ? NOTICE_REMOTE : NOTICE, " ", noteReset);
     note.hidden = false;
   }
 
@@ -338,7 +343,7 @@ export function initWeights(app, words) {
     setNote(settings.priorities !== app.ownP);
     app.setExaltStandIn(true); // (the kit in the table stands in for the one this request works out: the lines and the plan wait for it, whichever way this was started)
     if (declined) {
-      say(WAITING); // (the question is open: this request is made when it is answered yes, in `load`)
+      say(waitingText()); // (the question is open: this request is made when it is answered yes, in `load`)
       return;
     }
     say(working(one), { label: "Stop", action: () => stop(one) });
@@ -373,6 +378,7 @@ export function initWeights(app, words) {
         throw new Failure(`${what} is not what was expected.`);
       }
       if (app.release !== null && app.release !== undefined && listed.dataRelease !== app.release) throw new Updated();
+      if (app.rulesVersion !== null && app.rulesVersion !== undefined && listed.rulesVersion !== app.rulesVersion) throw new Updated(); // (a release name is the catalog's date: the rules the list was made under are the other half)
       return listed;
     })();
     manifestPromise.catch(() => {
@@ -438,6 +444,7 @@ export function initWeights(app, words) {
     if (table === null || typeof table !== "object" || !Array.isArray(table.items) || table.data_release !== listed.dataRelease) {
       throw sorry("It is not of the release the site lists.");
     }
+    if (app.rulesVersion !== null && app.rulesVersion !== undefined && table.rules_version !== listed.rulesVersion) throw new Updated(); // (a page that says its rules version, which a remote build does: the list is held to the rules of the list of files, as the list of files is held to the page's)
     return { table, file };
   }
 
@@ -541,7 +548,7 @@ export function initWeights(app, words) {
         },
       });
       if (!live()) return;
-      if (result.kit === null) throw new Failure(result.status === "infeasible" && one.settings.stab !== "" ? NO_KIT_MEETS : `The optimizer found no kit (${result.label ?? "not found in time"}).`); // (for a view with a requirement the proof is that none meets it; the words of a view with none are what they were)
+      if (result.kit === null) throw new Failure(result.status === "infeasible" && one.settings.stab !== "" ? NO_KIT_MEETS : `${optimizer} found no kit (${result.label ?? "not found in time"}).`); // (for a view with a requirement the proof is that none meets it; the words of a view with none are what they were)
       const records = await track(getRecords());
       if (!live()) return;
       show(one, result, records);
@@ -602,22 +609,22 @@ export function initWeights(app, words) {
    */
   function waiting(one, attempt) {
     const question = () => doc.querySelector(".engine-consent");
-    const point = () => say(WAITING, { label: "Go to the question", action: () => question()?.focus() });
+    const point = () => say(waitingText(), { label: "Go to the question", action: () => question()?.focus() });
     let pointing = question() !== null;
     if (pointing) point();
-    else say(WAITING);
+    else say(waitingText());
     stopLooking();
     looking = setInterval(() => {
       const mine = root.isConnected && wanted === one && one.attempt === attempt && !one.stopped;
       if (mine && client?.consentState?.() === "unknown") {
-        if (!pointing && question() !== null && line.textContent === WAITING) {
+        if (!pointing && question() !== null && line.textContent === waitingText()) {
           pointing = true;
           point();
         }
         return;
       }
       stopLooking();
-      if (mine && line.textContent === WAITING) say(working(one), { label: "Stop", action: () => stop(one) });
+      if (mine && line.textContent === waitingText()) say(working(one), { label: "Stop", action: () => stop(one) });
     }, LOOK_MS);
   }
 
@@ -660,7 +667,11 @@ export function initWeights(app, words) {
   }
 
   /** What the line says when the visitor has said no to the question: the table holds the precomputed answer. */
-  const declinedSentence = (one) => `The optimizer was not loaded, so the table shows the precomputed answer for ${nearest(one.settings)}, not for your settings.`;
+  const declinedSentence = (one) => `${notRunText()}, so the table shows the precomputed answer for ${nearest(one.settings)}, not for your settings.`;
+  /** The words of the question for a client that says its own (a remote build's question is about sending to a server, and nothing is loaded): the optimizer's are the default. */
+  const waitingText = () => client?.words?.waiting ?? WAITING;
+  const notRunText = () => client?.words?.notRun ?? "The optimizer was not loaded";
+  const runLabel = () => client?.words?.run ?? "Load the optimizer";
 
   /**
    * The visitor has said no already (to an earlier question): nothing is worked out for these settings, and no request is made only to be refused. The line says it, with Load the optimizer, as the fault of a no does,
@@ -672,7 +683,7 @@ export function initWeights(app, words) {
     setNote(false);
     app.setExaltStandIn(false);
     ratesNotYet();
-    say(declinedSentence(one), { label: "Load the optimizer", action: () => load(one) });
+    say(declinedSentence(one), { label: runLabel(), action: () => load(one) });
     if (aloud) app.sayStandIn(one.kind, declinedSentence(one));
   }
 
@@ -687,7 +698,7 @@ export function initWeights(app, words) {
       setNote(one.settings.priorities !== app.ownP);
       app.setExaltStandIn(true);
       ratesNotYet();
-      say(WAITING);
+      say(waitingText());
     }
     let yes = false;
     try {
@@ -713,15 +724,15 @@ export function initWeights(app, words) {
       [sentence, label, action, released] = [UPDATED, "Reload", () => app.reload(), true];
     } else if (code === "declined" || (code === "cancelled" && client?.consentState?.() !== "granted")) {
       sentence = declinedSentence(one);
-      [label, action] = ["Load the optimizer", () => load(one)];
+      [label, action] = [runLabel(), () => load(one)];
     } else if (code === "bad-request" && one.settings.stab !== "" && detail.startsWith(NO_PIERCER_WORDS)) {
       // no piercing weapon fits where the requirement counts one: not a crash, and no retry can change it, so the engine's own sentence and the choices that can
       sentence = `${detail} ${CHOOSE_ANOTHER}`;
       label = null;
     } else if (code === "bad-request") {
-      sentence = `${COULD_NOT} The optimizer would not take them: ${detail.endsWith(".") ? detail.slice(0, -1) : detail}.`;
+      sentence = `${COULD_NOT} ${optimizer} would not take them: ${detail.endsWith(".") ? detail.slice(0, -1) : detail}.`;
     } else if (code === "protocol") {
-      sentence = `${COULD_NOT} The optimizer sent something that was not expected, so it was stopped.`;
+      sentence = `${COULD_NOT} ${remote ? "The calculation gave" : "The optimizer sent"} something that was not expected, so it was stopped.`;
     } else if (error instanceof ItemFailure) {
       sentence = detail;
     } else {
@@ -825,6 +836,13 @@ export function initWeights(app, words) {
   const ASK = ratesButton.textContent;
   let ratesOn = false;
   let ratesRun = 0; // the number of the latest work: the answer of an older one is not drawn
+  let ratesCall = null; // the AbortController of the call in flight: a remote evaluator ends the call of an answer that is not wanted any more (a browser's ignores it)
+  /** The work in flight is not wanted any more (the rates were closed, the kit changed, or newer work begins): its number moves on and its call is ended. */
+  function endRates() {
+    ratesRun += 1;
+    ratesCall?.abort();
+    ratesCall = null;
+  }
   let evaluatorOnce = null;
   let tableInFlight = null;
   const evaluatorRecords = new Map(); // the records of the items of the kits that were valued, by key: the evaluator reads no other
@@ -892,9 +910,30 @@ export function initWeights(app, words) {
     ratesButton.setAttribute("aria-expanded", String(open));
   }
 
+  /** The line asks for the visitor's yes to sending the kit to the server, with the button that gives it (and, once given, the rates are worked out). The sentence is said through the live region as the rates are. */
+  function askRatesConsent(gate) {
+    const sentence = gate === null ? FALLBACK.own : gate.words.own; // (a gate that cannot be read: the line, and no button, since nothing could be granted)
+    sayRates(sentence, { speak: false });
+    if (gate !== null) {
+      const yes = el("button", { type: "button", class: "btn", text: gate.words.button });
+      yes.addEventListener("click", () => {
+        gate.grant();
+        app.track(workOutRates());
+      });
+      ratesLine.append(" ", yes);
+    }
+    const run = ratesRun;
+    win.setTimeout(() => {
+      if (run === ratesRun) app.announce(sentence);
+    }, SPEAK_MS);
+  }
+
   /** What one more point is worth on the kit Wear this draws now, said in the line under the control. */
   async function workOutRates() {
-    const mine = (ratesRun += 1);
+    endRates();
+    const mine = ratesRun;
+    ratesCall = new AbortController();
+    const { signal } = ratesCall;
     sayRates(RATES_WORKING, { speak: false });
     try {
       const target = await track(app.kitForRates());
@@ -906,7 +945,14 @@ export function initWeights(app, words) {
       }
       const [bundle, engine, records] = await track(Promise.all([getBundle(), getEvaluator(), recordsFor(target.places)]));
       if (mine !== ratesRun) return;
-      const done = engine.ratesOfKit({ bundle, records, ...target.view, deity: null, places: target.places });
+      // a remote build asks the kit service, and nothing leaves the page before the visitor has agreed: the line says what is sent, with the button that says yes (the browser's evaluator has no consent, and asks nothing)
+      const check = readGate(engine, remote);
+      if (!check.go) {
+        askRatesConsent(check.gate);
+        return;
+      }
+      const done = await engine.ratesOfKit({ bundle, records, ...target.view, deity: null, places: target.places }, { signal }); // (a promise in a remote build, where the service works it out)
+      if (mine !== ratesRun) return;
       if (done.rates === null) {
         sayRates(RATES_NONE);
         return;
@@ -931,7 +977,7 @@ export function initWeights(app, words) {
   /** The button of the rates, a disclosure: the first press opens the line and works the rates out, the next closes it and stops following the kit. The focus stays on the button. */
   function showRates() {
     if (ratesOn) {
-      ratesRun += 1;
+      endRates();
       setOpen(false);
       ratesLine.hidden = true;
       ratesLine.textContent = "";
@@ -945,7 +991,7 @@ export function initWeights(app, words) {
   /** The kit shown is not one that the settings were worked out for (a solve is on its way or the question is open, or it was stopped, or failed, or was refused): there is no rate to say, and none is worked out for the stand-in; "yet" only while something works. */
   function ratesNotYet() {
     if (!ratesOn) return;
-    ratesRun += 1;
+    endRates();
     sayRates(app.exaltWorking ? RATES_NOT_YET : RATES_NOT_WORKED_OUT);
   }
 

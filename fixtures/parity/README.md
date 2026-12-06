@@ -24,25 +24,32 @@ git ignores.
 many scenarios cover each stratum. The format is described in the docstring of `pipeline/trioforge/export/fixtures.py` and
 checked by `pipeline/trioforge/export/fixtures.schema.json`.
 
+## This sample is frozen
+
+The files here belong to the frozen level-50 world (`fixtures/frozen-level-50`): the rules and the client tables are those, whatever the checkout's say now, and the sample is stamped with that world's data release and rules version (`manifest.json`, and the same two fields in every file). **The stamp is held to the frozen release by constants, not to the live catalog or the live rules**: `DATA_RELEASE` and `RULES_VERSION` of `pipeline/tests/frozen.py`, which `test_export_fixtures.py` compares the manifest and every file with. The live catalog and the live rules are free to move to another release, and this sample stays what it is.
+
+It is a golden of the code of its day, and it is not written again. A fresh `--sample` differs from it in the item records (they carry `source.mobs` now, which the sample, made before that field, has not) and in nothing else, and the only check on the sample is its stamp, so it is not made again for that alone. To look at a fresh one, write it to a folder of your own (`--out build/parity-fresh`), never over this folder.
+
 ## Making them again
 
 ```sh
-# the sample (this folder); a test fails when its release fields differ from the catalog and the rules
-PYTHONPATH=pipeline python -m trioforge.export.fixtures --out fixtures/parity --sample
+# everything, for the JS parity tests (several minutes), into a folder git ignores
+PYTHONPATH=pipeline python -m trioforge.export.fixtures --out build/fixtures --seed 20261014 --root fixtures/frozen-level-50 --catalog fixtures/frozen-level-50/derived/catalog.json
 
-# everything, for the JS parity tests (several minutes)
-PYTHONPATH=pipeline python -m trioforge.export.fixtures --out build/fixtures --seed 20261014
+# a fresh sample, to look at (not over this folder)
+PYTHONPATH=pipeline python -m trioforge.export.fixtures --out build/parity-fresh --sample --root fixtures/frozen-level-50 --catalog fixtures/frozen-level-50/derived/catalog.json
 
-# check a folder: the schema, the hashes, the release fields and that nothing in it is private
-PYTHONPATH=pipeline python -m trioforge.export.fixtures --out fixtures/parity --validate
+# check this folder: the schema, the hashes, the release fields and that nothing in it is private. A folder is held to the release of the catalog it is
+# given, and the frozen catalog's is the sample's (--data-release data-2026-11-24 holds it to that release whatever catalog is given: the live catalog's is another once it has moved)
+PYTHONPATH=pipeline python -m trioforge.export.fixtures --out fixtures/parity --validate --root fixtures/frozen-level-50 --catalog fixtures/frozen-level-50/derived/catalog.json
 ```
 
 The same seed writes the same bytes. Nothing here is edited by hand.
 
 ## Where they come from
 
-Only the public catalog is used. Item records are those of the browser's item table, made from the eqlwiki pages of
-`derived/catalog.json`. A real "strict" item (one the maintainer or a player saw in game) is never in a fixture: a case that says
+Only the public catalog is used: the frozen world's, `fixtures/frozen-level-50/derived/catalog.json` (the checkout's `derived/catalog.json` of the day the world was frozen; the live one is refreshed with every data release and is not read). Item records are those of the browser's item table, made from the eqlwiki pages of
+that catalog. A real "strict" item (one the maintainer or a player saw in game) is never in a fixture: a case that says
 `strict-proxy` is built from the hash-picked stand-in for the strict level (`trioforge.bench.strict_proxy`), and the generator
 refuses a catalog that has a strict item. Invented items have keys that cannot be a catalog key.
 

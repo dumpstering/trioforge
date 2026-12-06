@@ -16,14 +16,14 @@ from fractions import Fraction as F
 
 import pytest
 
+import frozen
 from trioforge.export import evaluate_terms
 from trioforge.model import formulas as fm
 from trioforge.model import roles
 from trioforge.model.items import SLOT_INSTANCES
 from trioforge.model.profile import AA_CHOICES, make_profile
-from trioforge.model.tables import load
 
-TABLES = load()
+TABLES = frozen.tables()  # (these tests state facts of level 50: the frozen world's tables)
 RULES = TABLES.rules
 TRIO = ("WAR", "MNK", "ROG")
 ID = "hp.natural_durability_pct"

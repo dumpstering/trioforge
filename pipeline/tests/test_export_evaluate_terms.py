@@ -17,6 +17,7 @@ import json
 from fractions import Fraction
 from pathlib import Path
 
+import frozen
 import pytest
 
 from trioforge.export import browser, evaluate_terms
@@ -24,16 +25,16 @@ from trioforge.export.fixture_cases import breakdown_json, buffset_from_doc, eva
 from trioforge.model import formulas as fm
 from trioforge.model.items import SLOT_INSTANCES, ItemVec, WeaponVec
 from trioforge.model.profile import Profile
-from trioforge.model.tables import load as load_tables
 
-TABLES = load_tables()
+#: the committed file is made from the frozen level-50 root (``fixtures/frozen-level-50``), whatever the checkout's rules and client tables say now
+TABLES = frozen.tables()
 RULES = TABLES.rules
-REGENERATE = "python -m trioforge.export.evaluate_terms --out fixtures/evaluate-terms.json"
+REGENERATE = "python -m trioforge.export.evaluate_terms --out fixtures/evaluate-terms.json --root fixtures/frozen-level-50"
 
 
 @pytest.fixture(scope="module")
 def built():
-    return evaluate_terms.build()
+    return evaluate_terms.build(frozen.ROOT)
 
 
 @pytest.fixture(scope="module")
@@ -108,7 +109,7 @@ def test_the_committed_file_is_what_the_script_makes_now(built):
 
 
 def test_a_second_build_is_the_same_document_and_the_same_text(built):
-    again = evaluate_terms.build()
+    again = evaluate_terms.build(frozen.ROOT)
     assert again == built and evaluate_terms.render(again) == evaluate_terms.render(built)
 
 
@@ -326,10 +327,10 @@ def test_the_other_terms_have_cases_on_both_sides_of_their_caps(committed):
 
 def test_the_command_writes_the_file_and_checks_it(tmp_path, capsys):
     target = tmp_path / "terms.json"
-    assert evaluate_terms.main(["--out", str(target)]) == 0
+    assert evaluate_terms.main(["--root", str(frozen.ROOT), "--out", str(target)]) == 0
     assert target.read_text(encoding="ascii") == evaluate_terms.PATH.read_text(encoding="ascii")
-    assert evaluate_terms.main(["--out", str(target), "--check"]) == 0
+    assert evaluate_terms.main(["--root", str(frozen.ROOT), "--out", str(target), "--check"]) == 0
     target.write_text(target.read_text(encoding="ascii").replace('"level": 50', '"level": 51'), encoding="ascii")
-    assert evaluate_terms.main(["--out", str(target), "--check"]) == 1
+    assert evaluate_terms.main(["--root", str(frozen.ROOT), "--out", str(target), "--check"]) == 1
     assert "differs" in capsys.readouterr().err
-    assert evaluate_terms.main(["--out", str(tmp_path / "missing" / "terms.json"), "--check"]) == 1
+    assert evaluate_terms.main(["--root", str(frozen.ROOT), "--out", str(tmp_path / "missing" / "terms.json"), "--check"]) == 1

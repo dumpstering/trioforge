@@ -763,6 +763,54 @@ describe("the Next step", () => {
     expect(then().map((line) => line.gain)).toEqual(["Gain +<1 kit value", "Gain +1 kit value"]);
   });
 
+  // what a step says when its gain is 0 or below: the kit of a build that swings a weapon wears the best haste it can, whatever it costs, and the last words link to the rule that says so
+  const HASTE_WORDS = "this build wears the best haste it can";
+  const ruleOf = (node) => [...node.querySelectorAll(".step-gain a")].map((link) => [link.textContent, link.getAttribute("href")]);
+
+  it("says what a step costs when its gain is below 0, in the line and in what is said, with the words of the rule as a link to it", async () => {
+    const { run, spoken } = await started();
+    run.onStep(equipStep({ kit: kitOf({ 11: "w80301@4" }) }));
+    run.onStep(pathStep(1, { ident: "w80308@4", gain: -148 }));
+    expect(next().gain).toBe(`Costs 148 kit value: ${HASTE_WORDS}`);
+    expect(ruleOf($("#upgrade-next .step"))).toEqual([[HASTE_WORDS, "/rules/#haste.wear_best"]]);
+    expect(spoken).toEqual([`Equip now is ready: 1 of 22 places filled. Next step: Get Fenwick Greaves +4, costs 148 kit value: ${HASTE_WORDS}.`]);
+    run.onStep(pathStep(2, { ident: "w80301@4", gain: -0.3 })); // a loss that rounds to nothing is "<1", as a gain is "+<1"
+    run.onStep(pathStep(3, { ident: "w80302@4", gain: -1234.5 })); // rounded half up, as the gain of a step is
+    expect(then().map((line) => line.gain)).toEqual([`Costs <1 kit value: ${HASTE_WORDS}`, `Costs 1,235 kit value: ${HASTE_WORDS}`]);
+    expect($$("#upgrade-then-list .step-gain a").map((link) => link.getAttribute("href"))).toEqual(["/rules/#haste.wear_best", "/rules/#haste.wear_best"]);
+  });
+
+  it("says that a step changes nothing when its gain is exactly 0, in the line and in what is said, with the same link", async () => {
+    const { run, spoken } = await started();
+    run.onStep(equipStep({ kit: kitOf({ 11: "w80301@4" }) }));
+    run.onStep(pathStep(1, { ident: "w80308@4", gain: 0 }));
+    expect(next().gain).toBe(`No change in kit value: ${HASTE_WORDS}`);
+    expect(ruleOf($("#upgrade-next .step"))).toEqual([[HASTE_WORDS, "/rules/#haste.wear_best"]]);
+    expect(spoken).toEqual([`Equip now is ready: 1 of 22 places filled. Next step: Get Fenwick Greaves +4, no change in kit value: ${HASTE_WORDS}.`]);
+    run.onStep(pathStep(2, { ident: "w80301@4", gain: 0 }));
+    expect(then().map((line) => line.gain)).toEqual([`No change in kit value: ${HASTE_WORDS}`]);
+    expect($$("#upgrade-then-list .step-gain a").map((link) => link.getAttribute("href"))).toEqual(["/rules/#haste.wear_best"]); // (the link is in the list of the next steps as well, as it is for a step that costs)
+  });
+
+  it("keeps the label of a solve that ran out of time after the sentence of a step that costs or changes nothing, as it is after a gain", async () => {
+    const { run } = await started();
+    run.onStep(equipStep({ kit: kitOf({ 11: "w80301@4" }) }));
+    run.onStep(pathStep(1, { ident: "w80308@4", gain: -148, status: "time_limit", proven: false, label: "best found, not proven optimal" }));
+    expect(next()).toMatchObject({ gain: `Costs 148 kit value: ${HASTE_WORDS}`, label: "(best found, not proven optimal)" });
+    const [gain, label] = [$("#upgrade-next .step-gain"), $("#upgrade-next .step-label")];
+    expect(gain.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // (the label follows the sentence)
+    run.onStep(pathStep(2, { ident: "w80301@4", gain: 0, status: "time_limit", proven: false, label: "best found, not proven optimal" }));
+    expect(then()).toMatchObject([{ gain: `No change in kit value: ${HASTE_WORDS}`, label: "(best found, not proven optimal)" }]);
+  });
+
+  it("reads a gain above 0 as it did, with no link in the line", async () => {
+    const { run } = await started();
+    run.onStep(equipStep({ kit: kitOf({ 11: "w80301@4" }) }));
+    run.onStep(pathStep(1, { ident: "w80308@4", gain: 148 }));
+    expect(next().gain).toBe("Gain +148 kit value");
+    expect($$("#upgrade-next .step-gain a")).toHaveLength(0);
+  });
+
   it("says that a step that was not found in time was not, with its label", async () => {
     const { run } = await started();
     run.onStep(equipStep());

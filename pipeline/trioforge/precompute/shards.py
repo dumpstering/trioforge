@@ -31,7 +31,9 @@ Result files (``<trio>/``)
                number of rows of this file whose tie stage kept the first-stage kit (the optimum, with the choice among
                equal kits left to the solver; 0 when every row is canonical)
 ``build_options``  the builder options of every model: ``any_rule`` (``all``: an Any place takes every item that has a slot)
-               and ``haste_assumed`` (null: the weapon index is taken at the haste the kit counts, see the rows)
+               and ``haste_assumed`` (null: the weapon index is taken at the haste the kit counts, see the rows); and, only when the
+               rule ``haste.wear_best`` holds the kit of some builds to the highest worn haste it can use, ``wear_best_haste``: the
+               sorted ids of those builds (a file made under rules that do not hold the rule has no such key)
 ``assumptions``  the profile choices that are not model rows: ``aa`` (Combat Stability rank and Physical Enhancement, the
                defaults) and ``deity`` (null: items locked to a deity are left out of every precomputed kit). These and ``caps``
                are the same for every race and role of the trio (:func:`trioforge.precompute.layout_facts`; the run stops if not)
@@ -823,7 +825,8 @@ def check_budget(name: str, data: bytes) -> list[str]:
 
 
 def check_invariants(
-    values: Mapping[tuple[str, str, str, str, int, str], float], bases: Mapping[tuple[str, str, str], float], *, slack: float = 0.0
+    values: Mapping[tuple[str, str, str, str, int, str], float], bases: Mapping[tuple[str, str, str], float], *, slack: float = 0.0,
+    held: Collection[str] = (), counted: Mapping[tuple[str, str, str, str, int, str], tuple[Any, Any]] | None = None,
 ) -> list[str]:
     """The violations of what must hold across scenarios (a list of texts; empty is good).
 
@@ -835,10 +838,25 @@ def check_invariants(
     * the same scenario with own buffs instead of group buffs (the group set offers every own buff);
     * the empty kit (it is always allowed).
 
+    **Under the rule ``haste.wear_best``** a build that swings a weapon (``held``: the ids of the builds the rule holds, which a shard records as ``build_options.wear_best_haste``) is held to the highest worn haste H* of
+    the program of each scenario, so each claim is looked at again:
+
+    * *one tier lower* still follows. Every item that has any haste gains the same flat amount a tier, so the highest worn haste and the haste of the lower tier's best kit rise together: that kit, worn at the higher tier, counts at
+      least what the bar of the higher tier asks (the order of the haste items does not change, and the room under the cap does not depend on the tier), and is worth at least what it was, since every item only grows.
+    * *own buffs against group buffs* still follows. The group set holds every own buff, so its spell haste is no lower and the room under the cap no higher than the own set's: the kit of the own scenario, with the same buffs, counts
+      at least what the bar of the group scenario asks (that bar is no higher: it is the highest worn haste under a room that is no larger), so it is a kit of the group scenario, worth no more than the best one.
+    * *strict against wiki* no longer follows for a held build. The wiki pool can hold a higher haste item than the strict pool, which raises its H* and so its bar, and a kit of the strict pool that wears less haste is no kit of the wiki program,
+      so its best kit can be worth less than the strict one. The claim is made only where it still follows: the two kits count **the same spell haste and the same worn haste** (``counted`` maps the key of a scenario to the pair
+      ``(spell haste counted, worn haste counted)`` of its kit). Then the strict kit meets the wiki program's bar (the wiki kit counts what it counts, and meets it) and is one of its kits, so the wiki value is no less. With no pair for either
+      of the two (a caller that has only the values: the rows of a shipped shard hold the total of haste counted and the buffs' ids, not the spell haste or the worn haste on their own) no claim is made for a held build. A build that is not held is judged as before.
+    * *never below the empty kit* is no theorem under the rule: the empty kit does not meet the bar when a haste item can count, so what bounds the best kit from below is the kit that wears only what the bar needs, which is never worth
+      less than the empty one unless an item can lower the value (the Monk's bonus falls with the worn weight). It stays as a check that should never fire, and a violation of it for a held build is a sign to look at, not a proof of a fault.
+
     A shortfall of a few float units is no violation. ``slack`` is an absolute amount more that a value may fall short by: the check of a release
     reads the values of the shards, which keep two decimals (a value and the same value from another solve can round a hundredth apart), and gives
     the slack of that rounding."""
     problems: list[str] = []
+    held = frozenset(held)
 
     def short(low: float, high: float) -> bool:
         return low < high - INVARIANT_TOLERANCE * max(1.0, abs(high)) - slack
@@ -847,6 +865,13 @@ def check_invariants(
         if len(problems) < INVARIANT_LIMIT:
             problems.append(text)
 
+    def claimed(strict: tuple[str, str, str, str, int, str], wiki: tuple[str, str, str, str, int, str]) -> bool:
+        """Whether strict against wiki is claimed for these two scenarios: always for a build that is not held; for a held one only where the two kits count the same spell haste and the same worn haste."""
+        if strict[2] not in held:
+            return True
+        pairs = counted or {}
+        return strict in pairs and wiki in pairs and tuple(pairs[strict]) == tuple(pairs[wiki])
+
     by_tier: dict[tuple, list[tuple[int, float]]] = {}
     for key, value in sorted(values.items()):
         evidence, buffs, role, setup, tier, race = key
@@ -854,8 +879,9 @@ def check_invariants(
         if (race, role, buffs) in bases and short(value, bases[(race, role, buffs)]):
             add(f"below the empty kit: {key} is worth {value!r}, the naked character {bases[(race, role, buffs)]!r}")
         if evidence == "strict" and ("wiki", buffs, role, setup, tier, race) in values:
-            wiki = values[("wiki", buffs, role, setup, tier, race)]
-            if short(wiki, value):
+            wiki_key = ("wiki", buffs, role, setup, tier, race)
+            wiki = values[wiki_key]
+            if short(wiki, value) and claimed(key, wiki_key):
                 add(f"strict above wiki: {key} is worth {value!r}, with wiki evidence {wiki!r}")
         if buffs == "own" and (evidence, "group", role, setup, tier, race) in values:
             group = values[(evidence, "group", role, setup, tier, race)]

@@ -2,7 +2,7 @@
 
 ``<results>/effects.json`` (beside ``items.json``; one for the whole release)::
 
-    {"version": 1, "data_release", "rules_version", "license", "attribution", "spells_us": SHA-256 of the client spell text, "cap": 50, "mass": {class: how much it fights by casting, 0 to 1},
+    {"version": 1, "data_release", "rules_version", "license", "attribution", "spells_us": SHA-256 of the client spell text, "cap": 50 (the learn limit: the highest level a spell of the lists is learned at), "mass": {class: how much it fights by casting, 0 to 1},
      "effects": [{"id": "e131", "n": name, "k": kind, "c": category, "m": magnitude, "u": unit, "q": cast level, "r": proc rate percent,
                   "x": [why it is unverified], "d": [[donor item key, access cost], ...], "f": {focus}}]}
 
@@ -135,7 +135,7 @@ def shared_document(built: Built) -> dict[str, Any]:
         rows.append(row)
     return {
         "version": VERSION, "data_release": built.data_release, "rules_version": built.rules_version, "license": built.license,
-        "attribution": built.attribution, "spells_us": built.spell_sha256, "cap": built.j.cap, "mass": {c: round(m, 4) for c, m in built.ctx.mass.items()}, "effects": rows,
+        "attribution": built.attribution, "spells_us": built.spell_sha256, "cap": built.j.learn_cap, "mass": {c: round(m, 4) for c, m in built.ctx.mass.items()}, "effects": rows,
     }  # fmt: skip
 
 

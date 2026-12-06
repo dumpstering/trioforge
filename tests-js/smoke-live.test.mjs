@@ -83,8 +83,8 @@ describe("parseArgs", () => {
   it("checks the live site, 5 trio pages and 5 item pages, as a preview, with the seed of the week, when it is given nothing", () => {
     const folder = join(tmpdir(), "a-folder-of-the-checks"); // (outside every work tree)
     const options = parseArgs([], now, { TRIOFORGE_CHECKS_DIR: folder });
-    expect(DEFAULT_BASE).toBe("https://trioforge.pages.dev");
-    expect(options).toMatchObject({ base: "https://trioforge.pages.dev", indexable: false, expectData: null, seed: 202642, trios: 5, items: 5, paceSeconds: 0, help: false });
+    expect(DEFAULT_BASE).toBe("https://trioforge.app");
+    expect(options).toMatchObject({ base: "https://trioforge.app", indexable: false, expectData: null, seed: 202642, trios: 5, items: 5, paceSeconds: 0, help: false });
     expect([TRIO_COUNT, ITEM_COUNT]).toEqual([5, 5]);
     expect(options.out).toBe(folder); // (the folder of the checks, outside every worktree: not the build folder of this one)
     expect(options.headersFile).toBe(HEADERS_FILE);
@@ -114,7 +114,7 @@ describe("parseArgs", () => {
   });
 
   it.each([
-    ["not an address", ["--base", "trioforge.pages.dev"]],
+    ["not an address", ["--base", "trioforge.app"]],
     ["a path", ["--base", "https://example.invalid/site/"]],
     ["a query", ["--base", "https://example.invalid/?a=1"]],
     ["a fragment", ["--base", "https://example.invalid/#x"]],
@@ -124,6 +124,14 @@ describe("parseArgs", () => {
   ])("refuses a --base that is %s", (_, argv) => {
     expect(() => parseArgs(argv, now)).toThrow(UsageError);
     expect(() => parseArgs(argv, now)).toThrow(/--base/);
+  });
+
+  it("names the site's address, https://trioforge.app, in the usage and in the line about a --base that is not an address, and still takes any other address, the old one included", () => {
+    expect(USAGE).toContain("the site (default https://trioforge.app)");
+    expect(() => parseArgs(["--base", "trioforge.app"], now)).toThrow("such as https://trioforge.app");
+    const old = `https://trioforge.${"pages"}.dev`; // (in pieces: no committed file holds the old address as a whole)
+    expect(parseArgs(["--base", old], now).base).toBe(old);
+    expect(parseArgs(["--base", "https://example.invalid"], now).base).toBe("https://example.invalid");
   });
 
   it.each([
@@ -1020,7 +1028,7 @@ describe("main, before a browser is needed", () => {
         response.end("no such file");
         return;
       }
-      response.writeHead(answer.status ?? 200, { "content-type": answer.type ?? "application/json" });
+      response.writeHead(answer.status ?? 200, { "content-type": answer.type ?? "application/json", ...(answer.location === undefined ? {} : { location: answer.location }) });
       response.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body));
     });
     await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -1075,6 +1083,9 @@ describe("main, before a browser is needed", () => {
   it.each([
     ["answers 500", { "/engine-manifest.json": { status: 500, body: "oops", type: "text/plain" } }, "/engine-manifest.json answered 500"],
     ["answers 404", {}, "/engine-manifest.json answered 404"],
+    ["redirects", { "/engine-manifest.json": { status: 301, body: "", type: "text/plain", location: "https://other.example/engine-manifest.json" } }, "/engine-manifest.json answered 301 and points to https://other.example/engine-manifest.json"],
+    ["redirects to a path of the site", { "/engine-manifest.json": { status: 308, body: "", type: "text/plain", location: "/new/engine-manifest.json" } }, "/engine-manifest.json answered 308 and points to /new/engine-manifest.json"],
+    ["redirects and says no place", { "/engine-manifest.json": { status: 302, body: "", type: "text/plain" } }, "/engine-manifest.json answered 302 and points nowhere"],
     ["is HTML", { "/engine-manifest.json": { body: "<html>Maintenance</html>", type: "text/html" } }, "/engine-manifest.json is not JSON"],
     ["lists no trios", { "/engine-manifest.json": { body: { trios: {}, items: { path: "/items.json" } } } }, "the manifest lists no trio"],
     ["has no list of trios", { "/engine-manifest.json": { body: { items: { path: "/items.json" } } } }, "the manifest has no list of trios"],
@@ -1306,7 +1317,7 @@ describe("main, before a browser is needed", () => {
       expect(isCounterRequest("https://static.cloudflareinsights.com/beacon.min.js")).toBe(true);
       expect(isCounterRequest("https://cloudflareinsights.com/cdn-cgi/rum")).toBe(true);
       expect(isCounterRequest("https://CloudflareInsights.com/x")).toBe(true);
-      for (const other of ["https://trioforge.pages.dev/assets/cloudflareinsights.js", "https://example.invalid/?u=cloudflareinsights.com", "https://evilcloudflareinsights.com/x", "not an address", ""]) {
+      for (const other of ["https://trioforge.app/assets/cloudflareinsights.js", "https://example.invalid/?u=cloudflareinsights.com", "https://evilcloudflareinsights.com/x", "not an address", ""]) {
         expect(isCounterRequest(other), other).toBe(false);
       }
     });

@@ -26,7 +26,6 @@ from trioforge.effects.judgment import Judgment
 from trioforge.sources import client_spells as cs
 
 __all__ = [
-    "DEFAULT_PATH",
     "FOCUS_KINDS",
     "SpellBook",
     "class_profile",
@@ -43,7 +42,6 @@ __all__ = [
     "spell_from_row",
 ]
 
-DEFAULT_PATH = Path(__file__).resolve().parents[3] / "derived" / "client" / "effect-spells.json"
 LIMIT_SPA = cs.LIMIT_SPA
 STACKING_SPA = cs.STACKING_SPA
 SELF = 6  # the target type of a spell cast on its caster
@@ -87,10 +85,14 @@ def spell_from_row(row: dict[str, Any], level: int) -> dict[str, Any]:
 
 
 class SpellBook:
-    """The rows of the derived spell file, found by name, and the spells every class gets up to the cap."""
+    """The rows of the derived spell file, found by name, and the spells every class learns up to the learn limit the file was made for.
 
-    def __init__(self, rows: list[dict[str, Any]], cap: int, source_sha256: str | None = None, derived_for: Iterable[str] | None = None) -> None:
-        self.cap = cap
+    The class spells are asked for at a **cast level** (:meth:`class_spells`): which spells there are is the learn limit's (``learn_cap``, the cap of the file), and what they are worth is the level the
+    character casts at."""
+
+    def __init__(self, rows: list[dict[str, Any]], learn_cap: int, source_sha256: str | None = None, derived_for: Iterable[str] | None = None) -> None:
+        #: the highest level a class learns a spell at that the file's class spells were selected for (the ``cap`` of the file)
+        self.learn_cap = learn_cap
         self.rows = rows
         #: the effect names of the catalog the file was derived for (:func:`trioforge.effects.derive.generate`), or None for a file made before the record
         self.derived_for: frozenset[str] | None = None if derived_for is None else frozenset(derived_for)
@@ -99,14 +101,20 @@ class SpellBook:
         for row in rows:
             if row["name"]:
                 self.by_name.setdefault(row["name"], []).append(row)
-        self._class_spells: list[dict[str, Any]] | None = None
+        self._class_spells: dict[int, list[dict[str, Any]]] = {}
 
     @classmethod
-    def load(cls, path: str | Path = DEFAULT_PATH) -> SpellBook:
-        """Read the derived file (``ValueError`` if it is not one)."""
+    def load(cls, path: str | Path, *, learn_cap: int) -> SpellBook:
+        """Read the derived file (``ValueError`` if it is not one, or if it was made for another learn limit than ``learn_cap``, the one the rules say: the file selects its class spells by it, and a file that
+        holds the spells of another limit would be taken for the spells a character knows)."""
         document = json.loads(Path(path).read_text(encoding="utf-8"))
         if not isinstance(document, dict) or not isinstance(document.get("spells"), list) or type(document.get("cap")) is not int:
             raise ValueError(f"{Path(path).name} is not a derived spell file for the effects layer")
+        if document["cap"] != learn_cap:
+            raise ValueError(
+                f"{Path(path).name} was derived for the spells learned at level {document['cap']} or below, but the learn limit of the rules is {learn_cap}: derive it again (python -m trioforge.effects.derive) "
+                "or give the rules the learn limit the file was made for"
+            )
         inputs = (document.get("provenance") or {}).get("inputs") or [{}]
         names = document.get("catalog_names")
         if names is not None and (not isinstance(names, list) or not all(isinstance(name, str) for name in names)):
@@ -129,13 +137,19 @@ class SpellBook:
                 f"the catalog names {len(missing)} effect names that effect-spells.json was not derived for ({shown}): derive it again (python -m trioforge.effects.derive)"
             )
 
-    def class_spells(self) -> list[dict[str, Any]]:
-        """Every spell some class gets at the cap or below, as records for a caster of the cap."""
-        if self._class_spells is None:
-            self._class_spells = [
-                spell_from_row(row, self.cap) for row in self.rows if row["lv"] and min(row["lv"].values()) <= self.cap
+    def check_learn_cap(self, j: Judgment) -> None:
+        """Refuse a judgment whose learn limit is not the one this book was made for (``ValueError``): the class spells of the book are the spells learned at its own limit, and a judgment that counts the spells of another
+        would read them as what a character knows. :meth:`load` makes the same check for the file; this is for a book made by hand."""
+        if self.learn_cap != j.learn_cap:
+            raise ValueError(f"the spell book holds the spells learned at level {self.learn_cap} or below, but the judgment's learn limit is {j.learn_cap}")
+
+    def class_spells(self, cast_level: int) -> list[dict[str, Any]]:
+        """Every spell some class learns at the learn limit of the file or below, as records for a caster of ``cast_level`` (one set of records for each cast level, kept)."""
+        if cast_level not in self._class_spells:
+            self._class_spells[cast_level] = [
+                spell_from_row(row, cast_level) for row in self.rows if row["lv"] and min(row["lv"].values()) <= self.learn_cap
             ]
-        return self._class_spells
+        return self._class_spells[cast_level]
 
 
 # ---- the category of a spell -------------------------------------------------------------------------------------------
@@ -472,10 +486,10 @@ def pick_spell(spells: list[dict[str, Any]], kind: str) -> tuple[dict[str, Any],
 
 
 def has_haste_buff(spells: list[dict[str, Any]], cls: str, j: Judgment) -> bool:
-    """Does the class have a haste buff for a player (at least ``min_pct`` percent, not pet-only) up to the cap?"""
+    """Does the class have a haste buff for a player (at least ``min_pct`` percent, not pet-only) learned up to the learn limit?"""
     for spell in spells:
         level = spell["levels"].get(cls)
-        if level is None or not 0 < level <= j.cap or spell["target"] == 14 or spell["beneficial"] not in (1, 2):
+        if level is None or not 0 < level <= j.learn_cap or spell["target"] == 14 or spell["beneficial"] not in (1, 2):
             continue
         c = classify_spell(spell, j)
         if c["category"] == "haste" and (c["magnitude"] or 0) >= j.haste_min_pct:
@@ -484,12 +498,12 @@ def has_haste_buff(spells: list[dict[str, Any]], cls: str, j: Judgment) -> bool:
 
 
 def class_profile(spells: list[dict[str, Any]], cls: str, j: Judgment) -> dict[str, Any]:
-    """Counts of what ``cls`` casts up to the cap, by category (all levels and the late ones)."""
+    """Counts of what ``cls`` has learned up to the learn limit, by category (all levels and the late ones)."""
     by: Counter[str] = Counter()
     by_late: Counter[str] = Counter()
     for spell in spells:
         level = spell["levels"].get(cls)
-        if level is None or not 0 < level <= j.cap:
+        if level is None or not 0 < level <= j.learn_cap:
             continue
         category = classify_spell(spell, j)["category"]
         by[category] += 1

@@ -83,7 +83,7 @@ def solver_scenario(scenario: grid.RobustScenario) -> Any:
         setup=scenario.setup,
         tier=scenario.tier,
         buffset=scenario.buffset,
-        options=scenario.options if scenario.options is not None else grid.BUILD_OPTIONS,
+        options=scenario.options if scenario.options is not None else grid.build_options(scenario.rules),
     )
 
 

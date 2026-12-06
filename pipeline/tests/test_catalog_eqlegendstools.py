@@ -99,13 +99,13 @@ def test_a_fetch_that_is_not_finished_stops_the_build(tmp_path, quests_file):  #
 
 
 def test_the_command_takes_the_option(tmp_path, quests_file, capsys, monkeypatch):  # noqa: F811
-    from test_catalog import CLIENT, RULES, make_wiki
+    from test_catalog import CLIENT, make_wiki, rules_without_reports
 
     wiki = make_wiki(tmp_path / "wiki", [WIKI_CHECKMATE])
     folder = snapshot(tmp_path)
     monkeypatch.setattr("trioforge.data.catalog.REPO_ROOT", REPO)
     code = main(["--wiki", str(wiki), "--client", str(CLIENT), "--eqlegendstools", str(folder), "--out", str(tmp_path / "out"), "--quests", str(quests_file),
-                 "--rules", str(RULES), "--date", DATE, "--workers", "0"])  # fmt: skip
+                 "--rules", str(rules_without_reports(tmp_path)), "--date", DATE, "--workers", "0"])  # fmt: skip
     assert code == 0 and "catalog: 2 items" in capsys.readouterr().out
     assert "rlt-worn-great-blade" in items_by_key(tmp_path / "out")
 
@@ -135,7 +135,7 @@ def test_a_page_the_reader_cannot_open_is_a_build_error_that_names_the_directory
 
 
 def test_a_new_item_with_no_class_line_is_left_out_and_the_build_says_so(tmp_path, quests_file, capsys, monkeypatch):  # noqa: F811
-    from test_catalog import CLIENT, RULES, make_wiki
+    from test_catalog import CLIENT, make_wiki, rules_without_reports
 
     classless = PAGES["worn-great-blade"].replace("<li>Class: WAR PAL SHD BER</li>", "")
     assert classless != PAGES["worn-great-blade"]
@@ -148,7 +148,7 @@ def test_a_new_item_with_no_class_line_is_left_out_and_the_build_says_so(tmp_pat
     wiki = make_wiki(tmp_path / "wiki-cli", [WIKI_CHECKMATE])
     monkeypatch.setattr("trioforge.data.catalog.REPO_ROOT", REPO)
     code = main(["--wiki", str(wiki), "--client", str(CLIENT), "--eqlegendstools", str(folder), "--out", str(tmp_path / "out-cli"), "--quests", str(quests_file),
-                 "--rules", str(RULES), "--date", DATE, "--workers", "0"])  # fmt: skip
+                 "--rules", str(rules_without_reports(tmp_path)), "--date", DATE, "--workers", "0"])  # fmt: skip
     shown = capsys.readouterr()
     assert code == 0 and "worn-great-blade" in shown.err and "class" in shown.err
 

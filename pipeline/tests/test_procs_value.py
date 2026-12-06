@@ -7,13 +7,14 @@ a proc the trio casts itself, 3/20; the share of a Dismiss or Banish, 7/20); the
 import dataclasses
 from fractions import Fraction
 
+import frozen
 import pytest
 
 from trioforge.effects import donors as dn
 from trioforge.effects import judgment, layer, score
 from trioforge.effects import spells as sp
 
-J = judgment.default()
+J = frozen.judgment()  # (the numbers of this file are written for level 50: the judgment of the frozen rules, whatever the live rules' level is)
 PPM = Fraction(57, 34)  # (200 / 170 + 1 / 2): procs a minute at the reference DEX with no Rate line
 LANDING = Fraction(17, 20)
 TRIO = ("WAR", "SHM", "ENC")
@@ -312,11 +313,9 @@ def test_with_the_data_of_today_every_ambiguous_proc_record_has_a_candidate_spel
     """The path above is not reached by the shipped data: the mark is made from the same-named spells of the book, so a record that has it has candidates. Held on the committed catalog
     and spell file, so that a change of either that makes the path reachable shows."""
     import json
-    from pathlib import Path
 
-    root = Path(__file__).resolve().parents[2]
-    items = json.loads((root / "derived" / "catalog.json").read_text(encoding="utf-8"))["items"]
-    book = sp.SpellBook.load(root / "derived" / "client" / "effect-spells.json")
+    items = json.loads(frozen.CATALOG.read_text(encoding="utf-8"))["items"]
+    book = frozen.spell_book()
     carriers = [item for item in items if item["evidence"]["level"] == "wiki" and item.get("effects")]
     effects, _ = dn.build_effects(carriers, book, J)
     ambiguous = [e for e in effects if dn.kind_of(e) == "proc" and "ambiguous" in (e.get("unverified") or ())]

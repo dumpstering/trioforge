@@ -13,6 +13,7 @@ import json
 import shutil
 from pathlib import Path
 
+import frozen
 import pytest
 from test_precompute import CATALOG, small_world, write_catalog
 
@@ -122,9 +123,9 @@ def with_close_races(tmp_path, close, **changes):
 
 
 def test_the_reader_takes_a_close_list_of_races_that_can_be_created_with_the_default_first(tmp_path):
-    results = data.load_trio(with_close_races(tmp_path, ["OGR", "TRL"]))
+    results = frozen.load_trio(with_close_races(tmp_path, ["OGR", "TRL"]))
     assert results.defaults.close_races == ("OGR", "TRL") and results.defaults.race == "OGR"
-    assert data.load_trio(with_close_races(tmp_path / "none", [])).defaults.close_races == ()
+    assert frozen.load_trio(with_close_races(tmp_path / "none", [])).defaults.close_races == ()
 
 
 @pytest.mark.parametrize(
@@ -139,13 +140,13 @@ def test_the_reader_takes_a_close_list_of_races_that_can_be_created_with_the_def
 )
 def test_the_reader_refuses_a_close_list_that_is_not_one_the_run_could_have_written(tmp_path, close, why):
     with pytest.raises(data.ResultsError, match=r"defaults\.json: close_races"):
-        data.load_trio(with_close_races(tmp_path, close))
+        frozen.load_trio(with_close_races(tmp_path, close))
 
 
 def test_the_reader_refuses_a_default_race_that_cannot_be_created(tmp_path):
     folder = with_close_races(tmp_path, [], race="ELF", runner_up_race="OGR")  # the race with the best value of the fixture, which cannot be created
     with pytest.raises(data.ResultsError, match=r"defaults\.json: race: .*cannot be created"):
-        data.load_trio(folder)
+        frozen.load_trio(folder)
 
 
 def test_the_close_percent_of_the_default_race_has_no_default_wherever_the_race_is_picked():

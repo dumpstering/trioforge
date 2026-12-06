@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 
 import pytest
+import frozen
 from kits_fixture import PLATE, base_items, item, items_document, make_results, row
 
 from trioforge import rules as rules_module
@@ -28,7 +29,7 @@ from trioforge.model.items import SLOT_INSTANCES, at_tier
 
 @pytest.fixture(scope="module")
 def rules():
-    return rules_module.load()
+    return frozen.rules()
 
 
 def test_a_trio_is_three_classes_in_class_order_from_any_spelling():
@@ -87,7 +88,7 @@ def test_the_kit_of_a_role_and_tier_is_the_default_race_at_the_best_setup(tmp_pa
         },
         race="HUM",
     )
-    results = Results(root, rules=rules_module.load())
+    results = Results(root, rules=frozen.rules())
     kits = results.kits("PAL-MNK-ENC")
     assert [(k.role, k.tier, k.setup, k.race, k.value) for k in kits] == [("tank", 4, "dw", "HUM", 150.0), ("tank", 10, "2h", "HUM", 100.0)]
     keys = {r.name: r.key for r in results.table.records.values()}
@@ -99,13 +100,13 @@ def test_a_tie_of_value_goes_to_the_setup_the_shard_lists_first(tmp_path):
         tmp_path,
         {"pal-mnk-enc": [row("tank", 4, {}, setup="dw", value=50.0), row("tank", 4, {}, setup="2h", value=50.0), row("tank", 4, {}, setup="1h-shield", value=50.0)]},
     )
-    (kit,) = Results(root, rules=rules_module.load()).kits("pal-mnk-enc")
+    (kit,) = Results(root, rules=frozen.rules()).kits("pal-mnk-enc")
     assert kit.setup == "dw"
 
 
 def test_another_race_can_be_asked_for_and_the_default_stays_the_default(tmp_path):
     root = _results(tmp_path, {"pal-mnk-enc": [row("tank", 4, {}, race="HUM", value=1.0), row("tank", 4, {}, race="OGR", value=2.0, setup="dw")]})
-    results = Results(root, rules=rules_module.load())
+    results = Results(root, rules=frozen.rules())
     assert [k.race for k in results.kits("pal-mnk-enc")] == ["HUM"]
     assert [(k.race, k.setup) for k in results.kits("pal-mnk-enc", "ogr")] == [("OGR", "dw")]
     assert results.kits("pal-mnk-enc", "ERU") == []
@@ -116,7 +117,7 @@ def test_roles_come_in_the_order_of_the_shard_and_tiers_ascending(tmp_path):
         tmp_path,
         {"pal-mnk-enc": [row("balanced", 10, {}), row("tank", 0, {}), row("balanced", 0, {}), row("tank", 10, {}), row("melee", 4, {})]},
     )
-    kits = Results(root, rules=rules_module.load()).kits("pal-mnk-enc")
+    kits = Results(root, rules=frozen.rules()).kits("pal-mnk-enc")
     assert [(k.role, k.tier) for k in kits] == [("balanced", 0), ("balanced", 10), ("tank", 0), ("tank", 10), ("melee", 4)]
 
 
@@ -126,7 +127,7 @@ def test_a_kit_carries_its_places_totals_and_soft_cap(tmp_path):
         {"pal-mnk-enc": [row("tank", 4, {"HEAD": "Vlorn Helm", "ANY2": "Moonstud"}, totals={"ac": 410, "fire": 33, "magic": 5})]},
         softcap=403,
     )
-    results = Results(root, rules=rules_module.load())
+    results = Results(root, rules=frozen.rules())
     (kit,) = results.kits("pal-mnk-enc")
     keys = {r.name: r.key for r in results.table.records.values()}
     assert kit.places[PLACE_NAMES.index("HEAD")] == keys["Vlorn Helm"]
@@ -137,7 +138,7 @@ def test_a_kit_carries_its_places_totals_and_soft_cap(tmp_path):
 
 
 def test_a_trio_the_folder_lacks_has_no_kit(tmp_path):
-    results = Results(_results(tmp_path, {"pal-mnk-enc": [row("tank", 4, {})]}), rules=rules_module.load())
+    results = Results(_results(tmp_path, {"pal-mnk-enc": [row("tank", 4, {})]}), rules=frozen.rules())
     assert results.kits("war-clr-pal") == []
     assert results.trios() == [("PAL", "MNK", "ENC")]
 
@@ -212,14 +213,14 @@ def test_a_missing_file_is_named_in_the_error(tmp_path, missing):
     target = root / missing if missing == "items.json" else root / "pal-mnk-enc" / missing
     target.unlink()
     with pytest.raises(ResultsError, match=missing):
-        list(Results(root, rules=rules_module.load()).all_kits())
+        list(Results(root, rules=frozen.rules()).all_kits())
 
 
 def test_a_shard_that_is_not_json_is_an_error_that_names_the_file(tmp_path):
     root = _results(tmp_path, {"pal-mnk-enc": [row("tank", 4, {})]})
     (root / "pal-mnk-enc" / "wiki-own.json").write_text("{not json", encoding="utf-8")
     with pytest.raises(ResultsError, match="wiki-own.json"):
-        Results(root, rules=rules_module.load()).kits("pal-mnk-enc")
+        Results(root, rules=frozen.rules()).kits("pal-mnk-enc")
 
 
 def test_a_shard_with_other_places_is_refused(tmp_path):
@@ -229,7 +230,7 @@ def test_a_shard_with_other_places_is_refused(tmp_path):
     shard["places"] = shard["places"][:-1]
     path.write_text(json.dumps(shard), encoding="utf-8")
     with pytest.raises(ResultsError, match="22"):
-        Results(root, rules=rules_module.load()).kits("pal-mnk-enc")
+        Results(root, rules=frozen.rules()).kits("pal-mnk-enc")
 
 
 def test_a_shard_with_a_missing_field_is_an_error_not_a_crash(tmp_path):
@@ -239,7 +240,7 @@ def test_a_shard_with_a_missing_field_is_an_error_not_a_crash(tmp_path):
     del shard["totals"]
     path.write_text(json.dumps(shard), encoding="utf-8")
     with pytest.raises(ResultsError, match="wiki-own.json"):
-        Results(root, rules=rules_module.load()).kits("pal-mnk-enc")
+        Results(root, rules=frozen.rules()).kits("pal-mnk-enc")
 
 
 def test_a_shard_that_wears_an_item_the_table_lacks_is_an_error_not_a_crash(tmp_path):
@@ -247,7 +248,7 @@ def test_a_shard_that_wears_an_item_the_table_lacks_is_an_error_not_a_crash(tmp_
     table = json.loads((root / "items.json").read_text(encoding="utf-8"))
     table["items"] = [record for record in table["items"] if record["name"] != "Vlorn Helm"]
     (root / "items.json").write_text(json.dumps(table), encoding="utf-8")
-    results = Results(root, rules=rules_module.load())
+    results = Results(root, rules=frozen.rules())
     with pytest.raises(ResultsError, match="pal-mnk-enc.*items.json"):
         results.kits("pal-mnk-enc")
     with pytest.raises(ResultsError, match="items.json"):
@@ -290,37 +291,37 @@ def test_a_shard_whose_totals_lack_a_key_the_checks_read_is_an_error_that_names_
     shard["totals"] = [[v for n, v in enumerate(vector) if n != at] for vector in shard["totals"]]
     path.write_text(json.dumps(shard), encoding="utf-8")
     with pytest.raises(ResultsError, match=r"wiki-own.json.*\bac\b"):
-        Results(root, rules=rules_module.load()).kits("pal-mnk-enc")
+        Results(root, rules=frozen.rules()).kits("pal-mnk-enc")
 
 
 def test_the_rules_the_results_were_made_with_are_compared_with_the_rules_of_the_checkout(tmp_path):
-    same = Results(_results(tmp_path / "a", {"pal-mnk-enc": [row("tank", 4, {})]}), rules=rules_module.load())
+    same = Results(_results(tmp_path / "a", {"pal-mnk-enc": [row("tank", 4, {})]}), rules=frozen.rules())
     assert same.rules_mismatch() is None
-    other = Results(_results(tmp_path / "b", {"pal-mnk-enc": [row("tank", 4, {})]}, rules_version="1999-01-01"), rules=rules_module.load())
-    assert other.rules_mismatch() == ("1999-01-01", rules_module.load().version)
+    other = Results(_results(tmp_path / "b", {"pal-mnk-enc": [row("tank", 4, {})]}, rules_version="1999-01-01"), rules=frozen.rules())
+    assert other.rules_mismatch() == ("1999-01-01", frozen.rules().version)
 
 
 def test_a_trio_whose_default_race_has_no_scenario_is_listed_as_unread_after_the_kits_are_read(tmp_path):
     root = _results(tmp_path, {"pal-mnk-enc": [row("tank", 4, {})], "war-clr-pal": [row("tank", 4, {}, race="OGR")]})  # the default race is HUM
-    results = Results(root, rules=rules_module.load())
+    results = Results(root, rules=frozen.rules())
     assert [k.slug for k in results.all_kits()] == ["pal-mnk-enc"]
     assert results.unread == ["war-clr-pal"]
 
 
 def test_a_folder_that_is_not_a_results_folder_is_refused(tmp_path):
     with pytest.raises(ResultsError, match="not a folder"):
-        Results(tmp_path / "nowhere", rules=rules_module.load())
+        Results(tmp_path / "nowhere", rules=frozen.rules())
     (tmp_path / "empty").mkdir()
     (tmp_path / "empty" / "items.json").write_text(json.dumps(items_document(base_items())), encoding="utf-8")
     with pytest.raises(ResultsError, match="trio"):
-        Results(tmp_path / "empty", rules=rules_module.load())
+        Results(tmp_path / "empty", rules=frozen.rules())
 
 
 def test_an_item_table_that_is_not_one_is_refused(tmp_path):
     root = _results(tmp_path, {"pal-mnk-enc": [row("tank", 4, {})]})
     (root / "items.json").write_text(json.dumps({"items": "no"}), encoding="utf-8")
     with pytest.raises(ResultsError, match="items.json"):
-        Results(root, rules=rules_module.load())
+        Results(root, rules=frozen.rules())
 
 
 def test_a_plate_class_list_is_read_as_the_five_classes(rules):

@@ -14,7 +14,7 @@ import pytest
 
 from trioforge.data import races as races_module
 from trioforge.data.jsonio import load_strict
-from trioforge.site import content
+from trioforge.site import content, view
 from trioforge.sources import eqlwiki, racials
 
 REPO = Path(__file__).resolve().parents[2]
@@ -388,6 +388,51 @@ def test_the_races_snapshots_never_sit_where_the_item_tests_look_for_the_latest_
     """pipeline/tests/test_catalog.py takes the last ``sources/eqlwiki/*/manifest.json`` for the pull of items: a race snapshot filed beside the item pulls would be taken for one."""
     for manifest in sorted((REPO / "sources" / "eqlwiki").glob("*/manifest.json")):
         assert json.loads(manifest.read_text(encoding="utf-8"))["category"] == "Category:Items", manifest.parent.name
+
+
+# ---- the committed file holds what the page looks up --------------------------------------------------------------------------------
+
+
+def page_looks_up_the_scored_racials(loaded: content.Racials) -> None:
+    """The lookup of the page, made on ``loaded`` with the rules a build takes (the live ones) by the page's own code (``view._racial_rows``: the racials of the race in the file, each matched to
+    ``view.SCORED_RACIALS`` by its exact name, and a ValueError when a scored one is not among them): every scored racial of every race that names one must come back as a row the page labels scored."""
+    book = content.load_rulebook(REPO / "rules" / "rules.json")
+    for race in sorted({race for race, _ in view.SCORED_RACIALS}):
+        rows = view._racial_rows(race, book, loaded, f"the racials of {race}", set())
+        for scored_race, name in sorted(view.SCORED_RACIALS):
+            if scored_race == race:
+                assert [row.scored for row in rows if row.name == name] == [True], f"the page does not find {name!r} of {race} among the racials of the file, or does not label it scored"
+
+
+def test_the_committed_file_holds_every_racial_the_page_scores_by_the_name_the_page_looks_it_up_by():
+    """(live on purpose: the racial abilities a release build shows are this file's.) For each race that ``view.SCORED_RACIALS`` names a racial of, the file holds that racial by that exact name."""
+    assert view.SCORED_RACIALS and {race for race, _ in view.SCORED_RACIALS} <= set(races_module.RACE_NAMES)
+    page_looks_up_the_scored_racials(content.load_racials(COMMITTED))
+
+
+#: how a row of the committed file can come to be one the page does not find: the wiki words it another way, in another case, with a space more, or the page no longer lists it
+EDITS = {
+    "reworded": lambda name: f"Raised {name}",
+    "other case": lambda name: name.swapcase(),
+    "a space more": lambda name: f"{name} ",
+    "dropped": lambda name: None,
+}
+
+
+@pytest.mark.parametrize("edit", list(EDITS))
+@pytest.mark.parametrize(("race", "name"), sorted(view.SCORED_RACIALS))
+def test_the_check_of_the_committed_file_is_red_when_a_scored_racial_is_renamed_or_gone(tmp_path, race, name, edit):
+    """The check above can fail: the same file, made in the test (the committed one is never touched), with the row of the scored racial changed, is a file the page does not find it in."""
+    edited = copy.deepcopy(load_strict(COMMITTED))
+    row = next(r for r in edited["racials"] if r["race"] == race and r["name"] == name)
+    changed = EDITS[edit](name)
+    if changed is None:
+        edited["racials"].remove(row)
+    else:
+        row["name"] = changed
+    loaded = content.load_racials(write_doc(tmp_path, edited))  # (a file the reader accepts: it is the page that does not find the racial)
+    with pytest.raises(ValueError, match="has no racial"):
+        page_looks_up_the_scored_racials(loaded)
 
 
 # ---- the licence file credits them --------------------------------------------------------------------------------------------------

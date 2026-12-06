@@ -14,11 +14,11 @@ from __future__ import annotations
 import itertools
 import json
 from fractions import Fraction as F
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+import frozen
 from solver_helpers import Space, legal, make_item
 from trioforge.classes import CLASS_CODES
 from trioforge.model import formulas as fm
@@ -26,17 +26,14 @@ from trioforge.model import roles, weapons
 from trioforge.model.formulas import EvalProfile, PoolSpec, evaluate
 from trioforge.model.items import SLOT_INSTANCES, WeaponVec
 from trioforge.model.profile import Profile, make_profile
-from trioforge.model.tables import load
-from trioforge.rules import load as load_rules
 from trioforge.solver.haste import solve_scenario
 from trioforge.solver.model import BuildOptions, build_milp
 from trioforge.solver.prune import fit_groups, prune
 from trioforge.solver.solve import solve
 
-REPO = Path(__file__).resolve().parents[2]
-TABLES = load()
-RULES = load_rules()
-RAW = json.loads((REPO / "rules" / "rules.json").read_text(encoding="utf-8"))
+TABLES = frozen.tables()  # (these tests state facts of level 50: the frozen world's tables and rules)
+RULES = frozen.rules()
+RAW = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
 
 #: the classes that may use a bow in the catalog (a test of the real catalog below says so); a trio of the others has no bow class
 BOW_CLASSES = {"WAR", "PAL", "RNG", "SHD", "ROG"}
@@ -347,9 +344,6 @@ def test_a_bow_a_race_cannot_wear_does_not_make_the_setup():
     assert "ranged" not in make_profile("HUM", trio, 50, "tank", None, None, TABLES, items=[narrow]).setups
 
 
-TABLES = load()
-
-
 # ---- the builder and the solver -------------------------------------------------------------------------------------
 
 
@@ -515,9 +509,9 @@ def test_the_placement_test_sees_the_fault_it_guards_against(monkeypatch):
 def test_the_effects_layer_reads_the_ranged_role_as_a_melee_role_with_the_ranged_template():
     """The exalt file of a trio is made for every role it is offered, so the layer must know the new one: a Ranger is a melee class, and the mana and attack weights of the
     role come from its own template."""
-    from trioforge.effects import judgment, layer
+    from trioforge.effects import layer
 
-    j = judgment.default()
+    j = frozen.judgment()  # (the template of the frozen rules: level 50)
     classes = ["RNG", "CLR", "WIZ"]
     off = j.score_shape["off_role_class"]
     assert layer.role_weights("ranged", classes, j) == {"RNG": 1.0, "CLR": off, "WIZ": off} == layer.role_weights("melee", classes, j)

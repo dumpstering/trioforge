@@ -35,6 +35,7 @@ from test_privacy_helpers import git as run_git
 from test_release_assemble import make_junction
 from test_site_build import reindex
 
+from trioforge import rules as rules_module
 from trioforge.data.jsonio import load_strict
 from trioforge.effects import files as effects_files
 from trioforge.precompute import assemble, release, shards
@@ -42,6 +43,9 @@ from trioforge.precompute.assemble import ReleaseRefused
 
 REPO = Path(__file__).resolve().parents[2]
 PIPELINE = REPO / "pipeline"
+#: the level of the live rules, which the grids of these tests are run at (a release is made from the live files: its bundle is ``engine-l<LEVEL>.json``), and another level for the cases of a bundle of a level no shard is of
+LEVEL = rules_module.load().get("level.current")
+OTHER = 50 if LEVEL != 50 else 55
 TRIOS = ("brd-bst-ber", "brd-rog-ber")  # the Melee damage build alone
 CHUNKS = 24  # the chunks of each: strict (2 setups: 2h and dw) and wiki (2 setups: the Melee damage build never takes a shield) x buff sets (2) x tiers (3)
 TAG = "data-2026-10-17"
@@ -61,6 +65,7 @@ def make_world(directory: Path) -> SimpleNamespace:
     root = directory
     small_world(root)
     catalog = write_catalog(root / "derived" / "catalog.json")
+    (root / "rules" / "held.json").write_text(json.dumps({"version": "2026-12-04", "zones": [], "items": []}), encoding="utf-8")  # (a release is refused without the list: this world holds nothing)
     privacy_files(root)
     key = write_key_file(root / "keys")
     for name in ("build", "releases", "reports"):
@@ -117,7 +122,7 @@ def test_the_grid_is_run_in_a_pool_of_processes_and_every_trio_has_its_files(wor
     for outcome in world.outcomes:
         assert outcome.status == "done" and outcome.violations == [] and outcome.chunks == CHUNKS and outcome.scenarios == CHUNKS * 2
         folder = world.results / outcome.slug
-        assert {p.name for p in folder.glob("*.json")} == {"strict-own.json", "strict-group.json", "wiki-own.json", "wiki-group.json", "defaults.json", "robust.json", "engine-l50.json"}
+        assert {p.name for p in folder.glob("*.json")} == {"strict-own.json", "strict-group.json", "wiki-own.json", "wiki-group.json", "defaults.json", "robust.json", f"engine-l{LEVEL}.json"}
         assert (folder / "runnerups" / "melee.json").is_file() and (folder / "chunks" / release.MARKER).is_file()
     assert (world.results / "items.json").is_file()
 
@@ -281,32 +286,32 @@ def test_a_precompute_prints_counts_and_never_an_item(world, tmp_path):
 
 
 def test_every_trio_of_the_grid_present_complete_and_at_its_scope_passes(world, tmp_path):
-    facts = release.check_grid(shipped(world, tmp_path), TRIOS)
+    facts = release.check_grid(shipped(world, tmp_path), TRIOS, tables_root=world.root)
     assert [f.slug for f in facts] == list(TRIOS)
     for fact in facts:
-        assert fact.tiers == (0, 4, 10) and fact.roles == ("melee",) and fact.levels == (50,) and fact.data_tag == "data-2030-01-02" and fact.level == 50
+        assert fact.tiers == (0, 4, 10) and fact.roles == ("melee",) and fact.levels == (LEVEL,) and fact.data_tag == "data-2030-01-02" and fact.level == LEVEL
         assert fact.chunks == CHUNKS  # the views the parity suite draws its sample from
 
 
 def test_a_missing_trio_is_refused_by_name(world, tmp_path):
     folder = shipped(world, tmp_path)
     with pytest.raises(ReleaseRefused, match=r"missing.*clr-dru-enc|clr-dru-enc.*missing"):
-        release.check_grid(folder, [*TRIOS, "clr-dru-enc"])
+        release.check_grid(folder, [*TRIOS, "clr-dru-enc"], tables_root=world.root)
     shutil.rmtree(folder / TRIOS[1])
     with pytest.raises(ReleaseRefused, match=TRIOS[1]):
-        release.check_grid(folder, TRIOS)
+        release.check_grid(folder, TRIOS, tables_root=world.root)
 
 
 def test_a_trio_with_a_result_file_gone_is_missing_too(world, tmp_path):
     folder = shipped(world, tmp_path)
     (folder / TRIOS[0] / "wiki-group.json").unlink()
     with pytest.raises(ReleaseRefused, match=rf"{TRIOS[0]}.*(missing|wiki-group)"):
-        release.check_grid(folder, TRIOS)
+        release.check_grid(folder, TRIOS, tables_root=world.root)
 
 
 def test_many_missing_trios_are_counted_and_the_first_few_named(world, tmp_path):
     with pytest.raises(ReleaseRefused, match=r"558 trios") as raised:
-        release.check_grid(shipped(world, tmp_path), assemble.grid_trios())
+        release.check_grid(shipped(world, tmp_path), assemble.grid_trios(), tables_root=world.root)
     assert "war-clr-pal" in str(raised.value) and "more" in str(raised.value)
 
 
@@ -318,7 +323,7 @@ def test_a_partial_trio_is_refused(world, tmp_path):
     shutil.copytree(partial.results / TRIOS[0], folder / TRIOS[0], ignore=shutil.ignore_patterns("chunks"))
     # (the narrowed run is a run of the real tables with two of their fifteen races: its files say so)
     with pytest.raises(ReleaseRefused, match=rf"{TRIOS[0]}.*partial"):
-        release.check_grid(folder, TRIOS)
+        release.check_grid(folder, TRIOS, tables_root=world.root)
 
 
 def test_a_trio_at_another_scope_than_a_full_run_of_it_is_refused(world, tmp_path):
@@ -328,30 +333,30 @@ def test_a_trio_at_another_scope_than_a_full_run_of_it_is_refused(world, tmp_pat
     shutil.rmtree(folder / TRIOS[0])
     shutil.copytree(other.results / TRIOS[0], folder / TRIOS[0], ignore=shutil.ignore_patterns("chunks"))
     with pytest.raises(ReleaseRefused, match=rf"{TRIOS[0]}.*needs \+0, \+4, \+10"):
-        release.check_grid(folder, TRIOS)
+        release.check_grid(folder, TRIOS, tables_root=world.root)
 
 
 def test_the_scope_of_a_trio_can_be_named_for_a_sample(world, tmp_path):
     folder = shipped(world, tmp_path)
-    release.check_grid(folder, TRIOS, scopes={TRIOS[0]: (0, 4, 10)})
+    release.check_grid(folder, TRIOS, tables_root=world.root, scopes={TRIOS[0]: (0, 4, 10)})
     with pytest.raises(ReleaseRefused, match=TRIOS[0]):
-        release.check_grid(folder, TRIOS, scopes={TRIOS[0]: (0, 4)})
+        release.check_grid(folder, TRIOS, tables_root=world.root, scopes={TRIOS[0]: (0, 4)})
 
 
 def test_a_file_the_site_build_cannot_read_is_refused_with_its_name(world, tmp_path):
     folder = shipped(world, tmp_path)
     edit(folder / TRIOS[0] / "defaults.json", lambda d: d.pop("race"))
     with pytest.raises(ReleaseRefused, match=rf"{TRIOS[0]}.*defaults\.json"):
-        release.check_grid(folder, TRIOS)
+        release.check_grid(folder, TRIOS, tables_root=world.root)
 
 
 def test_trios_of_other_data_than_each_other_are_refused(world, tmp_path):
     folder = shipped(world, tmp_path)
-    for name in ("strict-own", "strict-group", "wiki-own", "wiki-group", "defaults", "robust", "runnerups/melee", "runnerups/index", "engine-l50"):
+    for name in ("strict-own", "strict-group", "wiki-own", "wiki-group", "defaults", "robust", "runnerups/melee", "runnerups/index", f"engine-l{LEVEL}"):
         edit(folder / TRIOS[1] / f"{name}.json", lambda d: d.update(data_release="data-2030-01-03"))
     reindex(folder / TRIOS[1] / "runnerups")
     with pytest.raises(ReleaseRefused, match=r"one data release") as raised:
-        release.check_grid(folder, TRIOS)
+        release.check_grid(folder, TRIOS, tables_root=world.root)
     assert TRIOS[0] in str(raised.value) and TRIOS[1] in str(raised.value) and "data-2030-01-03" in str(raised.value)
 
 
@@ -376,6 +381,18 @@ def set_value(folder: Path, name: str, race: str, tier: int, value: float, *, sl
         row[5] = value
 
     edit(folder / slug / f"{name}.json", change)
+
+
+def made_with_the_rule_off(folder: Path) -> None:
+    """Make the shards of a copy of the results say that no build was held to the rule ``haste.wear_best`` (no ``wear_best_haste`` in their build options). This world is made at the live level with the rule on, so its Melee rows are held, and for a held
+    build the release does not claim that strict is worth no more than wiki (a shard holds no spell haste or worn haste to compare); the tests of that claim ask it of the shards of a run that held nothing."""
+
+    def change(document):
+        document["build_options"].pop("wear_best_haste", None)
+
+    for slug in TRIOS:
+        for name in shards.SHARD_NAMES:
+            edit(folder / slug / name, change)
 
 
 def value_of(folder: Path, name: str, race: str, tier: int, *, slug: str = TRIOS[0], role: str = "melee", setup: str = "dw") -> float:
@@ -405,6 +422,7 @@ def test_a_value_below_the_naked_character_refuses_the_release(world, tmp_path):
 
 def test_strict_may_never_be_worth_more_than_wiki(world, tmp_path):
     folder = shipped(world, tmp_path)
+    made_with_the_rule_off(folder)
     set_value(folder, "strict-own", "OGR", 4, value_of(folder, "wiki-own", "OGR", 4) + 5.0)
     with pytest.raises(ReleaseRefused, match="strict above wiki"):
         release.check_invariants(folder, TRIOS)
@@ -436,6 +454,7 @@ def test_a_violation_the_run_itself_found_refuses_the_release(world, tmp_path):
 
 def test_a_rounding_unit_of_a_shard_is_no_violation_and_more_than_one_is(world, tmp_path):
     folder = shipped(world, tmp_path)
+    made_with_the_rule_off(folder)
     for buffs in ("own", "group"):  # (the strict shards of a release hold the naked-plus-buffs kits: bring them up to wiki's values, so that only the rounding is tried)
         for tier in (0, 4, 10):
             set_value(folder, f"strict-{buffs}", "OGR", tier, value_of(folder, f"wiki-{buffs}", "OGR", tier))
@@ -457,7 +476,7 @@ def test_every_bundle_is_the_one_exported_from_the_catalog_and_follows_the_shard
 
 
 def test_wiki_is_the_one_evidence_level_of_a_release_the_strict_shards_hold_no_pool_and_the_melee_build_has_no_shield_at_either(world):
-    bundle = load(world.results / TRIOS[0] / "engine-l50.json")
+    bundle = load(world.results / TRIOS[0] / f"engine-l{LEVEL}.json")
     shard = load(world.results / TRIOS[0] / "strict-own.json")
     assert shard["flags"] == ["strict pool empty"] and shard["pool"] == 0
     setups = bundle["roles"]["melee"]["setups_by_evidence"]
@@ -474,7 +493,7 @@ def test_a_bundle_whose_strict_setups_are_not_the_shard_headers_is_refused(world
 
 def test_a_bundle_that_is_not_what_the_exporter_writes_from_that_catalog_is_refused(world, tmp_path):
     folder = shipped(world, tmp_path)
-    edit(folder / TRIOS[1] / "engine-l50.json", lambda b: b["constants"].update(hp_pool_constant="1/1"))
+    edit(folder / TRIOS[1] / f"engine-l{LEVEL}.json", lambda b: b["constants"].update(hp_pool_constant="1/1"))
     with pytest.raises(ReleaseRefused, match=TRIOS[1]) as raised:
         release.check_bundles(folder, TRIOS, catalog=world.catalog, tables_root=world.root)
     assert "exporter" in str(raised.value)
@@ -895,8 +914,8 @@ def test_what_the_asset_holds(world, tmp_path):
     assert not [n for n in names if "chunk" in n or "seen" in n or "catalog" in n or n.endswith(".tmp")]
     assert inside["trios"] == {slug: [0, 4, 10] for slug in sorted(TRIOS)} and inside["trial"] is False and inside["release"] == TAG
     assert inside["catalog_date"] == "2030-01-02" and inside["catalog_sha256"] == hashlib.sha256(copy.catalog.read_bytes()).hexdigest()
-    assert inside["code_hash"] == assemble.code_hash() and inside["level"] == 50 and inside["rules_version"]
-    assert inside["evidence"]["w9014"] == "wiki" and inside["evidence"]["w9004"] == "wiki" and inside["rules"]["level.current"]["value"] == 50
+    assert inside["code_hash"] == assemble.code_hash() and inside["level"] == LEVEL and inside["rules_version"]
+    assert inside["evidence"]["w9014"] == "wiki" and inside["evidence"]["w9004"] == "wiki" and inside["rules"]["level.current"]["value"] == LEVEL
     assert "strict" not in set(inside["evidence"].values())  # (wiki is the one evidence level of a release)
     assert inside["solver"]["canonical"] is True and "highs" in inside["solver"]
     assert all("fingerprint" not in body.lower() and "seen-in-game" not in body for body in text.values())
@@ -1105,7 +1124,7 @@ def test_the_build_is_refused_up_front_for_a_bad_tag_a_spent_tag_and_a_missing_i
 
 def test_a_bundle_and_an_item_table_made_from_other_inputs_are_refused(world, tmp_path):
     folder = shipped(world, tmp_path)
-    edit(folder / TRIOS[0] / "engine-l50.json", lambda b: b.update(inputs="00" * 32))
+    edit(folder / TRIOS[0] / f"engine-l{LEVEL}.json", lambda b: b.update(inputs="00" * 32))
     with pytest.raises(ReleaseRefused, match=rf"{TRIOS[0]}.*same inputs"):
         release.check_bundles(folder, TRIOS, catalog=world.catalog, tables_root=world.root)
 
@@ -1543,10 +1562,10 @@ def test_a_number_of_parity_processes_that_is_wrong_is_refused_before_the_first_
 def test_a_bundle_of_another_level_does_not_make_the_views_of_a_trio_count_twice(world, tmp_path):
     folder = shipped(world, tmp_path)
     for slug in TRIOS:
-        shutil.copyfile(folder / slug / "engine-l50.json", folder / slug / "engine-l55.json")  # a bundle of a level that no shard is of
-        edit(folder / slug / "engine-l55.json", lambda bundle: bundle.update(level=55))
-    facts = release.check_grid(folder, TRIOS)
-    assert [f.levels for f in facts] == [(50, 55), (50, 55)]
+        shutil.copyfile(folder / slug / f"engine-l{LEVEL}.json", folder / slug / f"engine-l{OTHER}.json")  # a bundle of a level that no shard is of
+        edit(folder / slug / f"engine-l{OTHER}.json", lambda bundle: bundle.update(level=OTHER))
+    facts = release.check_grid(folder, TRIOS, tables_root=world.root)
+    assert [f.levels for f in facts] == [tuple(sorted((LEVEL, OTHER)))] * 2
     assert [f.chunks for f in facts] == [CHUNKS, CHUNKS]  # the views of the four shards, each counted once, at its own level
     assert release.parity_stride_limit(facts) == CHUNKS
 
@@ -1654,6 +1673,34 @@ def test_the_rules_and_the_catalog_are_read_once_at_the_start(world, tmp_path, m
     monkeypatch.setattr(release, "_rules_snapshot", lambda root: (count.append(1), real(root))[1])
     _, result, _ = build(world, tmp_path)
     assert count == [1] and result.pointer is not None
+
+
+def test_the_build_options_of_release_json_come_from_the_rules_read_at_the_start(world, tmp_path, monkeypatch):
+    """Everything release.json says comes from the values read at the start, and the rules it embeds are the rules of the start. The options of the builder that it records (``build_options``, with the builds the rule ``haste.wear_best`` holds)
+    were worked out from the rules file read once more at the end, so a file that changed after the checks of the start (the parity run is the last step before the document, and here it is the one that edits the file) gave a document that said
+    one thing in its rules and another in its options. The release is refused for the change in the end (the check just before the packing), and the document that was being made says what the start said."""
+    from trioforge.precompute import grid
+
+    copy = clone(world, tmp_path)
+    rules_file = copy.root / "rules" / "rules.json"
+    at_start = grid.build_info(rules_module.load(rules_file))
+    assert at_start.get("wear_best_haste"), "the rule is on in the rules of this world: its builds are in the options"
+    made = []
+    real = assemble.release_document
+    monkeypatch.setattr(assemble, "release_document", lambda **kwargs: (made.append(kwargs), real(**kwargs))[1])
+
+    def switch_the_rule_off(document):
+        next(rule for rule in document["rules"] if rule["id"] == "haste.wear_best")["value"] = False
+
+    def parity_that_edits_the_rules(folder, sample, files):
+        edit(rules_file, switch_the_rule_off)
+        return pass_parity(folder, sample, files)
+
+    with pytest.raises(ReleaseRefused, match=r"code changed while the build ran.*again"):
+        build(world, tmp_path, parity_runner=parity_that_edits_the_rules)
+    assert grid.build_info(rules_module.load(rules_file)) != at_start and "wear_best_haste" not in grid.build_info(rules_module.load(rules_file))  # (the edit is one the options see)
+    assert len(made) == 1 and made[0]["build_options"] == at_start and made[0]["rules"]["haste.wear_best"]["value"] is True
+    nothing_left(tmp_path / "w")
 
 
 @pytest.mark.parametrize("target", ["rules", "catalog"])

@@ -26,6 +26,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import engine_fixture
 from engine_fixture import REPO, SLUG, catalog
 
 RESULTS = REPO / "fixtures" / "site" / "results-solved"
@@ -48,21 +49,29 @@ def texts() -> dict[str, str]:
         path = root / "catalog.json"
         path.write_bytes(json.dumps(catalog(), sort_keys=True, separators=(",", ":")).encode("utf-8"))
         summary = precompute.run(
-            SLUG, root / "results", catalog=path, processes=1, races=RACES, roles=ROLES, tiers=TIERS, robustness=False
+            SLUG, root / "results", catalog=path, processes=1, races=RACES, roles=ROLES, tiers=TIERS, robustness=False, tables_root=engine_fixture.ROOT
         )
         if summary.violations:
             raise SystemExit("the precompute run on the invented catalog has violations: " + "; ".join(summary.violations))
         return {name: (root / "results" / name).read_bytes().decode("utf-8") for name in FILES}
 
 
-def write_all() -> None:
+def write_all(out: Path = RESULTS) -> None:
+    """Write the committed files (or the same files under ``out``)."""
     made = texts()
     for name, text in made.items():
-        path = RESULTS / name
+        path = out / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8", newline="\n")
-        print(f"wrote {path.relative_to(REPO).as_posix()} ({len(text.encode('utf-8')):,} bytes)")
+        print(f"wrote {path.relative_to(REPO).as_posix() if path.is_relative_to(REPO) else path.as_posix()} ({len(text.encode('utf-8')):,} bytes)")
 
 
 if __name__ == "__main__":
-    sys.exit(write_all())
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Write the committed results of the precompute run on the invented catalog.")
+    parser.add_argument("--root", type=Path, default=engine_fixture.ROOT, help="the folder with rules/ and derived/client/ (default: fixtures/frozen-level-50)")
+    parser.add_argument("--out", type=Path, default=RESULTS, help="the folder to write the files into (default: the committed fixture folder)")
+    args = parser.parse_args()
+    engine_fixture.ROOT = args.root
+    sys.exit(write_all(args.out))

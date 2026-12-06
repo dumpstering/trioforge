@@ -56,7 +56,10 @@ weight             dimensions it scores
 ``DEX``, ``CHA``   DEX; CHA
 ``HASTE``          the best worn haste. It is also compared when the weapon term is on, because the weapon
                    term is paid the haste the kit counts (:mod:`trioforge.solver.haste`), which rises with the best
-                   worn haste, so a piece with more haste is worth at least as much to the weapons
+                   worn haste, so a piece with more haste is worth at least as much to the weapons; and **whenever
+                   the rule ``haste.wear_best`` holds the build to the highest worn haste it can use** (``options.wear_best_haste``
+                   has the build of the profile), whatever the weights are, even a weight of zero on haste and on damage: counted
+                   haste is then a dimension of its own, since the kit must count at least ``min(H*, room)`` of it
 ``HPREG`` ...      each regen, with its own weight
 ``SV``/``SV_x``    each school's resist, with the school's weight, else ``SV``
 ``DMG``            the weapon index of a hand, for the setup (at the assumed haste of the options, else the
@@ -67,6 +70,10 @@ weight             dimensions it scores
 * **Armor class** counts one way in the primary hand, the Any group and every armor place (worn) and another way for a
   shield in the secondary hand (it also raises the softcap). They are compared apart, group by group, so a shield and a
   held item with more armor class do not replace each other.
+* **The bar.** With the rule on the kit must count at least ``min(H*, room)`` of worn haste, ``H*`` being the highest that a feasible kit counts. Take a kit that meets the bar and a dropped item B in it: its replacement A has at least
+  the haste of B (the dimension is compared whatever the weights are), so the kit with A in B's places counts at least what it counted, still meets the bar, and is no worse in value; and a kit that counts ``H*`` in the full pool becomes, by
+  the same replacements, a kit of the pruned pool that counts at least ``H*``, which is the most any kit counts, so **the pruned pool has the same ``H*``** and its best kit that meets the bar is worth what the full pool's is. The comparison is of the
+  haste an item has (the best worn piece, never less than 0), which is never below the haste it counts under any room, so it is the stronger condition and keeps at least the items that the counted haste alone would. The tests hold this with weights of zero on haste and on damage.
 * **Range place.** Under ``ranged`` the range place takes a bow and no other item (:func:`fit_groups`), and its index (the
   bow's own damage per delay at the haste, with no damage bonus, which is a main hand's, times the profile's ``ranged_factor``) is a dimension of its own; under every other setup it takes what it always did
   and scores nothing, so the pool that comes out is the same as before.
@@ -155,7 +162,7 @@ from trioforge.model import weapons as wp
 from trioforge.model.buffs import BuffSet
 from trioforge.model.items import SLOT_GROUPS, ItemVec
 from trioforge.model.procs import ProcTable
-from trioforge.solver.model import ANY_RULES, WEAPON_GROUPS, BuildOptions, ident
+from trioforge.solver.model import ANY_RULES, WEAPON_GROUPS, BuildOptions, held_to_best_haste, ident
 
 __all__ = ["MUTATIONS", "OWNED_MUTATIONS", "PruneReport", "fit_groups", "prune", "prune_report", "scored_dimensions"]
 
@@ -230,8 +237,9 @@ def fit_groups(item: ItemVec, setup: str | None, any_rule: str = "all") -> froze
     return frozenset(fits)
 
 
-def _scored(p: fm.EvalProfile, setup: str | None) -> tuple[str, ...]:
-    """The dimensions the builder's terms read, from the weights and the pools (see the module docstring)."""
+def _scored(p: fm.EvalProfile, setup: str | None, held: bool = False) -> tuple[str, ...]:
+    """The dimensions the builder's terms read, from the weights and the pools (see the module docstring); ``held``: the build is held to the best worn haste (the rule ``haste.wear_best``), so ``HASTE`` is compared
+    whatever the weights are."""
     weights = p.weights
 
     def on(key: str) -> bool:
@@ -255,7 +263,7 @@ def _scored(p: fm.EvalProfile, setup: str | None) -> tuple[str, ...]:
     for school in SCHOOLS:  # a school's own weight, else the weight of all resists
         if on(f"SV_{school}" if f"SV_{school}" in weights else "SV"):
             names.add(f"SV_{school}")
-    if on("HASTE") or weapons:  # the assumed haste of the weapon term is the best haste of the pool
+    if on("HASTE") or weapons or held:  # the assumed haste of the weapon term is the best haste of the pool; and the bar of the rule is a floor on it
         names.add("HASTE")
     if weapons:
         names.add("DMG")
@@ -263,13 +271,14 @@ def _scored(p: fm.EvalProfile, setup: str | None) -> tuple[str, ...]:
     return tuple(name for name in order if name in names)
 
 
-def scored_dimensions(profile: Any, setup: str | None = None) -> tuple[str, ...]:
+def scored_dimensions(profile: Any, setup: str | None = None, options: BuildOptions | None = None) -> tuple[str, ...]:
     """The names of the dimensions the objective of ``profile`` can reward under ``setup``, and so the ones compared:
     item stats (``STR`` ... ``ENDREG``), ``AC``, ``HASTE``, ``SV_<school>`` and ``DMG`` (the weapon index). ``HASTE`` is
-    also there when only the weapon term is on: the weapon index is taken at the best haste of the pool. The Monk weight
+    also there when only the weapon term is on: the weapon index is taken at the best haste of the pool, and when ``options`` hold the build of
+    the profile to the highest worn haste it can use (the rule ``haste.wear_best``). The Monk weight
     depends on the pool and is not in this list (see :attr:`PruneReport.weight_rule`)."""
     _check_setup(setup)
-    return _scored(fm.compile_profile(profile), setup)
+    return _scored(fm.compile_profile(profile), setup, held_to_best_haste(profile, options))
 
 
 def _assumed_haste(
@@ -566,7 +575,7 @@ def prune_report(
         else:
             dropped[(item.key, item.tier)] = ("no-slot", None)
     haste_assumed = _assumed_haste(profile, p, [item for item, _ in placed], buffset, options)
-    scored = _scored(p, setup)
+    scored = _scored(p, setup, held_to_best_haste(profile, options))
     weight_rule = _weight_rule(p, scored, placed)
     pool = list(placed)
     if _MUTATION == "ineligible_dominates":

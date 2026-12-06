@@ -20,6 +20,7 @@ import os
 import re
 from pathlib import Path
 
+import frozen
 import pytest
 from site_helpers import extract_main, parse
 from test_precompute import CATALOG, make_item, small_world, weapon, write_catalog
@@ -56,7 +57,7 @@ def results(tmp_path_factory):
     root = tmp_path_factory.mktemp("ranged")
     catalog = write_catalog(root / "catalog.json", ITEMS)
     out = root / "results"
-    world = small_world(root / "world")
+    world = small_world(root / "world", frozen.ROOT)  # (the results meet the committed contract files: the frozen world)
     for trio in (TRIO, NO_BOW_TRIO):
         summary = pc.run("-".join(trio).lower(), out, catalog=catalog, tables_root=world, processes=1)  # (the seals too: the site reads them)
         assert not summary.violations, summary.violations
@@ -69,7 +70,7 @@ def results_no_bow(tmp_path_factory):
     root = tmp_path_factory.mktemp("ranged-no-bow")
     catalog = write_catalog(root / "catalog.json", [*CATALOG, *(item for item in BOWS if item["key"] in ("w9103", "w9104"))])  # (a charm and an arrow: nothing to shoot)
     out = root / "results"
-    summary = pc.run("-".join(TRIO).lower(), out, catalog=catalog, tables_root=small_world(root / "world"), processes=1)
+    summary = pc.run("-".join(TRIO).lower(), out, catalog=catalog, tables_root=small_world(root / "world", frozen.ROOT), processes=1)
     assert not summary.violations, summary.violations
     return out
 
@@ -123,13 +124,13 @@ def test_the_reader_refuses_a_bundle_that_offers_a_role_that_a_shard_lists_with_
 
     folder = tmp_path / SLUG
     shutil.copytree(results / SLUG, folder)
-    assert data.load_trio(folder).meta.slug == SLUG  # (as the run wrote it, the strict shard lists the Ranged role with no setup and the bundle says none)
+    assert frozen.load_trio(folder).meta.slug == SLUG  # (as the run wrote it, the strict shard lists the Ranged role with no setup and the bundle says none)
     path = folder / "engine-l50.json"
     doc = json.loads(path.read_text(encoding="utf-8"))
     doc["roles"]["ranged"]["setups_by_evidence"]["strict"] = ["ranged"]
     path.write_text(json.dumps(doc), encoding="utf-8")
     with pytest.raises(data.ResultsError, match="no rows of the ranged role"):
-        data.load_trio(folder)
+        frozen.load_trio(folder)
 
 
 def test_the_bundle_gives_the_ranged_role_only_at_an_evidence_level_for_no_pool_offers_it(results):
@@ -191,7 +192,7 @@ def site(results, tmp_path_factory):
     manifest["items"].update({item["key"]: {"title": item["name"], "revid": 300000 + n} for n, item in enumerate(ITEMS)})
     manifest_path = out.parent / "sources-manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    build.build(results=results, out=out, noindex=True, sources_manifest=manifest_path, changelog=changelog, without_item_catalog=True)
+    build.build(results=results, out=out, noindex=True, sources_manifest=manifest_path, rules=frozen.RULES_FILE, racials=frozen.RACIALS, changelog=changelog, without_item_catalog=True)
     return out
 
 
@@ -238,7 +239,7 @@ def test_a_trio_with_no_ranged_role_has_no_rule_on_any_role_radio(site):
 def rule_title(rule_id):
     from trioforge.rules import load as load_rules
 
-    return next(rule["title"] for rule in json.loads((REPO / "rules" / "rules.json").read_text(encoding="utf-8"))["rules"] if rule["id"] == rule_id)
+    return next(rule["title"] for rule in json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))["rules"] if rule["id"] == rule_id)
 
 
 def test_the_markup_pays_for_the_controls_only_and_the_page_code_makes_the_range_line_and_the_note(site):

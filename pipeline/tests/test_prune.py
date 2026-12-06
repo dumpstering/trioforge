@@ -39,6 +39,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+import frozen
 import solver_helpers as H
 from solver_helpers import make_item
 from trioforge.classes import CLASS_CODES
@@ -46,7 +47,7 @@ from trioforge.model import formulas as fm
 from trioforge.model.formulas import EvalProfile, PoolSpec, evaluate
 from trioforge.model.items import SLOT_GROUPS, SLOT_INSTANCES, WeaponVec, at_tier
 from trioforge.model.profile import make_profile
-from trioforge.model.tables import REPO, load
+from trioforge.model.tables import REPO
 from trioforge.solver.model import BuildOptions, build_milp
 from trioforge.solver.prune import PruneReport, fit_groups, prune, prune_report, scored_dimensions
 from trioforge.solver.solve import solve
@@ -494,7 +495,7 @@ def test_items_that_exclude_the_scenario_race_are_dropped_first_and_replace_noth
 
 
 def test_a_real_profile_is_read_by_attribute_for_its_deity_and_its_spell_haste():
-    tables = load()
+    tables = frozen.tables()  # (level 50: the frozen world's tables)
     profile = make_profile("OGR", ("PAL", "MNK", "BER"), 50, "tank", None, None, tables, deity="Karana")
     assert profile.deity == "Karana"
     plain = make_item("plain", {"HEAD"}, stats={"HP": 10})
@@ -1173,10 +1174,10 @@ def test_the_real_pal_mnk_ber_ogre_wiki_pools_at_plus_four_prune_exactly(capsys)
     path = find_catalog()
     if path is None:
         pytest.skip("derived/catalog.json is not built")
-    tables = load()
+    tables = frozen.tables()  # (level 50: the frozen world's tables, rules and spell text; the catalog is the checkout's)
     rules = tables.rules
     trio = ("PAL", "MNK", "BER")
-    spells = json.loads((REPO / "derived" / "client" / "spells-l50.json").read_text(encoding="utf-8"))
+    spells = json.loads(frozen.spells().read_text(encoding="utf-8"))
     buffset = resolve([*own_buffs(trio, 50, spells, rules), *group_preset(spells)], rules)
     profile = make_profile("OGR", trio, 50, "tank", buffset, None, tables, evidence="wiki")
     catalog = json.loads(path.read_text(encoding="utf-8"))["items"]

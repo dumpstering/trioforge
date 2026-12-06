@@ -74,8 +74,9 @@ const BY_HAND = "hand";
 const REMEMBERED = "remembered";
 
 const COUNT_LIMIT_NOTE = (n) => `${fmt(n)} ${plural(n, "item has", "items have")} more than ${LIMITS.maxOwnedCount} copies: ${LIMITS.maxOwnedCount} are used.`;
-const ENTRY_LIMIT_NOTE = (n) =>
-  `The optimizer takes at most ${fmt(LIMITS.maxOwnedEntries)} different items: ${fmt(n)} ${plural(n, "was", "were")} left out.`;
+/** `who` is what takes the list: the optimizer, or in a remote build (the kit service) the calculation. */
+const ENTRY_LIMIT_NOTE = (n, who) =>
+  `${who} takes at most ${fmt(LIMITS.maxOwnedEntries)} different items: ${fmt(n)} ${plural(n, "was", "were")} left out.`;
 const FULL_NOTE = `The list holds at most ${fmt(LIMITS.maxOwnedEntries)} different items. Remove one to add another.`;
 const COPIES_NOTE = `You can have at most ${LIMITS.maxOwnedCount} copies of one item at one tier.`;
 const ONE_FILE_NOTE = "Drop one file at a time.";
@@ -200,6 +201,8 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
 
   // ---- what is said -----------------------------------------------------------------------------------------------------------------------------------
   const say = (text) => speak(doc, announce, text);
+  /** Is the page a remote build's (the build marks the main element)? Its sentences name the calculation where the optimizer's name the optimizer. */
+  const remote = () => doc.querySelector('[data-engine="remote"]') !== null;
 
   function setNote(text) {
     noteNode.textContent = text;
@@ -370,7 +373,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
   function limitsText() {
     const parts = [];
     if (shown.clamped > 0) parts.push(COUNT_LIMIT_NOTE(shown.clamped));
-    if (shown.leftOut > 0) parts.push(ENTRY_LIMIT_NOTE(shown.leftOut));
+    if (shown.leftOut > 0) parts.push(ENTRY_LIMIT_NOTE(shown.leftOut, remote() ? "The calculation" : "The optimizer"));
     return parts.join(" ");
   }
 
@@ -670,7 +673,7 @@ class Failure extends Error {}
 class Updated extends Error {}
 
 /**
- * Start the section on the page. `env`: `doc`, `win`, `fetch` (the page's), `release` (the data release the page was built for, or null), `files` (what was dropped or
+ * Start the section on the page. `env`: `doc`, `win`, `fetch` (the page's), `release` (the data release the page was built for, or null), `rulesVersion` (the rules version it was made under, which a remote build stamps, or null), `files` (what was dropped or
  * chosen before this code was there), `onUpdated()` (what the page does to say that its data was updated), `reload()` (what the Reload button of the section does, and that of the panel of a shared kit), `announce(text)`
  * (the page's live region), `track(promise)` (the page's list of what it is waiting for). For a kit that came in a link (shared-kit.js) the page gives `kit` (what first.js took out of the address, `{payload, source, cleared}`, or null) and
  * `valueView()` (the role, buffs and evidence level of the view it shows); the kit is shown at the top of the page once the item list is in, and the section is started at once for it, not at a first use.
@@ -684,7 +687,7 @@ class Updated extends Error {}
  */
 export function initUpgrade(
   root,
-  { doc = root.ownerDocument, win = doc.defaultView, fetch: fetchImpl = (...args) => win.fetch(...args), release = null, files = [], onUpdated, reload, announce, track, view, onView, words, loadEngine, kit = null, remember = null, valueView, loadShared, onKitFailed, onEquipKit, stallMs = STARTUP_STALL_MS, bodyMs = STARTUP_COMPILE_MS } = {},
+  { doc = root.ownerDocument, win = doc.defaultView, fetch: fetchImpl = (...args) => win.fetch(...args), release = null, rulesVersion = null, files = [], onUpdated, reload, announce, track, view, onView, words, loadEngine, kit = null, remember = null, valueView, loadShared, onKitFailed, onEquipKit, stallMs = STARTUP_STALL_MS, bodyMs = STARTUP_COMPILE_MS } = {},
 ) {
   const trio = String(root.dataset.trio ?? "").split("-").map((part) => part.toUpperCase());
   const loadNode = root.querySelector("#upgrade-load");
@@ -706,7 +709,7 @@ export function initUpgrade(
       .then(
         (module) => {
           try {
-            const made = module.createSharedKit({ doc, win, announce, words, trio: String(root.dataset.trio ?? ""), level: Number(root.dataset.level), payload: kit.payload, valueView, onView, loadEngine, track, reload: reloadPage });
+            const made = module.createSharedKit({ doc, win, announce, words, trio: String(root.dataset.trio ?? ""), level: Number(root.dataset.level), payload: kit.payload, valueView, onView, loadEngine, track, reload: reloadPage, onUpdated });
             if (made === null || typeof made !== "object") throw new TypeError("no panel");
             shared = made;
           } catch {
@@ -870,6 +873,7 @@ export function initUpgrade(
       throw new Failure("The item list is not what the site writes.");
     }
     if (table.dataRelease !== listed.dataRelease) throw new Failure("The item list is not of the release the site lists.");
+    if (rulesVersion !== null && table.rulesVersion !== listed.rulesVersion) throw new Updated(); // (a page that says its rules version, which a remote build does: the list is held to the rules of the list of files, as the list of files is held to the page's)
     return table;
   }
 
@@ -886,6 +890,7 @@ export function initUpgrade(
       // the manifest is read at every attempt: after a failure the site may have been released again, and the item list it named is then gone
       const listed = await readManifest();
       if (release !== null && listed.dataRelease !== release) throw new Updated();
+      if (rulesVersion !== null && listed.rulesVersion !== rulesVersion) throw new Updated(); // (the rules the list was made under: a release name is the catalog's date, and two releases can share it)
       const table = await readTable(listed);
       gear = createGearInput(root, { items: table, trio, doc, win, announce });
       letGo(); // handed over: the gear input has its own handlers now (if it could not be made, these stay, and a file given meanwhile is still kept for the next try)
@@ -893,7 +898,7 @@ export function initUpgrade(
         // the panel Spend your motes (motes.js): it needs the item list and the page's view, and the evaluator's script, which it fetches itself when it is first used; the answer tells it
         // the kit of Equip now. It is made before the answer, which calls it, and a panel that cannot be made leaves the rest as it is
         try {
-          motes = createMotes(root, { records: table.records, listed, trio: String(root.dataset.trio ?? ""), level: Number(root.dataset.level), view, onView, words, announce, doc, win, fetchImpl, base: win.location.href, stallMs, bodyMs, loadEngine, track, reload: reloadPage });
+          motes = createMotes(root, { records: table.records, listed, trio: String(root.dataset.trio ?? ""), level: Number(root.dataset.level), view, onView, words, announce, doc, win, fetchImpl, base: win.location.href, stallMs, bodyMs, loadEngine, track, reload: reloadPage, onUpdated });
         } catch {
           motes?.destroy?.();
           motes = null;

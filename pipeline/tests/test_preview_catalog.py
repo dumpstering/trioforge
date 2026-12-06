@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 import preview_catalog
+import frozen
 import pytest
 from test_site_build import MANIFEST, make_changelog, need_node, page
 
@@ -53,7 +54,7 @@ def test_the_pages_of_the_first_items_that_drop_say_what_the_browser_spec_expect
     need_node()
     results, catalog = preview_catalog.make(scratch / "made")
     out = tmp_path / "dist"
-    build.build(results=results, out=out, noindex=True, sources_manifest=MANIFEST, changelog=make_changelog(tmp_path), catalog=catalog, without_item_catalog=False)
+    build.build(results=results, out=out, noindex=True, sources_manifest=MANIFEST, rules=frozen.RULES_FILE, racials=frozen.RACIALS, changelog=make_changelog(tmp_path), catalog=catalog, without_item_catalog=False)
     table = json.loads((results / "items.json").read_text(encoding="utf-8"))
     paged = set(build.item_page_keys(table))
     first = [record for record in table["items"] if browser.record_key(record) in paged and record.get("source", {}).get("drops")][: len(preview_catalog.CREATURES)]

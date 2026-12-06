@@ -97,6 +97,7 @@ import html as html_module
 import json
 import math
 import os
+import posixpath
 import re
 import secrets
 import shutil
@@ -158,6 +159,7 @@ __all__ = [
     "check_manifest_sizes",
     "check_notfound_script",
     "check_owner",
+    "check_bundle_inputs",
     "check_page_script",
     "check_exalt_chunk",
     "check_weights_chunk",
@@ -214,7 +216,7 @@ MANIFEST_MAX_TRIOS = 5000
 MANIFEST_MAX_LEVELS = 8
 MANIFEST_MAX_LEVEL = 100
 
-DEFAULT_SITE_URL = "https://trioforge.pages.dev"
+DEFAULT_SITE_URL = "https://trioforge.app"
 REPOSITORY = "trioforge"  # the name of the project's repository; the account that owns it is given with --owner
 #: the marker of a build folder is a file beside it, ``<folder>.trioforge-build``: the folder is what Pages serves and every file
 #: in it is public. Earlier builds put ``.trioforge-build`` inside the folder; one of those is still taken as a build to replace.
@@ -286,6 +288,175 @@ def _analytics_csp(csp: str) -> str:
 #: the policy of a build with an analytics token
 ANALYTICS_CSP = _analytics_csp(CSP)
 
+#: Which client answers the questions of the page that the published shards do not: ``browser`` (the default: the optimizer, a WebAssembly solver in a Web Worker, which the visitor agrees to download) or ``remote``
+#: (the kit service, a Python process the page asks over HTTP: ``--engine remote``). A remote build has no worker and no WebAssembly; its manifest names the address of the service, and its pages say that the items and
+#: counts a visitor enters are sent to the server. The address is a path of the site (``/v1``, the default: the host passes it on to the service) or the origin of another site
+#: (``https://service.example``), which the policy of the build then names in ``connect-src``, as it names the hosts of the page counts.
+ENGINES = ("browser", "remote")
+DEFAULT_ENGINE = "browser"
+DEFAULT_SERVICE_ADDRESS = "/v1"
+#: what the page says where the optimizer's question said that nothing leaves the page (``PRIVACY`` of static/remote/service.js, which a test holds to this one), and the About page says as well
+REMOTE_PRIVACY = "To work this out, the items and counts you enter are sent to TrioForge's server. They are not stored."
+_SERVICE_SEGMENT = r"(?!\.+(?:/|$))[A-Za-z0-9._~-]+"
+_SERVICE_PATH = re.compile(rf"(?:/{_SERVICE_SEGMENT})+")
+_SERVICE_ORIGIN = re.compile(rf"(https?://[A-Za-z0-9.-]{{1,100}}(?::[0-9]{{1,5}})?)((?:/{_SERVICE_SEGMENT})*)")
+
+
+def check_service_address(value: object) -> str:
+    """The address of the kit service, checked: a path of the site or the origin of another site with an optional path, no trailing slash, no query, no segment of dots only (``parseManifest`` of
+    static/engine/manifest.js reads the same addresses). Anything else stops the build before anything is made."""
+    if not isinstance(value, str) or len(value) > 100 or not (_SERVICE_PATH.fullmatch(value) or _SERVICE_ORIGIN.fullmatch(value)):
+        raise BuildError("the service address is a path of the site such as /v1, or the origin of another site such as https://service.example, with no trailing slash and no query")
+    return value
+
+
+def service_origin(address: str) -> str | None:
+    """The origin of a service address that is not a path of the site (the host the policy has to name), or None for a path."""
+    found = _SERVICE_ORIGIN.fullmatch(address)
+    return None if found is None else found.group(1)
+
+
+def _service_csp(csp: str, origin: str) -> str:
+    """``csp`` with exactly the origin of the service added to ``connect-src``, and nothing else changed."""
+    connect = "connect-src 'self'"
+    assert csp.count(connect) == 1
+    return csp.replace(connect, f"{connect} {origin}")
+
+
+def _remote_csp(csp: str) -> str:
+    """``csp`` for a remote build: no ``'wasm-unsafe-eval'`` (a remote build loads no WebAssembly), and nothing else changed."""
+    assert csp.count(" 'wasm-unsafe-eval'") == 1
+    return csp.replace(" 'wasm-unsafe-eval'", "")
+
+
+def check_service_security(address: str, *, noindex: bool) -> None:
+    """A build that is not a preview (``noindex``) asks a service over ``https`` and over nothing else: an address that is plain ``http://`` stops it, a loopback address (``localhost``, 127.0.0.0/8) too, since a
+    published page must not call the visitor's own machine. A preview takes any address (a service run on this machine, over ``http://127.0.0.1``, is what it is for), and a path of the site (the host's own
+    scheme) is no address of another site."""
+    found = _SERVICE_ORIGIN.fullmatch(address)
+    if noindex or found is None or not found.group(1).startswith("http://"):
+        return
+    raise BuildError("an indexable build asks a service over https, and a published page must not call the visitor's own machine: the address of the service is plain http:// (build with --noindex for a preview of a service on this computer)")
+
+
+#: The browser engine is the JavaScript twin of the kit math (``static/engine/``). It is frozen: it is held to Python at the level and with the rules of the frozen world (``fixtures/frozen-level-50``), it is
+#: never taught another level, and a site that ships it is a level-50 site. So a build in browser mode is refused (:func:`check_browser_engine_frozen`) unless the results are for :data:`TWIN_LEVEL` and the rules
+#: file it builds against is byte for byte :data:`FROZEN_RULES`; a remote build (``--engine remote``) is for any level and any rules.
+TWIN_LEVEL = 50
+FROZEN_ROOT = REPO_ROOT / "fixtures" / "frozen-level-50"
+FROZEN_RULES = FROZEN_ROOT / "rules" / "rules.json"
+
+
+def check_browser_engine_frozen(level: int, rules: Path) -> None:
+    """Stop a build in browser mode that the frozen twin cannot be held to: results that are not for level :data:`TWIN_LEVEL`, or a rules file that is not :data:`FROZEN_RULES` byte for byte (the same version
+    label is not enough: the twin is held to the numbers of these rules). One line, which says that the browser engine is frozen and to build with ``--engine remote``. Nothing has been written when it is raised."""
+    if level != TWIN_LEVEL:
+        raise BuildError(f"the browser engine is frozen at level {TWIN_LEVEL} and these results are for level {level}: build with --engine remote")
+    try:
+        frozen = FROZEN_RULES.read_bytes()
+    except OSError:
+        raise BuildError("the browser engine is frozen at the rules of fixtures/frozen-level-50, which are not there: build with --engine remote") from None
+    try:
+        given = Path(rules).read_bytes()
+    except OSError:
+        raise BuildError(f"the rules file {Path(rules).name} cannot be read") from None
+    if given != frozen:
+        raise BuildError(f"the browser engine is frozen at the rules of fixtures/frozen-level-50 and {Path(rules).name} is not that file, byte for byte: build with --engine remote")
+
+
+def tables_root_of(rules: Path, *, browser: bool = False) -> Path:
+    """The folder every read of the model's tables (``derived/client/``, ``rules/races.json``: the caps of a trio, the races that can start it and their starting stats) is made from, for a build against the rules
+    file ``rules``. It is the one folder for the whole build: nothing of a site build reads the checkout's own rules, races or client tables unless this is the checkout.
+
+    In browser mode (``browser``: :func:`check_browser_engine_frozen` has passed, so ``rules`` is :data:`FROZEN_RULES` byte for byte) it is :data:`FROZEN_ROOT`, wherever the rules file was given from. A remote
+    build takes, in this order: the folder that holds ``rules`` when it is laid out like a root (``<root>/rules/rules.json`` with ``<root>/derived/client/`` beside it: the checkout itself, the frozen root, or a
+    copy of either); else :data:`FROZEN_ROOT` when ``rules`` is :data:`FROZEN_RULES` byte for byte, wherever it lies (a copy of the frozen rules in another folder is the frozen rules, and the tables that go with
+    them are the frozen root's, in both modes, never the checkout's, which are free to move to another level). Any other file lies in no root and is refused (:class:`BuildError`, one line, nothing written): a
+    file of rules with a change that is built against the tables of another folder would pair the level and the reading of one world with the tables of another, so a test or a tool that needs a changed copy of
+    the rules puts it into a root of its own, with the tables it goes with. And the pairing is checked: the rules file must have the ``level.current`` and the reading (strict or not) of the rules of the root it is paired with."""
+    rules = Path(rules)
+    if browser:
+        return FROZEN_ROOT
+    root = rules.parent.parent
+    if rules.name == "rules.json" and rules.parent.name == "rules" and (root / "derived" / "client").is_dir():
+        return root
+    try:
+        if rules.read_bytes() == FROZEN_RULES.read_bytes():
+            return FROZEN_ROOT
+    except OSError:
+        pass
+    raise BuildError(f"the rules file {rules.name} lies in no folder laid out like a root (rules/rules.json with derived/client/ beside it) and is not the frozen rules byte for byte{_world_of_the_checkout(rules)}: put it into a root of its own, with the tables it goes with")
+
+
+def _world_of_the_checkout(rules: Path) -> str:
+    """What the refusal of :func:`tables_root_of` adds when it can: the level and the reading of the rules file and of the checkout's rules (the tables it would have been paired with), where they are not the same."""
+    try:
+        mine, theirs = rules_module.load(rules), rules_module.load(REPO_ROOT / "rules" / "rules.json")
+        facts = [(f"level {a}", f"level {b}") for a, b in ((mine.get("level.current"), theirs.get("level.current")),) if a != b]
+        facts += [(("strict" if mine.strict else "not strict"), ("strict" if theirs.strict else "not strict"))] if mine.strict != theirs.strict else []
+    except (OSError, rules_module.RulesError, KeyError):
+        return ""
+    return "" if not facts else " (it is " + ", ".join(a for a, _ in facts) + ", and the tables of the checkout it would be paired with are " + ", ".join(b for _, b in facts) + ")"
+
+
+def check_rules_pairing(rules: Path, tables_root: Path) -> None:
+    """Refuse, in one line and before anything is written, a rules file whose ``level.current`` or reading (strict or not) is not that of the rules of the tables root it is paired with. The file of a root is its
+    own (so the check is silent for it); a copy of the frozen rules is the frozen root's, byte for byte, and passes; a file that differs from the rules of its root is judged by these two facts."""
+    given, root_rules = Path(rules), Path(tables_root) / "rules" / "rules.json"
+    try:
+        if given.resolve() == root_rules.resolve() or given.read_bytes() == root_rules.read_bytes():
+            return
+        mine, theirs = rules_module.load(given), rules_module.load(root_rules)
+    except (OSError, rules_module.RulesError) as error:
+        raise BuildError(f"the rules file {given.name} cannot be paired with the tables of {Path(tables_root).name}: {' '.join(str(error).split())[:200]}") from None
+    difference = rules_module.world_difference(mine, theirs)  # (the question the kit checks ask of their results and their tables too)
+    if difference is not None:
+        what, a, b = difference
+        raise BuildError(f"the rules file {given.name} has {what} {a}, and the rules of the tables it is built with have {b}: they are two worlds")
+
+
+#: The site's own door to the service (``--engine remote --service-origin https://service.example``): the page asks the path ``/v1`` of its own origin, and the folder has a Cloudflare Pages worker
+#: (``_worker.js``, made from :data:`PROXY_WORKER` with the origin and the limits of the service written into it) that passes the five routes of /v1 on to the service, and a ``_routes.json`` that sends only
+#: ``/v1/*`` to the worker, so that every other path is a static file, served as it is in every build with the headers of ``_headers``. The policy of such a build names no other origin.
+PROXY_WORKER = SITE_DIR / "worker" / "proxy.js"
+PROXY_CONFIG_LINE = "const CONFIG = null; // @@PROXY_CONFIG@@"
+WORKER_FILE = "_worker.js"
+ROUTES_FILE = "_routes.json"
+#: the time a visitor's body may take to come in, and the time the whole of an answer may take, its beginning and its body. The numbers, in seconds: a job waits for a worker for at most 20 (``schema.MAX_WAIT_S``) and works for
+#: at most 60 and the 5 a worker has past it (``schema.MAX_BUDGET_MS``, ``WorkerPool.HARD_EXTRA_S``), so the service has answered every request by 85 (20 + 60 + 5 = 85); the worker gives up on an answer at 90 (this: the 85 and 5
+#: seconds to carry the answer), which is also what the page waits for a best kit or an Upgrade (``jobLimitMs`` of ``static/remote/service.js``: 20 + 60 + 5 + 5 = 90), and Cloud Run ends a request at 120 (``deploy/deploy.sh``), the last
+#: of them. A test holds each to the one before it.
+PROXY_READ_MS = 10_000
+PROXY_ANSWER_MS = 90_000
+
+
+def check_service_origin(value: object) -> str:
+    """The origin of the service a worker passes /v1 on to, checked: a scheme (``https``, or ``http`` for a loopback address or a preview: :func:`check_service_security`), a host and perhaps a port, and nothing else
+    (no path, no query, no credentials, no trailing slash). Anything else stops the build before anything is made."""
+    found = _SERVICE_ORIGIN.fullmatch(value) if isinstance(value, str) and len(value) <= 100 else None
+    if found is None or found.group(2):
+        raise BuildError("the service origin is a scheme, a host and perhaps a port, such as https://service.example, with no path, no query and no trailing slash")
+    return found.group(1)
+
+
+def render_proxy_worker(origin: str) -> bytes:
+    """The text of ``_worker.js``: the source of :data:`PROXY_WORKER` with its one line of configuration replaced by the origin and the limits of the service (the service's own, so that they cannot differ)."""
+    from trioforge.service import schema  # (not at the top: nothing else of the build needs the service)
+
+    source = PROXY_WORKER.read_text(encoding="utf-8")
+    if source.count(PROXY_CONFIG_LINE) != 1:
+        raise BuildError(f"{PROXY_WORKER.name} has not the one line of configuration the build replaces")
+    config = {
+        "origin": check_service_origin(origin), "bodyBytes": schema.MAX_BODY_BYTES, "upgradeBodyBytes": schema.MAX_UPGRADE_BODY_BYTES, "readMs": PROXY_READ_MS, "answerMs": PROXY_ANSWER_MS,
+    }  # fmt: skip
+    return source.replace(PROXY_CONFIG_LINE, f"const CONFIG = {json.dumps(config, sort_keys=True)};").encode("utf-8")
+
+
+def render_routes() -> bytes:
+    """``_routes.json``: only ``/v1/*`` invokes the worker; every other path is a static file."""
+    return (json.dumps({"version": 1, "include": ["/v1/*"], "exclude": []}, indent=2) + "\n").encode("utf-8")
+
+
 #: The ownership file of Google Search Console, switched on by a build setting too (``--google-verification`` or ``$TRIOFORGE_GOOGLE_VERIFICATION``): the name Google gives the site, written at
 #: the root with the one line Google expects. It is no page: it is not in the sitemap, nothing links to it and the page counts do not hold it. The name is not committed.
 VERIFICATION_ENV = "TRIOFORGE_GOOGLE_VERIFICATION"
@@ -348,6 +519,8 @@ LIMITS = {
     "engine_kitvalue": 80 * 1024,
     "engine_kitvalue_gzip": 28 * 1024,
     "engine_wasm": 4 * 1024 * 1024,
+    # the worker of a build with a service origin (``_worker.js``: the server side of the site, which passes /v1 on to the kit service): not script of a page, and with a budget of its own
+    "worker": 16 * 1024,
     # what the optimizer's worker fetches when it works out an answer: the bundle of a trio, and the item table of the site
     "engine_bundle": 64 * 1024,
     "engine_items": 4 * 1024 * 1024,
@@ -472,11 +645,13 @@ class EngineAssets:
     """The optimizer's three files, the evaluator of a shared kit (a script of its own, with the SHA-256 the page checks it by) and the version of the solver
     package they come from."""
 
-    highs: str
+    highs: str | None
     client: EngineFile
-    worker: EngineFile
-    wasm: EngineFile
+    worker: EngineFile | None
+    wasm: EngineFile | None
     kitvalue: EngineFile
+    #: the address of the kit service of a remote build (:data:`ENGINES`): the client and the evaluator are then the remote ones, and there is no solver, no worker and no WebAssembly
+    service: str | None = None
 
 
 @dataclass(frozen=True)
@@ -522,6 +697,51 @@ def _run_esbuild(arguments: list[str]) -> None:
     if done.returncode != 0:
         first = next((line for line in (done.stderr or "").splitlines() if line.strip()), "no message")
         raise BuildError(f"esbuild failed: {first.strip()}")
+
+
+def _input_is_allowed(name: object) -> bool:
+    """Whether an input of esbuild's metafile is a real file, named as it is written on disk, strictly below ``static/`` or in the solver package (``highs``). A name is relative to the folder esbuild ran in
+    (``static/``). It is refused when it holds a ``:`` at all (a scheme, a namespace of esbuild such as ``data:`` or ``(disabled):``, a drive: no file of this tree has one), starts with ``/`` or holds a backslash (a name
+    of esbuild's metafile uses ``/`` on every system, so an absolute name or a backslash would mean one thing on Windows and another on Linux), is empty or ``.``, or is not an existing regular file. The file is looked for by
+    the name as it is written: the path is joined to the folder as it is already resolved, the run of ``../`` that may start the name is folded against it, the result is resolved, and the two must be the same string, so a
+    link inside ``static/`` that leads out, a letter of another case (one file to Windows, two to Linux) and a trailing dot or space (which Windows takes off) are all refused. The comparison is of strings, never of ``Path``
+    objects, which ignore the case on Windows.
+    Before any of that the name has to be its own canonical form (``posixpath.normpath`` leaves it as it is) and hold no character below U+0020 or from U+007F to U+009F. A name that is not is never looked at: ``ghost/../app.js``,
+    ``app.js/../app.js``, ``./app.js``, ``app.js/``, ``ui//weights.js`` and a name with a NUL in it before a ``..`` all fold into ``app.js`` when they are normalized, and ``linked/../app.js``, where ``linked`` is a link that
+    leads out of ``static/``, is the file beside the link's target on a system that follows the link before it takes the ``..`` (Linux) and ``static/app.js`` only on one that does not, so no system's reading of it may matter.
+    esbuild writes the canonical relative path of the real file, so no real input is refused. All that is left of a name to fold is the run of ``../`` that starts it (the solver's loader is outside ``static/``). A name
+    that begins with that run and comes back into ``static/`` (``../static/app.js``) is refused too: a file of ``static/`` has a name that does not leave the folder."""
+    if not isinstance(name, str) or name in ("", ".") or ":" in name or name.startswith("/") or "\\" in name:
+        return False
+    if name != posixpath.normpath(name) or any(ord(character) < 0x20 or 0x7F <= ord(character) <= 0x9F for character in name):
+        return False
+    base = STATIC.resolve()
+    lexical = os.path.normpath(os.path.join(str(base), name))
+    try:
+        found = Path(lexical).resolve(strict=True)
+    except (OSError, RuntimeError, ValueError):
+        return False
+    real = str(found)
+    if real != lexical or not found.is_file():
+        return False
+    if real.startswith(str(base) + os.sep):
+        return name.split("/", 1)[0] != ".."
+    return real.startswith(str(HIGHS_PACKAGE.parent.resolve()) + os.sep)
+
+
+def check_bundle_inputs(meta: Mapping[str, Any], what: str) -> None:
+    """Refuse a bundle that is made of anything but a real file under ``static/`` (scripts, styles and pictures) or in the ``highs`` package (:func:`_input_is_allowed`: no scheme or namespace, no absolute or backslash name, a
+    file that is there under the case it is written in). ``meta`` is esbuild's metafile of the bundle and ``what`` names the bundle in the refusal. A metafile with no ``inputs`` object is refused too: esbuild's always has one.
+    The sweep of the senders (``tests-js/remote-handshake.test.mjs``) reads the scripts under ``static/``, the worker and the templates, and a script that lies anywhere else, or is a ``data:`` address, and that a page module
+    imports is taken into the bundle by esbuild and shipped, which the sweep would never read. Every esbuild call of the build is checked with this, for both engines."""
+    inputs = meta.get("inputs") if isinstance(meta, Mapping) else None
+    if not isinstance(inputs, Mapping):
+        raise BuildError(f"{what}: esbuild's account of the bundle has no inputs object, so what it is made of cannot be checked")
+    for name in inputs:
+        if not _input_is_allowed(name):
+            raise BuildError(
+                f"{what} is bundled from {name}, which is not a file under static/ or in the solver package (highs) written as it is on disk (no scheme or namespace, no absolute or backslash name): the sweep of the senders reads only static/, the worker and the templates, so a script that is shipped has to be a file of static/"
+            )
 
 
 #: The files of the code of a shared kit: the panel and the decoder of the link, which only the panel imports. They are a chunk of their own, which the section loads by a dynamic
@@ -690,6 +910,7 @@ def _bundle_notfound(out: Path) -> dict[str, Any]:
     meta_path = out.with_name(out.name + "-meta.json")
     _run_esbuild([*ESBUILD_COMMON, "--format=esm", f"--metafile={meta_path}", f"--outdir={out}", str(STATIC / "notfound.js")])
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    check_bundle_inputs(meta, "the 404 script")
     check_notfound_script(meta)
     return meta
 
@@ -758,13 +979,18 @@ def _weights_input(name: str) -> str | None:
 
 
 def bundle_assets(
-    *, keep_metafile: dict[str, Any] | None = None, keep_notfound_metafile: dict[str, Any] | None = None
+    *,
+    keep_metafile: dict[str, Any] | None = None,
+    keep_notfound_metafile: dict[str, Any] | None = None,
+    engine: str = DEFAULT_ENGINE,
+    service_address: str = DEFAULT_SERVICE_ADDRESS,
 ) -> tuple[Assets, dict[str, bytes]]:
     """Bundle and minify ``static/``: the module ``app.js`` and ``site.css`` together (``--splitting``: the code behind a dynamic import, the Upgrade section's, is
     a chunk of its own, and the code of a shared kit that the section loads by one is another), ``boot.js`` (which sets the saved theme before the page paints) as a
     classic script, and ``notfound.js``, the script of the 404 page, as a module of its own with nothing shared with the page script (:func:`check_notfound_script`). Names carry
     a hash of the content. The optimizer's files are made last (:func:`_bundle_engine`) and go under ``assets/engine/``. A dict given as ``keep_metafile`` is filled with esbuild's account
-    of the bundle of the page script (what each output was made of), and one given as ``keep_notfound_metafile`` with that of the 404 script, for a test that looks at them."""
+    of the bundle of the page script (what each output was made of), and one given as ``keep_notfound_metafile`` with that of the 404 script, for a test that looks at them. ``engine`` is the client the build
+    lists (:data:`ENGINES`): the optimizer's files, or (``remote``) the remote client and evaluator and no worker or WebAssembly (:func:`_bundle_remote_engine`), for the service at ``service_address``."""
     common = ESBUILD_COMMON
     files: dict[str, bytes] = {}
     with tempfile.TemporaryDirectory() as scratch:
@@ -777,12 +1003,15 @@ def bundle_assets(
             ]
         )
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        check_bundle_inputs(meta, "the page script")
         check_page_script(meta)
         check_weights_chunk(meta)
         check_exalt_chunk(meta)
         if keep_metafile is not None:
             keep_metafile.update(meta)
-        _run_esbuild([*common, "--format=iife", f"--outdir={boot_out}", str(STATIC / "boot.js")])
+        boot_meta_path = Path(scratch) / "boot-meta.json"
+        _run_esbuild([*common, "--format=iife", f"--metafile={boot_meta_path}", f"--outdir={boot_out}", str(STATIC / "boot.js")])
+        check_bundle_inputs(json.loads(boot_meta_path.read_text(encoding="utf-8")), "the script that sets the theme")
         notfound_meta = _bundle_notfound(notfound_out)  # (a bundle of its own: see there)
         if keep_notfound_metafile is not None:
             keep_notfound_metafile.update(notfound_meta)
@@ -797,8 +1026,8 @@ def bundle_assets(
             raise BuildError(f"esbuild did not produce exactly one {name}.{suffix}")
         return "/" + found[0]
 
-    engine = _bundle_engine(files)
-    return Assets(find("site", "css"), find("boot", "js"), find("app", "js"), engine, find("notfound", "js")), files
+    engine_assets = _bundle_engine(files) if engine == "browser" else _bundle_remote_engine(files, service_address)
+    return Assets(find("site", "css"), find("boot", "js"), find("app", "js"), engine_assets, find("notfound", "js")), files
 
 
 def _bundle_engine(files: dict[str, bytes]) -> EngineAssets:
@@ -820,6 +1049,7 @@ def _bundle_engine(files: dict[str, bytes]) -> EngineAssets:
         raise BuildError(f"highs {version} is installed but package.json pins {pinned}: run `npm ci --ignore-scripts`")
     with tempfile.TemporaryDirectory() as scratch:
         out = Path(scratch) / "engine"
+        meta_path = Path(scratch) / "engine-meta.json"
         _run_esbuild(
             [
                 "--bundle",
@@ -831,12 +1061,14 @@ def _bundle_engine(files: dict[str, bytes]) -> EngineAssets:
                 "--entry-names=[name]-[hash]",
                 "--format=esm",
                 "--external:node:module",
+                f"--metafile={meta_path}",
                 f"--outdir={out}",
                 str(STATIC / "engine" / "client.js"),
                 str(STATIC / "engine" / "worker.js"),
                 str(STATIC / "engine" / "kitvalue.js"),
             ]
         )
+        check_bundle_inputs(json.loads(meta_path.read_text(encoding="utf-8")), "the engine")
         for path in sorted(out.iterdir()):
             files[f"{ENGINE_DIR}/{path.name}"] = path.read_bytes()
     wasm = HIGHS_WASM.read_bytes()
@@ -858,6 +1090,52 @@ def _bundle_engine(files: dict[str, bytes]) -> EngineAssets:
         worker=entry("worker", "js"),
         wasm=EngineFile("/" + wasm_name, len(wasm), _gzip_size(wasm), sha256=digest),
         kitvalue=EngineFile(evaluator.path, evaluator.bytes, evaluator.gzip, sha256=hashlib.sha256(files[evaluator.path.lstrip("/")]).hexdigest()),
+    )
+
+
+def _bundle_remote_engine(files: dict[str, bytes], address: str) -> EngineAssets:
+    """The files of a remote build: the remote client and the remote evaluator (bundles of ``static/remote/``, each with the few small modules of the engine that check a request and a reply, and nothing of the worker, the
+    solver, the model builder or the evaluator), under the names of the optimizer's client and evaluator in ``assets/engine/``: the page loads them from the manifest as it loads those. There is no worker and no WebAssembly.
+    Adds the two files to ``files``. The target is the same as the optimizer's."""
+    address = check_service_address(address)
+    with tempfile.TemporaryDirectory() as scratch:
+        out = Path(scratch) / "engine"
+        meta_path = Path(scratch) / "engine-meta.json"
+        _run_esbuild(
+            [
+                "--bundle",
+                "--minify",
+                "--charset=utf8",
+                "--legal-comments=none",
+                "--target=chrome110,firefox114,safari16.4",
+                "--log-level=warning",
+                "--entry-names=[name]-[hash]",
+                "--format=esm",
+                f"--metafile={meta_path}",
+                f"--outdir={out}",
+                str(STATIC / "remote" / "client.js"),
+                str(STATIC / "remote" / "kitvalue.js"),
+            ]
+        )
+        check_bundle_inputs(json.loads(meta_path.read_text(encoding="utf-8")), "the remote client and evaluator")
+        for path in sorted(out.iterdir()):
+            files[f"{ENGINE_DIR}/{path.name}"] = path.read_bytes()
+
+    def entry(name: str) -> EngineFile:
+        pattern = re.compile(rf"{ENGINE_DIR}/{name}-[A-Z0-9]{{8}}\.js")
+        found = [path for path in files if pattern.fullmatch(path)]
+        if len(found) != 1:
+            raise BuildError(f"esbuild did not produce exactly one remote {name}.js")
+        return EngineFile("/" + found[0], len(files[found[0]]), _gzip_size(files[found[0]]))
+
+    evaluator = entry("kitvalue")
+    return EngineAssets(
+        highs=None,
+        client=entry("client"),
+        worker=None,
+        wasm=None,
+        kitvalue=EngineFile(evaluator.path, evaluator.bytes, evaluator.gzip, sha256=hashlib.sha256(files[evaluator.path.lstrip("/")]).hexdigest()),
+        service=address,
     )
 
 
@@ -933,13 +1211,17 @@ def render_manifest(engine: EngineAssets, data_files: EngineData) -> bytes:
     WebAssembly and the evaluator with the SHA-256 that the worker, and the page, check them by), the item table, the release of
     the data, and each trio with the levels a request may name (``"trios": {slug: [50, 55]}``; the bundles are in the manifest of the trio,
     :func:`render_trio_manifest`), as canonical JSON (sorted keys, no spaces), so that a build is reproducible. The browser reads it as
-    strictly as it reads a request, so anything it would refuse is refused here, at build time."""
-    for role in ("client", "worker", "wasm", "kitvalue"):
+    strictly as it reads a request, so anything it would refuse is refused here, at build time. A remote build (``engine.service``, the address of the kit service) names the service in place of the solver, the
+    worker and the WebAssembly, which it has none of."""
+    remote = engine.service is not None
+    for role in ("client", "kitvalue") if remote else ("client", "worker", "wasm", "kitvalue"):
         path = getattr(engine, role).path
         if not _ENGINE_PATHS[role].fullmatch(path):
             raise BuildError(f"the engine file {role} has a path the browser would not load: {path!r}")
-    digest = engine.wasm.sha256
-    if not isinstance(digest, str) or not _SHA256.fullmatch(digest) or not engine.wasm.path.endswith(f"highs-{digest[:16].upper()}.wasm"):
+    if remote and (engine.worker is not None or engine.wasm is not None or engine.highs is not None):
+        raise BuildError("a build that asks a server has no worker, no WebAssembly and no solver")
+    digest = None if remote else engine.wasm.sha256
+    if not remote and (not isinstance(digest, str) or not _SHA256.fullmatch(digest) or not engine.wasm.path.endswith(f"highs-{digest[:16].upper()}.wasm")):
         raise BuildError("the WebAssembly needs its SHA-256 (64 lower-case hexadecimal digits, the first 16 of them the ones in its name)")
     evaluator = engine.kitvalue.sha256
     if not isinstance(evaluator, str) or not _SHA256.fullmatch(evaluator):
@@ -960,17 +1242,18 @@ def render_manifest(engine: EngineAssets, data_files: EngineData) -> bytes:
     def part(file: EngineFile) -> dict[str, object]:
         return {"path": file.path, "bytes": file.bytes, "gzip": file.gzip}
 
-    document = {
+    document: dict[str, object] = {
         "version": MANIFEST_VERSION,
-        "highs": engine.highs,
         **_release(data_files),
         "client": part(engine.client),
-        "worker": part(engine.worker),
-        "wasm": {**part(engine.wasm), "sha256": digest},
         "kitvalue": {**part(engine.kitvalue), "sha256": evaluator},
         "items": items,
         "trios": listed,
     }
+    if remote:
+        document["service"] = {"address": check_service_address(engine.service)}
+    else:
+        document.update({"highs": engine.highs, "worker": part(engine.worker), "wasm": {**part(engine.wasm), "sha256": digest}})
     return _canonical(document)
 
 
@@ -1109,9 +1392,11 @@ def _header_blocks(text: str) -> list[tuple[str, list[tuple[int, str, str]]]]:
     return blocks
 
 
-def render_headers(text: str, *, noindex: bool, analytics: bool = False) -> str:
+def render_headers(text: str, *, noindex: bool, analytics: bool = False, service: str | None = None) -> str:
     """The committed ``site/_headers``, checked against the policy this program expects, plus the noindex header if asked, and with the two hosts of the beacon in the policy
-    (:data:`ANALYTICS_CSP`) for a build with an analytics token (``analytics``): the committed file stays the policy with no host, and is refused if it names one.
+    (:data:`ANALYTICS_CSP`) for a build with an analytics token (``analytics``): the committed file stays the policy with no host, and is refused if it names one. A remote build whose service is
+    on another site (``service``, its address: :func:`service_origin`) has the origin of that site in ``connect-src``, and nothing else added; the address that is a path of the site adds nothing. A remote build (``service``
+    given) loads no WebAssembly, so its policy has no ``'wasm-unsafe-eval'`` in ``script-src``; the default build's is as it was.
 
     The first block (``/*``) is what every path gets and must carry the content security policy. The only caching rule is
     the one for ``/assets/*`` (:data:`ASSET_CACHE`); no other path may set ``Cache-Control``, so the pages and the data
@@ -1133,8 +1418,13 @@ def render_headers(text: str, *, noindex: bool, analytics: bool = False) -> str:
                 )
     if not text.endswith("\n"):
         text += "\n"
-    if analytics:
-        text = text.replace(CSP, ANALYTICS_CSP)  # (the file has the policy once, checked above)
+    policy = ANALYTICS_CSP if analytics else CSP
+    origin = None if service is None else service_origin(check_service_address(service))
+    if origin is not None:
+        policy = _service_csp(policy, origin)
+    if service is not None:
+        policy = _remote_csp(policy)  # (a remote build loads no WebAssembly)
+    text = text.replace(CSP, policy)  # (the file has the policy once, checked above)
     if noindex:
         lines = text.splitlines()
         after = blocks[0][1][-1][0] if blocks[0][1] else 0  # the last header line of the first block
@@ -1282,7 +1572,10 @@ def check_budgets(
     # What a page loads only when its Upgrade section is used: every script directly under assets/ that no page loads by itself, and the stylesheet esbuild writes for a chunk. The
     # scripts are the first load, this, and the optimizer's client and worker, exactly: one that none of the budgets counts is refused, not only reported.
     first_load = {name for names in first_load_assets.values() for name in names}
-    scripts = {name for name in files if name.endswith(_SCRIPT_SUFFIXES)}
+    scripts = {name for name in files if name.endswith(_SCRIPT_SUFFIXES) and name != WORKER_FILE}  # (the worker of a service origin is server code, with a budget of its own below)
+    if WORKER_FILE in files and len(files[WORKER_FILE]) > LIMITS["worker"]:
+        problems.append(f"{WORKER_FILE} is {len(files[WORKER_FILE]) / 1024:.1f} KB (limit {LIMITS['worker'] // 1024} KB)")
+    sizes["worker"] = len(files.get(WORKER_FILE, b""))
     lazy = {name: content_bytes for name, content_bytes in files.items() if _LAZY_FILE.fullmatch(name) and name not in first_load}
     uncounted = sorted(name for name in scripts if name not in first_load and name not in lazy and not _ENGINE_SCRIPT.fullmatch(name))
     if uncounted:
@@ -1707,7 +2000,7 @@ class TrioFiles:
 
 
 def site_files(
-    trios: Iterable[TrioFiles], *, assets: Sequence[str], item_pages: Iterable[str] = (), noindex: bool = False, verification: str | None = None
+    trios: Iterable[TrioFiles], *, assets: Sequence[str], item_pages: Iterable[str] = (), noindex: bool = False, verification: str | None = None, proxy: bool = False
 ) -> list[str]:
     """The exact list of the files of a built site, from what the build is given, and not from a smaller build.
 
@@ -1717,9 +2010,12 @@ def site_files(
     pages, ``_headers``, ``robots.txt``, the manifest of the optimizer and its item table are always there. A name that carries the digest of
     its file (an engine data file) is given with :data:`HASH_PLACEHOLDER` in its place. No name is in the list twice: a trio, an item or an asset
     given twice is a :class:`BuildError`, and so is a trio that no build could have. The number of files is ``len`` of the list, and
-    :func:`check_file_budget` holds it to the budget of the site. ``verification`` is the name of the Search Console file of a build that has one (one file more, at the root)."""
+    :func:`check_file_budget` holds it to the budget of the site. ``verification`` is the name of the Search Console file of a build that has one (one file more, at the root), and ``proxy`` says that the build has the worker of a service origin (``_worker.js`` and
+    ``_routes.json``, two files more at the root)."""
     names = list(FIXED_PAGES)
     names += ["_headers", "robots.txt", MANIFEST_FILE]
+    if proxy:
+        names += [WORKER_FILE, ROUTES_FILE]
     if not noindex:
         names.append("sitemap.xml")
     if verification is not None:
@@ -1874,7 +2170,7 @@ def check_manifest_sizes(files: Mapping[str, bytes]) -> dict[str, int]:
 MARGIN_TOLERANCE = 0.016
 
 
-def check_defaults(results: data.TrioResults) -> None:
+def check_defaults(results: data.TrioResults, tables_root: Path | str) -> None:
     """The page states the best race as an answer, so it must be the right one: the creation-legal race with the highest
     value in the default view (``defaults.json``: its role, tier, evidence level and buffs), the runner-up the next, the margin
     their difference, and the setup and value those of the best race, all as the rows say.
@@ -1884,7 +2180,9 @@ def check_defaults(results: data.TrioResults) -> None:
     setup of the answer must have the highest (a tie of two rounded values is no error, the rows cannot tell them apart).
 
     Whatever is wrong with the results is a :class:`BuildError` that names the trio: a lookup that finds nothing is an error with
-    a message and not a ``KeyError``, and nothing here is an ``assert`` (``python -O`` removes those)."""
+    a message and not a ``KeyError``, and nothing here is an ``assert`` (``python -O`` removes those).
+
+    The races that can start the trio are those of the races table of ``tables_root`` (:func:`trioforge.site.view.races_table`; the build gives the root of its own tables)."""
     meta, defaults = results.meta, results.defaults
     slug = meta.slug
     level = f"{defaults.evidence}-{defaults.buffs}"
@@ -1912,7 +2210,7 @@ def check_defaults(results: data.TrioResults) -> None:
             rows[race][setup] = scenario.value
     value = {race: max(by_setup.values()) for race, by_setup in rows.items()}
     try:
-        legal = {o.code: o.legal for o in view.race_options(shard.races, trio=meta.trio, best=defaults.race)}
+        legal = {o.code: o.legal for o in view.race_options(shard.races, trio=meta.trio, best=defaults.race, table=view.races_table(tables_root))}
         name = view.trio_name(meta.trio)
     except (KeyError, ValueError) as error:
         raise BuildError(f"{slug}: the tables of races and classes do not know a race or a class of {level}.json ({error})") from None
@@ -2094,6 +2392,9 @@ def build(
     without_item_catalog: bool = False,
     analytics_token: str | None = None,
     verification_file: str | None = None,
+    engine: str = DEFAULT_ENGINE,
+    service_address: str | None = None,
+    service_origin: str | None = None,
 ) -> SiteBuild:
     """Build the site (see the module docstring). ``scopes`` names, by slug, the tiers an indexable build needs a trio to have, where they are not
     those of a full run of it (:func:`check_scopes`); a preview needs none. The command line gives none. ``catalog`` is the catalog the results were made from, for the pictures of
@@ -2101,7 +2402,25 @@ def build(
     :class:`BuildError`). ``without_item_catalog`` is the one way to build without it (the command line's ``--no-item-catalog``): the pictures of the armor and the instruments are then left out,
     the build says so, and a release is never built with it. ``analytics_token`` (32 lower-case hex characters) switches page counts on: every page but the 404 page gets the token as data in its head and the
     header policy names the two hosts of the counter; ``verification_file`` (``google`` and 16 hex digits and ``.html``) writes the Search Console ownership file at the root. Both are off by default, and a value that is not
-    what it should be stops the build before anything is read."""
+    what it should be stops the build before anything is read. ``engine`` is the client the pages use for what the shards do not answer (:data:`ENGINES`: the optimizer in the browser, the default, which a build with no
+    setting is exactly as it was, or ``remote``, the kit service at ``service_address``, ``/v1`` unless another is given); an address with no remote build is refused. ``service_origin`` (a remote build only, and not
+    with an address: the page then asks ``/v1`` of its own origin) is the origin of the service that the site's own worker passes /v1 on to: the folder gets the worker and its ``_routes.json`` (:func:`render_proxy_worker`)
+    and the policy names no other origin."""
+    if engine not in ENGINES:
+        raise BuildError(f"the engine is one of {', '.join(ENGINES)}")
+    if service_address is not None and engine != "remote":
+        raise BuildError("a service address is for a remote build (--engine remote)")
+    if service_origin is not None and engine != "remote":
+        raise BuildError("a service origin is for a remote build (--engine remote)")
+    if service_origin is not None and service_address is not None:
+        raise BuildError("a service origin and a service address are two ways to say where the service is: with an origin the page asks /v1 of its own origin, which the site's worker passes on to it")
+    if service_origin is not None:
+        service_origin = check_service_origin(service_origin)
+        check_service_security(service_origin, noindex=noindex)
+    remote = engine == "remote"
+    service_address = check_service_address(service_address if service_address is not None else DEFAULT_SERVICE_ADDRESS) if remote else DEFAULT_SERVICE_ADDRESS
+    if remote:
+        check_service_security(service_address, noindex=noindex)
     if analytics_token is not None:
         analytics_token = check_analytics_token(analytics_token)
     if verification_file is not None:
@@ -2139,6 +2458,10 @@ def build(
     if blocks is not None:
         blocks = content.repository_links(blocks, owner, REPOSITORY)  # (the links to the repository follow the owner of the build, and a build with none has none)
     meta = trios[0].meta
+    if not remote:
+        check_browser_engine_frozen(meta.level, rules)  # (before anything is made: the twin is held to level 50 and the frozen rules, and the build says so)
+    tables_root = tables_root_of(rules, browser=not remote)  # (the one folder the model's tables, the races and the caps are read from, whatever the rules file's place: see tables_root_of)
+    check_rules_pairing(rules, tables_root)  # (the level and the reading of the rules file are those of the rules of that folder: one world)
     lastmod = _calendar_date(meta.data_date, "the data date")  # the date of every page in the sitemap
     for trio in trios:
         if (trio.meta.data_tag, trio.meta.data_date, trio.meta.game_patch, trio.meta.level) != (
@@ -2153,7 +2476,7 @@ def build(
                 f"{trio.meta.slug}: the results were made with rules version {trio.meta.rules_version} "
                 f"but {rules.name} is version {book.version}; run the precompute again"
             )
-        check_defaults(trio)
+        check_defaults(trio, tables_root)
     exalt = data.load_exalt(results, trios, items.document, rules_version=book.version)  # (None for results made before the effects layer: no trio page then has the section; read after the defaults are checked, as it is held to them)
     shown = {item.key: item for trio in trios for item in data.used_items(trio)}
     missing = sorted(set(shown) - set(manifest.items) - set(manifest.eqlt))  # (an item read from EQ Legends Tools alone has no wiki revision, and its page credits that site)
@@ -2189,7 +2512,7 @@ def build(
     uncredited = sorted(key for key in keys if view.has_wiki_page(records[key]) and key not in manifest.items)
     if uncredited:
         raise BuildError(f"{sources_manifest.name} has no wiki page for {len(uncredited)} item(s) with a page of their own, first {uncredited[0]}: an item page credits its wiki page")
-    headers_text = render_headers(headers.read_text(encoding="utf-8"), noindex=noindex, analytics=analytics_token is not None)
+    headers_text = render_headers(headers.read_text(encoding="utf-8"), noindex=noindex, analytics=analytics_token is not None, service=service_address if remote else None)
     rules_obj = rules_module.load(rules)
     no_melee = view.no_melee_roles(rules_obj)  # (the builds that score no weapon damage and no haste: a trio page marks their radios and points them to Melee damage)
     # the stats of an item at a tier, as the model sees it (the same ``at_tier`` the pages of the items use), for the rows of Wear this
@@ -2203,7 +2526,7 @@ def build(
         return data.is_rogue_piercer(records[key], table["defaults"])
 
     # 2. the assets, then the pages
-    assets, files = bundle_assets()
+    assets, files = bundle_assets(engine=engine, service_address=service_address)
     env = make_env()
     page_meta = SimpleNamespace(data_date=meta.data_date, game_patch=meta.game_patch, level=meta.level, data_tag=meta.data_tag)
     issues_url = _issues_url(owner)
@@ -2232,6 +2555,8 @@ def build(
             reports_not_open=REPORTS_NOT_OPEN,
             report_url=_report_url(owner, site_url, path, subject, report, report_view),
             analytics_token=analytics_token,  # (the frame puts the token in the head as data, in a block that the 404 page empties)
+            engine_remote=remote,  # (the About page says where the work is done and what is sent)
+            remote_privacy=REMOTE_PRIVACY,
         )
         context.update(extra)
         return env.get_template(template).render(**context).encode("utf-8")
@@ -2243,9 +2568,9 @@ def build(
     for trio in trios:
         for key in view.default_kit_keys(trio):
             wearers.setdefault(key, []).append((trio.meta.slug, view.trio_name(trio.meta.trio)))
-        caps = view.trio_caps(trio.meta.trio, trio.meta.level, rules_obj)
+        caps = view.trio_caps(trio.meta.trio, trio.meta.level, rules_obj, tables_root)
         try:
-            page = view.trio_page(trio, book, caps, with_page, vecs, exalt, races, icons.of_item, no_melee, piercer)
+            page = view.trio_page(trio, book, caps, with_page, vecs, exalt, races, icons.of_item, no_melee, piercer, remote=remote, tables_root=tables_root)
         except ValueError as error:  # (an item the page can show has no page of its own: one line, naming the trio and the item)
             raise BuildError(str(error)) from None
         path = f"/trio/{trio.meta.slug}/"
@@ -2394,6 +2719,9 @@ def build(
     for slug in sorted(engine_data.bundles):
         files[trio_manifest_name(slug)] = render_trio_manifest(slug, engine_data)
     files["_headers"] = headers_text.encode("utf-8")
+    if service_origin is not None:
+        files[WORKER_FILE] = render_proxy_worker(service_origin)
+        files[ROUTES_FILE] = render_routes()
     if verification_file is not None:
         files[verification_file] = f"google-site-verification: {verification_file}".encode("ascii")  # (the one line Google expects: no page, no link to it, not in the sitemap)
     files["robots.txt"] = (
@@ -2561,7 +2889,11 @@ def main(argv: Sequence[str] | None = None, *, scopes: Mapping[str, Sequence[int
         "--owner",
         help="the GitHub account that owns the repository, for the report links (an indexable build needs it; a preview links to no repository without it)",
     )
-    parser.add_argument("--rules", type=Path, help="the rules file (default rules/rules.json)")
+    parser.add_argument(
+        "--rules", type=Path,
+        help="the rules file (default rules/rules.json). The model's tables are read from the folder that holds it when it is laid out like the checkout (rules/rules.json beside derived/client/: the checkout, or fixtures/frozen-level-50). "
+        "A build in browser mode (the default) is refused unless the results are level 50 and this file is byte for byte fixtures/frozen-level-50/rules/rules.json: the browser engine is frozen (build with --engine remote)",
+    )
     parser.add_argument("--sources-manifest", type=Path, help="the catalog's sources-manifest.json (default derived/)")
     parser.add_argument("--racials", type=Path, help="the racial abilities of the races, derived/racials.json (default derived/)")
     parser.add_argument("--changelog", type=Path, help="the changelog (default docs/CHANGELOG.md)")
@@ -2576,6 +2908,22 @@ def main(argv: Sequence[str] | None = None, *, scopes: Mapping[str, Sequence[int
         "--google-verification",
         help=f"write the Google Search Console ownership file at the root of the site: its name, google and 16 hex digits and .html ({VERIFICATION_ENV} gives it when the option is not; the option wins). "
         "Not in the sitemap, not linked, not counted as a page. No file without it. The name is not committed",
+    )
+    parser.add_argument(
+        "--engine", choices=ENGINES, default=DEFAULT_ENGINE,
+        help="which client answers the questions that the published shards do not: browser (the default: the optimizer in the visitor's browser, which the visitor agrees to download) or remote (the kit service, "
+        "which the page asks over HTTP: no worker and no WebAssembly are built, and the pages say that the items and counts a visitor enters are sent to the server)",
+    )
+    parser.add_argument(
+        "--service-address",
+        help=f"the address of the kit service of a remote build: a path of the site, which the host passes on to the service ({DEFAULT_SERVICE_ADDRESS} by default), or the origin of another site "
+        "(https://service.example), which the policy of the build then names in connect-src; a build that is not a --noindex preview refuses plain http:// unless the host is a loopback address. Only with --engine remote",
+    )
+    parser.add_argument(
+        "--service-origin",
+        help="the origin of the kit service (https://service.example) that the site's own worker passes /v1 on to: the page then asks /v1 of its own origin, and the folder has _worker.js and a _routes.json that "
+        "sends only /v1/* to it (every other path is a static file, as in any build); the policy names no other origin. Only with --engine remote, and not with --service-address; a build that is not a --noindex "
+        "preview refuses plain http:// unless the host is a loopback address",
     )
     catalogs = parser.add_mutually_exclusive_group()
     catalogs.add_argument(
@@ -2613,6 +2961,9 @@ def main(argv: Sequence[str] | None = None, *, scopes: Mapping[str, Sequence[int
             scopes=scopes,
             analytics_token=analytics_token,
             verification_file=verification_file,
+            engine=options.engine,
+            service_address=options.service_address,
+            service_origin=options.service_origin,
             **({"catalog": options.catalog} if options.catalog is not None else {}),
             **({"without_item_catalog": True} if options.no_item_catalog else {}),
         )
@@ -2623,6 +2974,10 @@ def main(argv: Sequence[str] | None = None, *, scopes: Mapping[str, Sequence[int
     sizes = result.sizes
     print(f"built {len(result.pages)} pages, {result.files} files into {result.out}{' (noindex)' if options.noindex else ''}")
     print(f"page counts: {'on (Cloudflare Web Analytics; every page but the 404 page)' if analytics_token is not None else 'off'}")
+    if options.engine == "remote":
+        print(f"engine: remote (the kit service at {options.service_address or DEFAULT_SERVICE_ADDRESS}; no worker and no WebAssembly)")
+    if options.service_origin is not None:
+        print(f"service origin: {WORKER_FILE} ({_kb(sizes['worker'])}, limit {LIMITS['worker'] // 1024} KB) passes /v1/* on to {options.service_origin} ({ROUTES_FILE} sends nothing else to it)")
     if verification_file is not None:
         print("Search Console ownership file: written at the root")
     if result.icon_note:

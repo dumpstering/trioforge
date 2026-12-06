@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 
 import pytest
+import frozen
 from kits_fixture import base_items, item, make_results, row
 
 from trioforge import rules as rules_module
@@ -21,7 +22,7 @@ BACKTICK_NAME = "Quillon" + chr(96) + "s Crest"  # the game writes an apostrophe
 
 @pytest.fixture(scope="module")
 def rules():
-    return rules_module.load()
+    return frozen.rules()
 
 
 @pytest.fixture

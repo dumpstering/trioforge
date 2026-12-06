@@ -36,12 +36,13 @@ auto-attack damage per delay unit at the item's tier and the scenario's haste::
 
 * ``damage`` is the item's damage at its tier (the item view has already applied the per-tier growth) and
   ``delay`` is never changed by tier;
-* ``bonus`` is the tooltip's damage bonus when the item lists one, else the client's formula of the level (T9; the rule
-  ``weapons.fallback_bonus``): none below level 28, and from there ``(level / 100) x max(damage, level) x f x min(delay, 50) / 40``
+* ``bonus`` is the bonus the vector carries when it has one, else the client's formula of the level (T9; the rule
+  ``weapons.fallback_bonus``). A vector carries the number its page lists only where the rules count a listed bonus (:func:`trioforge.model.items.counted_bonus`: a document that is not strict, the frozen level-50 one);
+  under the live rules (``weapons.listed_bonus`` false) it carries none, and every main hand takes the formula, which is none below level 28, and from there ``(level / 100) x max(damage, level) x f x min(delay, 50) / 40``
   with ``f`` 0.8 for a one-hander and 1.1 for a two-hander (at level 50 half the delay for a one-hander whose damage is no more than
   the level, and 0.6875 x min(delay, 50) for a two-hander);
 * a bow in the range place of ``ranged`` scores ``damage / delay x (1 + haste / 100)`` times the rule ``weapons.ranged_factor``, and nothing else
-  scores there: no bonus (the damage bonus is a main hand's: the bonus its page lists, else the formula of the level, which is what the melee weapons follow,
+  scores there: no bonus (the damage bonus is a main hand's: the bonus of its vector, else the formula of the level, which is what the melee weapons follow,
   and no rule or shipped data says archery gets it; no bow of the catalog lists one, and one that did would not be counted either), and no arrow damage;
 * the off hand in ``dw`` has no bonus and is multiplied by the dual-wield factor: the damage bonus belongs to
   the primary hand, and the factor is the chance that an off-hand swing comes. The rule
@@ -79,7 +80,6 @@ __all__ = [
     "BONUS_ONE_HANDED",
     "BONUS_TWO_HANDED",
     "BOW_SKILL",
-    "DUAL_WIELD_FACTOR",
     "HANDS",
     "PIERCING_SKILLS",
     "PLACES",
@@ -129,7 +129,6 @@ BONUS_TWO_HANDED = Fraction(11, 10)  # the factor of a two-hander
 BONUS_DELAY_CAP = 50  # the most delay that counts, for either
 BONUS_DELAY_DIV = 40  # the delay is counted in fortieths
 BONUS_LEVEL_DIV = 100  # and the level in hundredths
-DUAL_WIELD_FACTOR = Fraction(4, 5)  # the default chance that the off hand swings
 RANGE_FACTOR = Fraction(1)  # the default multiplier of a bow's own damage per delay (``weapons.ranged_factor``)
 
 #: the setups each build can play: a build with a stick has it always, and the weapon setups follow the skills of the trio and the pool (their order is :func:`setup_order`)
@@ -352,7 +351,7 @@ def _bonus(weapon: Any, level: int) -> Fraction:
     return fallback_bonus(weapon.dmg, weapon.delay, bool(weapon.two_handed), level)
 
 
-def dual_wield_factor_for(trio: Sequence[str], rules: Any, level: int = DEFAULT_LEVEL) -> Any:
+def dual_wield_factor_for(trio: Sequence[str], rules: Any, level: int) -> Any:
     """The dual-wield factor of a trio under ``rules``: the rule's ``with_monk`` value when the trio has a Monk and its
     ``without_monk`` value when it has not, or the rule's one number when it is not a pair of values. The value is
     returned as the rules file has it (0.83, 0.69); a pair that lacks one of the two is a ``ValueError``."""
@@ -367,13 +366,14 @@ def dual_wield_factor_for(trio: Sequence[str], rules: Any, level: int = DEFAULT_
     return value[key]
 
 
-def _dual_wield_factor(rules: Any, given: Any) -> Fraction:
+def _dual_wield_factor(rules: Any, given: Any, level: int) -> Fraction:
+    """The factor of the off hand: ``given`` when it is, else the rule ``weapons.dual_wield_factor`` read at ``level`` (a strict document raises when it holds no value for the level, and rules that lack the rule raise
+    ``KeyError``: they are not a reason to answer). A call with neither a factor nor a rules object has nothing to answer with and raises ``ValueError``: no constant answers in silence (the profile of every solve passes its own factor)."""
     if given is not None:
         return _frac(given)
-    try:
-        value = rules.get("weapons.dual_wield_factor")
-    except (AttributeError, KeyError):  # no rules, or no such rule yet
-        return DUAL_WIELD_FACTOR
+    if rules is None:
+        raise ValueError("no factor for the off hand: pass dw_factor (the profile's own) or the rules to read weapons.dual_wield_factor from")
+    value = rules.get("weapons.dual_wield_factor", level)
     if isinstance(value, Mapping):
         raise ValueError(
             "weapons.dual_wield_factor has a value for each kind of trio (with_monk, without_monk): "
@@ -403,7 +403,7 @@ def damage_index_exact(
 ) -> Fraction:
     """What ``item`` adds in ``hand`` under ``setup`` at ``haste_pct`` percent haste, exactly (see above).
 
-    ``level`` is the character level that the fallback bonus of the main hand reads (:func:`fallback_bonus`; None: the default level).
+    ``level`` is the character level that the fallback bonus of the main hand reads (:func:`fallback_bonus`) and the dual-wield rule is read at (None: the default level, 50).
 
     ``ranged_factor`` is the multiplier of a bow in the range place of ``ranged`` (None: the rule ``weapons.ranged_factor``, else 1). ``swing_factor`` (None: 1) is the factor of the swing speed of a
     stance (:func:`swing_factor_of`): it multiplies a hand that swings, after the haste, and not the range place."""
@@ -417,12 +417,13 @@ def damage_index_exact(
     weapon = item.weapon
     haste = 1 + _frac(haste_pct) / 100
     damage, delay = _frac(weapon.dmg), _frac(weapon.delay)
+    level = DEFAULT_LEVEL if level is None else level
     if hand == RANGE_HAND:  # a bow's own damage per delay: the damage bonus is a main hand's, and nothing says that archery gets it
         return damage / delay * haste * _ranged_factor(rules, ranged_factor)
     swing = Fraction(1) if swing_factor is None else _frac(swing_factor)
     if hand == "secondary":
-        return damage / delay * haste * _dual_wield_factor(rules, dw_factor) * swing
-    return (damage + _bonus(weapon, DEFAULT_LEVEL if level is None else level)) / delay * haste * swing
+        return damage / delay * haste * _dual_wield_factor(rules, dw_factor, level) * swing
+    return (damage + _bonus(weapon, level)) / delay * haste * swing
 
 
 def damage_index(

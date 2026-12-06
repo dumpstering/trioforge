@@ -301,6 +301,54 @@ describe("Best 2 and 3 sets", () => {
     expect(setsDrawn()[0].gain).toBe("Gain over Equip now: +<1 kit value");
   });
 
+  // what a set says when its gain is 0 or below: the kit of a build that swings a weapon wears the best haste it can, whatever it costs, and the last words link to the rule that says so
+  const HASTE_WORDS = "this build wears the best haste it can";
+  const gainLinks = () => $$("#upgrade-sets .set-gain a").map((link) => [link.textContent, link.getAttribute("href")]);
+
+  it("says what a set costs when its gain is below 0, and that it changes nothing when its gain is 0 and it acquires something, with the words of the rule as a link to it", async () => {
+    const t = await withSets();
+    finishSet(t.engine.runs[1], { ...TWO, gain: -143 });
+    await given(t, 3);
+    finishSet(t.engine.runs[2], { ...THREE, gain: 0 });
+    await flush();
+    expect(setsDrawn().map((set) => set.gain)).toEqual([`Costs 143 kit value against Equip now: ${HASTE_WORDS}`, `No change in kit value against Equip now: ${HASTE_WORDS}`]);
+    expect(gainLinks()).toEqual([[HASTE_WORDS, "/rules/#haste.wear_best"], [HASTE_WORDS, "/rules/#haste.wear_best"]]);
+    expect(setsDrawn().map((set) => set.additions.length)).toEqual([2, 3]); // (the additions are listed as they are for a gain)
+  });
+
+  it("rounds what a set costs as the gain of a set is rounded, and a loss that rounds to nothing is <1", async () => {
+    const t = await withSets();
+    finishSet(t.engine.runs[1], { ...TWO, gain: -0.3 });
+    await given(t, 3);
+    finishSet(t.engine.runs[2], { ...THREE, gain: -1234.5 });
+    await flush();
+    expect(setsDrawn().map((set) => set.gain)).toEqual([`Costs <1 kit value against Equip now: ${HASTE_WORDS}`, `Costs 1,235 kit value against Equip now: ${HASTE_WORDS}`]);
+  });
+
+  it("keeps the label of a solve that ran out of time after the sentence of a set that costs or changes nothing, as it is after a gain", async () => {
+    const t = await withSets();
+    finishSet(t.engine.runs[1], { ...TWO, gain: -143, status: "time_limit" });
+    await given(t, 3);
+    finishSet(t.engine.runs[2], { ...THREE, gain: 0, status: "time_limit" });
+    await flush();
+    expect(setsDrawn().map((set) => set.gain)).toEqual([
+      `Costs 143 kit value against Equip now: ${HASTE_WORDS} (best found, not proven optimal)`,
+      `No change in kit value against Equip now: ${HASTE_WORDS} (best found, not proven optimal)`,
+    ]);
+  });
+
+  it("does not say that few additions gain anything for a set that costs value, and says it as it did for a set that gains", async () => {
+    const t = await withSets();
+    finishSet(t.engine.runs[1], { acquired: [addition("w80308@4", "new", costOf(4, 4))], kit: kitOf({ 11: "w80301@4", 14: "w80308@4" }), gain: -80 });
+    await given(t, 3);
+    finishSet(t.engine.runs[2], { acquired: [addition("w80308@4", "new", costOf(4, 4))], kit: kitOf({ 11: "w80301@4", 14: "w80308@4" }), gain: 80 });
+    await flush();
+    expect(setsDrawn().map((set) => [set.k, set.other, set.gain])).toEqual([
+      [2, "", `Costs 80 kit value against Equip now: ${HASTE_WORDS}`],
+      [3, "Only 1 addition gains anything.", "Gain over Equip now: +80 kit value"],
+    ]);
+  });
+
   it("waits for the path: opened while the path runs, it sends nothing until the path has ended, and says that it waits", async () => {
     const t = mountAnswer({ pauseMs: 0 });
     addByName("tarn signet", "4");

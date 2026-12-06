@@ -25,23 +25,21 @@ import json
 import math
 import random
 from fractions import Fraction
-from pathlib import Path
 
 import pytest
 
+import frozen
 from trioforge.classes import CLASS_CODES
 from trioforge.model import roles
 from trioforge.model.formulas import SCHOOLS, WEIGHT_KEYS
 from trioforge.model.profile import make_profile
 from trioforge.model.roles import MULTIPLIERS, WEIGHT_GROUPS, weights_for, weights_override
-from trioforge.model.tables import load as load_tables
 from trioforge.rules import Rules
 from trioforge.solver import robust
 
-REPO = Path(__file__).resolve().parents[2]
-TABLES = load_tables()
+TABLES = frozen.tables()  # (these tests state facts of level 50: the frozen world's tables)
 RULES = TABLES.rules
-RAW = json.loads((REPO / "rules" / "rules.json").read_text(encoding="utf-8"))
+RAW = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
 TRIOS = list(itertools.combinations(CLASS_CODES, 3))
 SAMPLE = [
     ("PAL", "MNK", "BER"), ("SHD", "CLR", "SHM"), ("WIZ", "MAG", "ENC"), ("WAR", "ROG", "BER"), ("CLR", "MNK", "ROG"),

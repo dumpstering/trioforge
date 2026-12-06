@@ -68,7 +68,7 @@ def proc_table(
 ) -> ProcTable | None:
     """The table of procs of a trio of ``classes`` from the effect records of the catalog, or None when no proc is worth anything to it.
 
-    A donor of a record is an item copy that can be worn (``eligible``), that a class of the trio can use and whose proc needs no level above the cap, as the lists of
+    A donor of a record is an item copy that can be worn (``eligible``), that a class of the trio can use and whose proc needs no level above the character's, as the lists of
     :func:`trioforge.effects.layer.layer` hold donors. ``lore`` are the keys of the Lore items: a donor says whether its item is Lore (one physical copy; any other item can be
     had twice), and the table derives from that which hands can be supplied together (:mod:`trioforge.model.procs`)."""
     trio = tuple(classes)
@@ -82,7 +82,7 @@ def proc_table(
             continue
         carriers = [
             d for d in effect["items"]
-            if d["eligible"] and dn.usable_by(d, trio) and not (d["req_level"] and d["req_level"] > j.cap)
+            if d["eligible"] and dn.usable_by(d, trio) and not (d["req_level"] and d["req_level"] > j.level)
         ]  # fmt: skip
         if not carriers:
             continue

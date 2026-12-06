@@ -11,6 +11,7 @@ the evaluator below, and to an exhaustive search of every kit of a small invente
 
 import dataclasses
 import itertools
+import json
 import math
 import types
 from fractions import Fraction
@@ -341,10 +342,17 @@ def test_the_legacy_objective_knows_no_reincarnation():
         evaluate(profile(weights={}, reincarnations=1), kit(), legacy=legacy)
 
 
+def profile_of_the_bundle():
+    from trioforge.model.profile import make_profile
+
+    return make_profile("OGR", ("PAL", "MNK", "BER"), 50, "tank", None, None, TABLES)
+
+
 def test_a_profile_object_without_the_field_has_none():
     from trioforge.model.profile import Profile
 
-    assert "reincarnations" not in {field.name for field in dataclasses.fields(Profile)}  # (the profile of the bundle, and its text, are what they were)
+    assert dataclasses.fields(Profile)[-1].name == "reincarnations" and Profile.__dataclass_fields__["reincarnations"].default == 0
+    assert "reincarnations" not in json.loads(profile_of_the_bundle().to_json())  # (the profile of the bundle, and its text, are what they were)
     plain = types.SimpleNamespace(**{field.name: getattr(profile(), field.name) for field in dataclasses.fields(EvalProfile) if field.name != "reincarnations"})
     assert fm.compile_profile(plain).reincarnations == 0
 
@@ -362,3 +370,17 @@ def test_the_parity_file_is_what_the_model_makes_now():
     import reincarnation_fixture as fixture
 
     assert fixture.FIXTURE.read_text(encoding="utf-8").replace(chr(13) + chr(10), chr(10)) == fixture.text()
+
+
+def test_the_cap_per_reincarnation_is_the_reading_for_a_reincarnation_done_at_level_50_and_the_code_and_the_docs_say_so():
+    """10 is three classes of 50 levels (150 levels given up) at a point of cap for every 15 levels; the same reading gives 11 at level 55, and the page cannot know at which level a character reincarnated, so 10 is kept."""
+    assert reinc.CAP_PER_REINCARNATION == 10 == (3 * 50) // 15 and (3 * 55) // 15 == 11
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    source = (repo / "pipeline" / "trioforge" / "model" / "reincarnation.py").read_text(encoding="utf-8")
+    before = source.split("CAP_PER_REINCARNATION = 10")[0].splitlines()
+    comment = " ".join(line.lstrip("# ") for line in before[-3:])  # (the three lines of comment above the constant)
+    assert "level 50" in comment and "every 15 levels" in comment and "11 for one done at level 55" in comment and "cannot know at which level" in comment
+    decisions = (repo / "docs" / "DECISIONS.md").read_text(encoding="utf-8")
+    assert "the same reading gives 11 for one done at level 55" in decisions

@@ -26,6 +26,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import frozen
 import solver_helpers as H
 from backstab_helpers import best_where, groups_of_kit, independent_is_piercer, meets, piercerize, stab_instance, with_piercers
 from solver_helpers import make_item
@@ -44,6 +45,13 @@ NO_ROGUE = frozenset(CLASS_CODES) - {"ROG"}
 DAGGER = WeaponVec("1H Piercing", 12, 21, None, False)
 SWORD = WeaponVec("1H Slashing", 20, 30, None, False)
 TRIO = ("WAR", "MNK", "ROG")
+
+
+@pytest.fixture(autouse=True)
+def the_instances_are_of_the_frozen_level_50_world():
+    """The random instances of the brute force are made from the rules and client tables of a root, which these tests (level 50, the numbers of the frozen world) name here: the frozen root."""
+    with brute.tables_root(frozen.ROOT):
+        yield
 
 
 def piercer(key="dag", slots=("PRIMARY", "SECONDARY"), skill="1H Piercing", classes=None, stats=None, **more):
@@ -155,7 +163,7 @@ def test_with_no_requirement_the_model_has_no_such_row_and_is_the_one_the_commit
     checked = 0
     for case in sample_cases():
         for number, solve in enumerate(case["solves"]):
-            built = fixtures.build_solve(case, number)
+            built = fixtures.build_solve(case, number, frozen.rules())
             assert not any(name.startswith("stab.") for name in built.row_names), (case["id"], number)
             assert "backstab" not in milp_json.to_dict(built)["info"], (case["id"], number)
             assert milp_json.compare(milp_json.to_dict(built), solve["model"]) == [], (case["id"], number)
@@ -402,7 +410,7 @@ def test_with_no_requirement_the_pruning_is_the_one_the_committed_parity_sample_
             record = solve["prune"]
             if record is None:
                 continue
-            items = fixtures.load_items(case)
+            items = fixtures.load_items(case, frozen.rules())
             options = fixture_cases.options_from_json(record["options"])
             assert options.backstab is None
             report = prune_report(

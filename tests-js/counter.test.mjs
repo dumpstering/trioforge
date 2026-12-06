@@ -355,6 +355,7 @@ describe("which address may be counted", () => {
     const optgroups = values(/<optgroup[^>]*>(.*?)<\/optgroup>/gs).join(""); // (the races: the tiers' options are not in a group)
     const dataModule = readFileSync(resolve(HERE, "../pipeline/trioforge/site/data.py"), "utf8");
     const tuple = (name) => values(/"([^"]+)"/g, dataModule.match(new RegExp(`^${name}(?:: [^=]+)? = \\(([^)]*)\\)`, "m"))[1]);
+    // (live on purpose: a fact about the live races, which the shapes must take whatever codes they gain)
     const races = JSON.parse(readFileSync(resolve(HERE, "../rules/races.json"), "utf8")).races.map((race) => race.code);
     const known = { race: races, role: tuple("ROLES"), setup: tuple("SETUPS") };
     for (const [key, list] of Object.entries(known)) expect(list.length, `the pipeline knows codes for ${key}`).toBeGreaterThan(3);
@@ -445,6 +446,7 @@ describe("which address may be counted", () => {
     const idsOf = (name) => new Set([...read(`${site}/templates/${name}`).matchAll(/\bid="([A-Za-z][A-Za-z0-9_.-]*)"/g)].map((match) => match[1]));
     const everywhere = idsOf("base.html.j2"); // (the frame of every page)
     const rules = idsOf("rules.html.j2");
+    // (live on purpose: a fact about the live templates and the live rules, which the rules page is made from)
     for (const rule of JSON.parse(read("rules/rules.json")).rules) rules.add(rule.id); // (the rules page makes an element of each rule: its id is the rule's)
     const pages = { "/": "home.html.j2", "/about/": "about.html.j2", "/sources/": "sources.html.j2", "/changelog/": "changelog.html.j2" };
     const idsOfPath = (path) => (path === "/rules/" ? new Set([...rules, ...everywhere]) : path in pages ? new Set([...idsOf(pages[path]), ...everywhere]) : null);
@@ -491,6 +493,7 @@ describe("which address may be counted", () => {
       for (const match of text.matchAll(/(?:href|HREF|SEARCH_HASH)[^\n]{0,24}?["'](?:\/[a-z/]*)?#([A-Za-z][A-Za-z0-9_.-]*)["']/g)) targets.add(match[1]);
       for (const match of text.matchAll(/\bid="([A-Za-z][A-Za-z0-9_.-]*)"/g)) ids.add(match[1]);
     }
+    // (live on purpose: a fact about the live templates, the page code and the live rules)
     for (const rule of JSON.parse(read("rules/rules.json")).rules) ids.add(rule.id);
     expect(targets.size).toBeGreaterThan(4);
     expect([...targets].filter((target) => !ids.has(target)).sort()).toEqual([...counter.SITE_ANCHORS].sort());

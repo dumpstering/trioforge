@@ -16,6 +16,7 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
+import frozen
 import pytest
 from site_helpers import parse
 from test_precompute import CATALOG, make_item, small_world, weapon, write_catalog
@@ -45,7 +46,7 @@ def results(tmp_path_factory):
     root = tmp_path_factory.mktemp("feedback")
     catalog = write_catalog(root / "catalog.json", ITEMS)
     out = root / "results"
-    world = small_world(root / "world")
+    world = small_world(root / "world", frozen.ROOT)  # (the results meet the committed contract files: the frozen world)
     for slug in (SLUG, BER_SLUG):
         summary = pc.run(slug, out, catalog=catalog, tables_root=world, processes=1)  # (the seals too: the site reads them)
         assert not summary.violations, summary.violations
@@ -62,7 +63,22 @@ def site(results, tmp_path_factory):
     manifest["items"].update({item["key"]: {"title": item["name"], "revid": 300000 + n} for n, item in enumerate(ITEMS)})
     manifest_path = out.parent / "sources-manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    build.build(results=results, out=out, noindex=True, sources_manifest=manifest_path, changelog=changelog, without_item_catalog=True)
+    build.build(results=results, out=out, noindex=True, sources_manifest=manifest_path, rules=frozen.RULES_FILE, racials=frozen.RACIALS, changelog=changelog, without_item_catalog=True)
+    return out
+
+
+@pytest.fixture(scope="module")
+def remote_site(results, tmp_path_factory):
+    """The same pages as a remote build (the kit service answers what the shards do not)."""
+    need_node()
+    out = tmp_path_factory.mktemp("feedback-remote") / "dist"
+    changelog = out.parent / "changelog.md"
+    changelog.write_text("# Changelog\n\n## Unreleased\n\n- a test\n", encoding="utf-8")
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    manifest["items"].update({item["key"]: {"title": item["name"], "revid": 300000 + n} for n, item in enumerate(ITEMS)})
+    manifest_path = out.parent / "sources-manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    build.build(results=results, out=out, noindex=True, sources_manifest=manifest_path, rules=frozen.RULES_FILE, racials=frozen.RACIALS, changelog=changelog, without_item_catalog=True, engine="remote")
     return out
 
 
@@ -206,6 +222,16 @@ def test_the_hint_of_the_select_is_one_short_line_that_ends_as_the_line_under_th
     assert not re.search(r"[—–]|\s-\s", HINT)
     script = (STATIC / "trio.js").read_text(encoding="utf-8")
     assert "in the main hand, the off hand or an Any slot." in HINT and "The game asks for one in the main hand, the off hand or an Any slot." in script  # (the hint and the line under the kit name the same three places)
+
+
+def test_the_hint_of_the_select_in_a_remote_build_says_the_kit_is_worked_out_on_the_server_and_the_default_build_keeps_its_words(site, remote_site):
+    assert view_module.STAB_HINT_REMOTE == HINT.replace("in your browser", "on TrioForge's server")
+    assert "browser" not in view_module.STAB_HINT_REMOTE
+    assert page(site).by_id("stab-note").text() == HINT
+    note = page(remote_site).by_id("stab-note")
+    assert note.text() == "Backstab needs a piercing weapon that a Rogue can use, in the main hand, the off hand or an Any slot. Choosing one works the kit out on TrioForge's server."
+    # and nothing else of the select changes
+    assert page(remote_site).by_id("sw-stab").get("data-nomain") == page(site).by_id("sw-stab").get("data-nomain")
 
 
 def test_the_page_of_a_trio_with_a_rogue_has_the_select_in_the_weapons_assumption_with_one_option_and_its_hint(site):

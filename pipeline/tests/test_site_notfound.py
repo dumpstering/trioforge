@@ -13,6 +13,7 @@ import re
 import shutil
 from pathlib import Path
 
+import frozen
 import pytest
 from site_helpers import parse
 from test_site_build import (
@@ -383,7 +384,7 @@ def test_the_build_measures_the_404_page_and_reports_both_pages_on_the_command_l
     assert summary.sizes["notfound_html"] == len(raw)
     assert summary.sizes["notfound_first_load_gzip"] <= build.LIMITS["first_load_gzip"]
     need_node()
-    assert build.main(["--results", str(RESULTS), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST)]) == 0
+    assert build.main(["--results", str(RESULTS), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS)]) == 0
     lines = capsys.readouterr().out.splitlines()
     home = next(line for line in lines if line.startswith("home page:"))
     nope = next(line for line in lines if line.startswith("404 page:"))

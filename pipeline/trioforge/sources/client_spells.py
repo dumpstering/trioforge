@@ -64,11 +64,13 @@ writes anything, and writes all or nothing, the manifest last
 """
 
 import argparse
+import copy
 import math
 import os
 import re
 import sys
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -86,6 +88,8 @@ __all__ = [
     "duration_ticks",
     "formula_value",
     "generate",
+    "known_at",
+    "known_spells",
     "main",
     "read_beneficial",
 ]
@@ -400,6 +404,42 @@ def read_beneficial(path: str | os.PathLike[str], level: int) -> dict[str, Any]:
 
 
 # ---- the command line -----------------------------------------------------------------------
+
+
+def known_at(document: Mapping[str, Any], cap: int) -> dict[str, Any]:
+    """The spells of a level's file (:func:`read_beneficial`) that are learned at level ``cap`` or below: each class kept only at a level up to ``cap``, and a spell that no class has left dropped.
+
+    The numbers of a spell are those of the file, worked out for a caster of the file's own level (``level`` stays the file's): a character of that level who knows only the spells of an earlier level casts them
+    as a caster of its own. A ``cap`` at or above the level of the file changes nothing. ``ValueError`` for a ``cap`` that is not a whole number of at least 1. The result is a copy.
+    """
+    if type(cap) is not int or cap < 1:
+        raise ValueError(f"the learn limit must be a whole number of at least 1, not {cap!r}")
+    result = copy.deepcopy(dict(document))
+    if cap >= document["level"]:
+        return result
+    kept = []
+    for spell in result["spells"]:
+        classes = {code: learned for code, learned in spell["classes"].items() if learned <= cap}
+        if classes:
+            kept.append({**spell, "classes": classes})
+    result["spells"] = kept
+    return result
+
+
+def known_spells(client_dir: str | os.PathLike[str], rules: Any, level: int | None = None) -> dict[str, Any]:
+    """**The one function that gives the spells a character knows**: the client's spell file of ``level`` (None: the level of ``rules``) in ``client_dir`` (``derived/client`` of a tables root), kept to the spells
+    learned at the learn limit of ``rules`` (:func:`trioforge.rules.learn_limit`); the file must hold the level its name says (a ``ValueError`` names the file, the level asked and the level found). Every reader of a per-level spell file in the package reads it through this (the precompute, the service, the bundle writer, Upgrade,
+    the checks, the benchmark, the exporters); a test scans the package for any other."""
+    from trioforge import rules as rules_module
+    from trioforge.data.jsonio import load_strict
+
+    level = rules.get("level.current") if level is None else level
+    path = Path(client_dir) / f"spells-l{level}.json"
+    document = load_strict(path)
+    found = document.get("level")
+    if type(found) is not int or found != level:  # (the name says the level: a file that holds another one, a copy of the level-50 file under the level-55 name, would be read as the level asked for; and a whole number: 55.0 equals 55 and is not a level)
+        raise ValueError(f"{path.name}: asked for level {level}, but the file holds level {found!r}")
+    return known_at(document, rules_module.learn_limit(rules, level))
 
 
 def generate(client_dir: str | os.PathLike[str], out_dir: str | os.PathLike[str], generated: str) -> list[str]:

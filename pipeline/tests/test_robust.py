@@ -26,6 +26,7 @@ from functools import cache
 
 import pytest
 
+import frozen
 from trioforge import rules as rules_module
 from trioforge.model import formulas as fm
 from trioforge.model import profile as profile_module
@@ -33,7 +34,6 @@ from trioforge.model import weapons as wp
 from trioforge.model.items import SLOT_GROUPS, SLOT_INSTANCES, at_tier
 from trioforge.model.profile import Profile, make_profile
 from trioforge.model.roles import roles_for
-from trioforge.model.tables import load
 from trioforge.solver import robust
 from trioforge.solver.model import BuildOptions, build_milp
 from trioforge.solver.robust import (
@@ -47,10 +47,10 @@ from trioforge.solver.robust import (
 )
 from trioforge.solver.solve import Solution, solve_canonical
 
-TABLES = load()
+TABLES = frozen.tables()  # (these tests state facts of level 50: the frozen world's tables)
 RULES = TABLES.rules
 GROUPS = [name for name, _ in SLOT_GROUPS]
-RAW_RULES = json.loads(rules_module.RULES_PATH.read_text(encoding="utf-8"))
+RAW_RULES = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
 OPTIONS = BuildOptions(any_rule="explicit", haste_assumed=0)
 
 FULL_LABELS = [

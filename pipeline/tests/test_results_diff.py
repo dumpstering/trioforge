@@ -48,7 +48,7 @@ from release_helpers import (
 from test_evidence import ctx as ladder_context
 from test_evidence import make_item as ladder_item
 
-from trioforge.data.evidence import classify
+from trioforge.data.evidence import HeldLists, classify
 from trioforge.precompute import assemble
 from trioforge.reports import results_diff
 
@@ -365,11 +365,17 @@ GONE_MARKS = ["wiki_banner_delete", "removed_note"]  # the banner of a deleted p
 LIVE = "Plane of Hate"  # a zone the client flags and the developers have opened
 CLOSED = "Rujarkian Hills"  # a zone the client flags and the developers say is not open yet
 UNFLAGGED = "Kael Drakkal"  # a zone the client does not flag
+HELD_ZONE = "Zorblax Hollow"  # a zone the client flags and the held list holds until its numbers are real (the context of these tests holds it only for an item that asks)
 
 
-def ladder_evidence(flags: list[str], *, reported: bool, zone: str = LIVE, name: str = "Invented Community Cap 91001") -> tuple[str, list[str]]:
-    item = ladder_item(LADDER_ITEM, name, drops=[(zone, ["Innoruuk"])], era_tags=["Classic Era"], flags=flags)
-    result = classify(item, ladder_context(community_keys={LADDER_ITEM} if reported else set()))
+def ladder_evidence(
+    flags: list[str], *, reported: bool, zone: str = LIVE, name: str = "Invented Community Cap 91001", sold_in: str | None = None
+) -> tuple[str, list[str]]:
+    """What the ladder gives the invented item: it drops in ``zone``, or (with ``sold_in``) is only sold there."""
+    held = HeldLists(zones={1: "Zorblax Hollow"}) if HELD_ZONE in (zone, sold_in) else HeldLists()
+    drops, sold_by = ([], [(sold_in, "A Merchant")]) if sold_in else ([(zone, ["Innoruuk"])], [])
+    item = ladder_item(LADDER_ITEM, name, drops=drops, sold_by=sold_by, era_tags=["Classic Era"], flags=flags)
+    result = classify(item, ladder_context(community_keys={LADDER_ITEM} if reported else set(), held=held))
     return result["level"], sorted({reason["code"].split(":")[0] for reason in result["reasons"]} - {"live-source"})
 
 
@@ -401,6 +407,8 @@ def test_what_the_ladder_writes_for_a_report_is_what_these_tests_start_from():
     assert ladder_evidence(["removed_note"], reported=False) == ("hidden", ["wiki-marked-removed"])
     assert ladder_evidence([], reported=True, zone=CLOSED) == ("hidden", ["community-report-outweighed", "zone-unreleased"])
     assert ladder_evidence([], reported=False, zone=CLOSED) == ("hidden", ["zone-unreleased"])
+    assert ladder_evidence([], reported=True, zone=HELD_ZONE) == ("hidden", ["community-report-outweighed", "held-until-real"])
+    assert ladder_evidence([], reported=True, sold_in=HELD_ZONE) == ("hidden", ["held-until-real"])  # (a vendor in the held zone is no status of the ladder: the report lifted it, and the hold took it out again, with no record of the report)
 
 
 # -- the retraction of a report, and the report of an item the wiki marks as gone
@@ -526,6 +534,7 @@ OUTWEIGHERS = [
     pytest.param(["wiki_banner_delete", "removed_note"], LIVE, ["wiki-marked-not-in-eql", "wiki-marked-removed"], id="both marks"),
     pytest.param([], CLOSED, ["zone-unreleased"], id="the zone is not open yet"),
     pytest.param([], UNFLAGGED, ["zones-not-in-eql"], id="the client does not flag the zone"),
+    pytest.param([], HELD_ZONE, ["held-until-real"], id="the zone is held until its numbers are real"),
 ]
 
 
@@ -541,6 +550,20 @@ def test_an_item_that_stops_being_strict_because_its_report_is_outweighed_is_lis
     assert listed(report, "retracted") == [] and report.summary["retractions"] == 0
     text = report.markdown()
     assert f"- no longer strict, the report outweighed (1): `{LADDER_ITEM}` (by {', '.join(by)})" in text and "the report retracted" not in text
+
+
+def test_an_item_that_the_hold_hides_with_its_reason_alone_while_its_report_stands_is_listed_as_outweighed_by_the_hold(tmp_path):
+    """A vendor in a held zone: the ladder makes the item hidden with the one reason and leaves no trace of the report in its codes, as for a removal; the file still has the report."""
+    old, new = pair(tmp_path)
+    put_ladder_evidence(old, [], reported=True)
+    add_invented_item(new, LADDER_ITEM, strict=False)
+    table = ItemTable(new / "items.json")
+    table.set_evidence(LADDER_ITEM, *ladder_evidence([], reported=True, sold_in=HELD_ZONE))
+    table.save()
+    set_community(new, reports=[report_entry(LADDER_ITEM, 5)], retracted=[])
+    assert lost(run(old, new)) == [{"key": LADDER_ITEM, "why": "outweighed", "by": ["held-until-real"]}]
+    set_community(new, reports=[], retracted=[retraction_entry(LADDER_ITEM, 5)])
+    assert lost(run(old, new)) == [{"key": LADDER_ITEM, "why": "retracted", "by": []}]  # (the report gone from the file: it is retracted, and nothing outweighed it)
 
 
 @pytest.mark.parametrize(("name", "code"), [("Mask of Zorblax", "removed-by-patch"), ("Wind Zorblax Helm", "removed-by-research")])
@@ -1120,9 +1143,9 @@ SCOPED_RULES = {
     "effects.proc_value", "effects.score_shape", "effects.haste_buff", "effects.restricted_targets", "effects.unverified_names",
 }  # fmt: skip
 EVERY_PICK_RULES = {
-    "level.current", "mana.wis_bands", "mana.stat_by_class", "ac.softcap.combat_stability_pct", "ac.softcap.physical_enhancement_pct", "hp.natural_durability_pct",
+    "level.current", "level.spell_knowledge", "mana.wis_bands", "mana.stat_by_class", "ac.softcap.combat_stability_pct", "ac.softcap.physical_enhancement_pct", "hp.natural_durability_pct",
     "ac.softcap.pe_for_caster_only_trios", "ac.shield.offhand_raises_cap", "haste.worn_per_tier", "regen.gear_caps", "regen.per_tier", "regen.value_minutes",
-    "resist.cap", "buffs.min_duration_minutes", "buffs.max_slots", "roles.templates", "roles.weapon_factor", "haste.assume_spell", "weapons.damage_weight",
+    "resist.cap", "buffs.min_duration_minutes", "buffs.max_slots", "roles.templates", "roles.weapon_factor", "haste.assume_spell", "weapons.damage_weight", "weapons.listed_bonus", "haste.wear_best",
     "ac.softcap.base_floor", "ac.softcap.rate_floor",
     "effects.focus_value", "effects.spell_weight", "effects.cast_categories", "effects.cast_mass_full", "effects.late_level", "effects.click_relevance",
     "effects.dispel_relevance", "effects.gap_categories", "effects.own_compare", "effects.instant_categories", "effects.instant_bonus", "effects.near_best",

@@ -131,6 +131,7 @@ describe("a record that is not for best in slot", () => {
     // The records are made of the items of the real catalog (derived/catalog.json) the way the table writes the mark (the codes of the reasons in evidence.codes; pipeline/tests/test_precompute.py
     // holds that the exporter does so for every marked wearable), as eligible as they can be otherwise: the level of the scenario's set, open to every class and race, no deity, no stats. So the code alone is
     // what keeps them out, and the records without it are the proof that nothing else does.
+    // (live on purpose: a build in browser mode is held to the frozen rules and level, not to the frozen catalog, so this rule must hold on the items a site really ships; the Python twin reads the live catalog too)
     const catalog = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../derived/catalog.json"), "utf8"));
     const noted = catalog.items.filter((item) => item.evidence.reasons.some((reason) => reason.code === "not-for-bis"));
     const keys = new Set(noted.map((item) => item.key));

@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+import frozen
 import trioforge.rules as rules_module
 from trioforge.rules import Rules, RulesError, load
 
@@ -46,6 +47,7 @@ REQUIRED_FIELDS = ("id", "title", "value", "unit", "seal", "source", "date", "st
 # list is a deliberate act.
 EXPECTED_IDS = (
     "level.current",
+    "level.spell_knowledge",
     "naked.cap",
     "naked.rule",
     "hp.pools_counted",
@@ -78,6 +80,7 @@ EXPECTED_IDS = (
     "haste.worn_per_tier",
     "haste.unbound_alacrity",
     "haste.assume_spell",
+    "haste.wear_best",
     "regen.gear_caps",
     "regen.per_tier",
     "regen.value_minutes",
@@ -106,6 +109,7 @@ EXPECTED_IDS = (
     "roles.ranged_template",
     "roles.weapon_factor",
     "weapons.fallback_bonus",
+    "weapons.listed_bonus",
     "weapons.damage_weight",
     "weapons.dual_wield_factor",
     "weapons.ranged_factor",
@@ -138,8 +142,8 @@ EXPECTED_IDS = (
     "effects.proc_score_kinds",
 )
 
-# The rules that carry an `alternatives` list.
-RULES_WITH_ALTERNATIVES = {"monk.weight_curve", "monk.bonus_placement", "tier.weapon_damage_pct"}
+# The rules that carry an `alternatives` list (monk.weight_curve is per-level: its alternative, a reading made at level 50, is in the frozen document alone).
+RULES_WITH_ALTERNATIVES = {"monk.bonus_placement", "tier.weapon_damage_pct"}
 
 # The sources of every rule, as (kind, ref) pairs in list order, written out. Dropping,
 # adding or changing a source fails test_rule_sources_match_the_expected_sources.
@@ -157,6 +161,7 @@ GAME_CLIENT = ("game-client", GAME_CLIENT_LABEL)  # a rule taken from the game c
 
 EXPECTED_SOURCES = {
     "level.current": [("public-text", "developer announcements (level cap until Rulers of Kunark)")],
+    "level.spell_knowledge": [("public-text", "TrioForge judgment")],
     "naked.cap": [PRIVATE_MEASURED],
     "naked.rule": [TOOLS_ATTRIBUTES, PRIVATE_MEASURED],
     "hp.pools_counted": [BASEDATA, PRIVATE_MEASURED],
@@ -192,6 +197,7 @@ EXPECTED_SOURCES = {
         ("url", "https://eqlwiki.com/Haste_Guide"),
     ],
     "haste.assume_spell": [JUDGMENT],
+    "haste.wear_best": [JUDGMENT],
     "regen.gear_caps": [PRIVATE_PLAYER],
     "regen.per_tier": [WIKI_UPGRADES, PRIVATE_PLAYER],
     "regen.value_minutes": [JUDGMENT],
@@ -220,6 +226,7 @@ EXPECTED_SOURCES = {
     "roles.ranged_template": [JUDGMENT],
     "roles.weapon_factor": [JUDGMENT],
     "weapons.fallback_bonus": [GAME_CLIENT],
+    "weapons.listed_bonus": [GAME_CLIENT],
     "weapons.damage_weight": [JUDGMENT],
     "weapons.dual_wield_factor": [("url", "https://eqlwiki.com/Skill_Dual_Wield")],
     "weapons.ranged_factor": [JUDGMENT],
@@ -256,7 +263,6 @@ EXPECTED_SOURCES = {
 # alternative is the reading the client's own calculation replaced (on top of the cap, EQL Tools).
 EXPECTED_ALTERNATIVE_SOURCES = {
     "tier.weapon_damage_pct": [[WIKI_UPGRADES]],
-    "monk.weight_curve": [[TOOLS_COMBAT]],
     "monk.bonus_placement": [[TOOLS_COMBAT]],  # (the reading that the client replaced: on top of the cap)
 }
 
@@ -358,6 +364,16 @@ def write(tmp_path, text, name="rules.json"):
     return path
 
 
+#: the ids of the rules these tests invent, each with a class: the loader holds every id to a row of rules/levels.json, and the invented ones have none (the tests of the table are test_rules_levels.py)
+INVENTED_CLASSES = {"x.y": "free", "old.rule": "free", "a.b": "free"}
+
+
+@pytest.fixture(autouse=True)
+def the_invented_rule_ids_have_a_class(monkeypatch):
+    real = rules_module.load_classes()
+    monkeypatch.setattr(rules_module, "_checkout_classes", lambda: {**real, **INVENTED_CLASSES})
+
+
 @pytest.fixture(scope="module")
 def raw():
     """The real rules file as plain JSON data, read without the loader."""
@@ -370,7 +386,8 @@ def raw():
 def test_real_rules_file_loads_and_validates():
     rules = load(RULES_PATH)
     assert isinstance(rules, Rules)
-    assert rules.version == "2026-11-19"  # (the label of the builds: results made under the rules before them are told from these by it)
+    assert rules.version == "2026-12-08"  # (the label of the level-55 rules: results made under the rules before them are told from these by it)
+    assert rules.get("level.current") == 55 and rules.strict
 
 
 def test_schema_is_draft_2020_12_and_accepts_the_real_file_on_its_own(raw):
@@ -760,9 +777,10 @@ def test_in_the_real_file_a_null_value_belongs_to_open_rules_alone(raw):
 
 def test_every_rule_of_the_real_file_is_reachable_through_get_and_seal(raw):
     rules = load(RULES_PATH)
+    level = rules.get("level.current")
     for rule in raw["rules"]:
-        expected = rule.get("levels", {}).get("50", rule["value"])
-        assert rules.get(rule["id"]) == expected, rule["id"]
+        # (the live document is read strictly: a rule that is per-level is read at the level of the document, whose value is its value)
+        assert rules.get(rule["id"], level) == rule["value"], rule["id"]
         assert rules.seal(rule["id"]) == rule["seal"], rule["id"]
         assert rules.seal(rule["id"]) in SEALS, rule["id"]
         assert rules.sources(rule["id"]) == rule["source"], rule["id"]
@@ -1085,35 +1103,25 @@ def test_monk_weight_curve_replaces_the_weight_threshold(raw):
     rules = rules_by_id(raw)
     assert "monk.weight_threshold" not in rules
     curve = rules["monk.weight_curve"]
-    assert curve["value"] == {
-        "softcap_stones": 17,
-        "hardcap_stones": 36,
-        "full_bonus_ac": 73,
-        "shape": "EQEmu fade",
-    }
-    assert curve["levels"] == {"55": {"softcap_stones": 20, "hardcap_stones": 40, "full_bonus_ac": 80, "shape": "EQEmu fade"}}
+    assert curve["value"] == {"softcap_stones": 20, "hardcap_stones": 40, "full_bonus_ac": 80, "shape": "EQEmu fade"}  # (the reading for level 55)
+    assert "levels" not in curve  # (the live document holds the values of its own level and none for level 50)
+    assert frozen.rules().get("monk.weight_curve", 50) == {"softcap_stones": 17, "hardcap_stones": 36, "full_bonus_ac": 73, "shape": "EQEmu fade"}  # (what it was at level 50: the frozen world's)
     assert curve["seal"] == "model"
     assert curve["status"] == "open"
     assert curve["test"] == "B9"
-    assert curve["notes"] == "EQL Tools' threshold of about 34 read as the end of the bonus"
-    assert curve["alternatives"] == [
-        {
-            "value": {"full_until_stones": 34},
-            "seal": "developer",
-            "source": [{"kind": "url", "ref": "https://eqltools.com/combat"}],
-        }
-    ]
+    assert curve["notes"] == (
+        "EQL Tools' threshold of about 34 read as the end of the bonus. The value is the reading for level 55 (20 and 40 stones, the full bonus 80); no measurement of it has been made. "
+        "At level 50 this rule had one alternative, the full bonus up to 34 stones; it is not kept for level 55, because an alternative of a per-level rule would have to say its level."
+    )
+    assert "alternatives" not in curve  # (a strict document holds no alternative of a per-level rule; the frozen document keeps the one of level 50)
 
 
-def test_monk_weight_curve_is_read_through_the_loader_at_both_levels():
+def test_monk_weight_curve_is_read_through_the_loader_at_the_level_of_the_document_and_at_no_other():
     rules = load(RULES_PATH)
-    assert rules.get("monk.weight_curve") == {
-        "softcap_stones": 17,
-        "hardcap_stones": 36,
-        "full_bonus_ac": 73,
-        "shape": "EQEmu fade",
-    }
     assert rules.get("monk.weight_curve", 55) == {"softcap_stones": 20, "hardcap_stones": 40, "full_bonus_ac": 80, "shape": "EQEmu fade"}
+    with pytest.raises(rules_module.RulesLevelError, match="no value for level 50"):
+        rules.get("monk.weight_curve", 50)  # (the live document is of level 55: a level left at 50 raises and does not answer)
+    assert frozen.rules().get("monk.weight_curve", 50) == {"softcap_stones": 17, "hardcap_stones": 36, "full_bonus_ac": 73, "shape": "EQEmu fade"}
     assert rules.seal("monk.weight_curve") == "model"
     with pytest.raises(KeyError):
         rules.get("monk.weight_threshold")
@@ -1152,6 +1160,13 @@ def test_alternative_sources_match_the_expected_sources(raw):
     assert actual == EXPECTED_ALTERNATIVE_SOURCES
 
 
+def test_the_frozen_document_keeps_the_alternative_of_the_monk_curve_that_the_live_one_dropped():
+    document = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
+    rule = next(rule for rule in document["rules"] if rule["id"] == "monk.weight_curve")
+    assert [alternative["value"] for alternative in rule["alternatives"]] == [{"full_until_stones": 34}]
+    assert [[(entry["kind"], entry["ref"]) for entry in alternative["source"]] for alternative in rule["alternatives"]] == [[TOOLS_COMBAT]]
+
+
 def test_the_weight_rule_is_settled_by_in_game_readings_and_cites_no_public_page(raw):
     rule = rules_by_id(raw)["tier.weight_pct"]
     # the formula and its value are unchanged; only the evidence behind them is
@@ -1186,7 +1201,7 @@ def test_the_void_mote_rule_says_a_mote_raises_one_item_one_whole_tier_at_any_ti
     assert not any(ch.isnumeric() for ch in notes)
     for words in ("one whole tier", "any tier", "top tier", "no limit"):
         assert words in notes, words
-    assert raw["version"] == "2026-11-19"  # the rules file's version label was given a new value when the builds changed the templates: results of the earlier rules are told by it
+    assert raw["version"] == "2026-12-08"  # the rules file's version label was given a new value when the level moved to 55: results of the earlier rules are told by it
     assert load().seal("tier.void_mote") == "measured"  # and the loader takes the file as it is
     ids = [r["id"] for r in raw["rules"]]
     assert ids.index("tier.void_mote") == ids.index("tier.exp_needed") + 1  # in the tier group, after the experience a tier needs
@@ -1206,10 +1221,12 @@ def test_weapon_damage_is_ten_percent_with_the_wiki_figure_as_its_alternative(ra
 def test_dual_wield_factor_is_a_model_value_for_each_kind_of_trio_open_until_test_b5(raw):
     # The chance that an off-hand swing comes: the profile reads the value for its trio and the weapon index gets it.
     rule = rules_by_id(raw)["weapons.dual_wield_factor"]
-    assert (rule["value"], rule["seal"]) == ({"with_monk": 0.83, "without_monk": 0.69}, "model")
+    assert (rule["value"], rule["seal"]) == ({"with_monk": 0.83, "without_monk": 0.76}, "model")  # (the reading for level 55)
+    assert "levels" not in rule
     assert (rule["status"], rule["test"]) == ("open", "B5")
     assert rule["source"] == [{"kind": "url", "ref": "https://eqlwiki.com/Skill_Dual_Wield"}]
-    assert load(RULES_PATH).get("weapons.dual_wield_factor") == {"with_monk": 0.83, "without_monk": 0.69}
+    assert load(RULES_PATH).get("weapons.dual_wield_factor", 55) == {"with_monk": 0.83, "without_monk": 0.76}  # (the best Dual Wield skill of the client's table at level 55, 230 and the Monk's 252, as the notes derive it)
+    assert frozen.rules().get("weapons.dual_wield_factor", 50) == {"with_monk": 0.83, "without_monk": 0.69}  # (what it was at level 50: the frozen world's)
 
 
 def test_weapon_damage_weight_is_a_model_value_open_until_test_b18(raw):
@@ -1736,8 +1753,8 @@ def test_the_rules_files_cite_no_private_planning_document():
 
 #: the version of the rules file and the SHA-256 of its content (the version field left out; keys sorted and whitespace dropped, so that neither the order of keys nor the layout matters).
 #: A rule edited under a version that was released changes the numbers under the same label: the version moves with the content, or, while nothing was released under it, this hash does
-PINNED_VERSION = "2026-11-19"
-PINNED_HASH = "2b084032c1d5a85a4c05962da8ecc52fcc6f4fc7b6ea41458359cf45cdfe5654"
+PINNED_VERSION = "2026-12-08"
+PINNED_HASH = "cf55ee5aecaf1a39a6967427a155587adc701e603a94ccb8bed70d6f8142216c"
 
 
 def content_hash(document):
@@ -1756,7 +1773,7 @@ def test_the_content_of_the_rules_file_is_pinned_beside_its_version():
 
 def test_the_hash_does_not_depend_on_the_order_of_keys_or_on_layout_and_does_depend_on_every_other_change():
     document = json.loads(RULES_PATH.read_text(encoding="utf-8"))
-    shuffled = json.loads(json.dumps({"rules": document["rules"], "version": "1999-01-01"}, indent=4))  # (the version is left out; the order of the top keys is the other way round)
+    shuffled = json.loads(json.dumps({"rules": document["rules"], "strict_levels": document["strict_levels"], "version": "1999-01-01"}, indent=4))  # (the version is left out; the order of the top keys is the other way round)
     assert content_hash(shuffled) == content_hash(document)
     changed = json.loads(RULES_PATH.read_text(encoding="utf-8"))
     changed["rules"][0]["notes"] = changed["rules"][0].get("notes", "") + "."
@@ -1768,3 +1785,54 @@ def test_the_unit_of_the_weapon_damage_weight_names_the_factor_of_the_build_and_
     assert "ATK weight" in rule["unit"] and "factor" in rule["unit"] and "role" not in rule["unit"]  # (the weight is multiplied by the build's attack weight and by its weapon damage factor)
     tank = rules_by_id(raw)["roles.templates"]["notes"].split("Shield caster:")[0]
     assert "attack" in tank and "2.67" in tank  # (the Tank's template has an attack weight, and the note that scores its weapon says so)
+
+
+# ---- a net for the live values of the rules that do not depend on the level -----------------------------------------------------------------------------
+
+#: the rules whose value or alternatives are not the frozen document's, or that only one of the two documents holds: each with its reason. Every other rule of the live document is the frozen rule's, in value and in alternatives
+#: (a test that states the content of such a rule reads the frozen copy, so this is what holds the live value of a free, carried or display rule: the pinned hash says that something changed, this says what).
+#: An id on the list whose rule does not differ fails the test too, so the list cannot rot.
+LIVE_RULES_THAT_DIFFER_FROM_THE_FROZEN_ONES = {
+    "level.current": "the level moved from 50 to 55",
+    "level.spell_knowledge": "added: the first level-55 release keeps the spell knowledge of level 50",
+    "weapons.listed_bonus": "added: a damage bonus an item page lists does not count",
+    "haste.wear_best": "added: a kit for a build that swings a weapon wears the highest worn haste it can use",
+    "monk.weight_curve": "per-level: the curve of level 55, and its level-50 alternative is not kept",
+    "weapons.dual_wield_factor": "per-level: the factor without a Monk at level 55, from the client's skill table",
+}
+
+
+def rules_that_differ(live_document, frozen_document):
+    """The ids that a net of the live values reports: the rules whose ``value`` or ``alternatives`` differ between two documents, and the rules that only one of them holds."""
+    live = {rule["id"]: rule for rule in live_document["rules"]}
+    old = {rule["id"]: rule for rule in frozen_document["rules"]}
+    differ = {rule_id for rule_id in live.keys() & old.keys() if (live[rule_id]["value"], live[rule_id].get("alternatives")) != (old[rule_id]["value"], old[rule_id].get("alternatives"))}
+    return differ | (live.keys() ^ old.keys())
+
+
+def test_every_live_rule_equals_the_frozen_rule_in_value_and_alternatives_but_the_ones_on_the_list():
+    live = json.loads(RULES_PATH.read_text(encoding="utf-8"))
+    old = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
+    found = rules_that_differ(live, old)
+    assert sorted(found - set(LIVE_RULES_THAT_DIFFER_FROM_THE_FROZEN_ONES)) == [], "a live rule is not the frozen rule and is not on the list: say why, or put the value back"
+    assert sorted(set(LIVE_RULES_THAT_DIFFER_FROM_THE_FROZEN_ONES) - found) == [], "a rule on the list does not differ from the frozen one: take it off the list"
+    assert all(reason.strip() for reason in LIVE_RULES_THAT_DIFFER_FROM_THE_FROZEN_ONES.values())
+
+
+def test_the_net_sees_a_changed_value_a_changed_alternative_and_a_rule_that_one_document_holds_alone():
+    live = json.loads(RULES_PATH.read_text(encoding="utf-8"))
+    old = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
+    base = rules_that_differ(live, old)
+    changed = json.loads(json.dumps(live))
+    next(rule for rule in changed["rules"] if rule["id"] == "stats.hard_cap")["value"] += 1  # (a free rule: no test of its content reads the live file)
+    assert rules_that_differ(changed, old) == base | {"stats.hard_cap"}
+    again = json.loads(json.dumps(live))
+    next(rule for rule in again["rules"] if rule["id"] == "monk.bonus_placement")["alternatives"][0]["value"] = "somewhere else"
+    assert rules_that_differ(again, old) == base | {"monk.bonus_placement"}
+    added = json.loads(json.dumps(live))
+    added["rules"].append({**added["rules"][-1], "id": "invented.rule"})
+    assert rules_that_differ(added, old) == base | {"invented.rule"}
+    dropped = json.loads(json.dumps(live))
+    dropped["rules"] = [rule for rule in dropped["rules"] if rule["id"] != "stats.knee"]
+    assert rules_that_differ(dropped, old) == base | {"stats.knee"}
+    assert rules_that_differ(live, live) == set()

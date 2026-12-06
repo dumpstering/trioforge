@@ -76,10 +76,10 @@ def focus_coverage(
 ) -> dict[str, dict[str, dict[str, Any]]]:
     """For each focus effect and class: the share of the class's late spell kinds the focus touches.
 
-    Per spell kind, the average over the class's late spells (level ``late`` to the cap) of how much of the focus each gets (:func:`~trioforge.effects.spells.focus_weight`:
+    Per spell kind, the average over the class's late spells (learned from level ``late`` to the learn limit) of how much of the focus each gets (:func:`~trioforge.effects.spells.focus_weight`:
     1, a loss for a spell above the focus's maximum level, or 0), then the average over the kinds the class has, weighted by the weight of each kind (a healer with
     two instant heals still gets 100 percent of the healing kind). ``n`` counts the spells touched at all and ``of`` all the late spells."""
-    late = {c: [s for s in spells if j.late <= s["levels"].get(c, 0) <= j.cap] for c in CLASS_CODES}
+    late = {c: [s for s in spells if j.late <= s["levels"].get(c, 0) <= j.learn_cap] for c in CLASS_CODES}
     cov: dict[str, dict[str, dict[str, Any]]] = {}
     for effect in effects:
         focus = effect.get("focus")
@@ -104,7 +104,8 @@ def focus_coverage(
 
 def build_context(effects: list[dict[str, Any]], book: sp.SpellBook, j: Judgment) -> Context:
     """The context of a set of effect records (:func:`trioforge.effects.donors.build_effects`) and a spell book."""
-    spells = book.class_spells()
+    book.check_learn_cap(j)
+    spells = book.class_spells(j.level)  # (which spells: the learn limit's; what they are worth: the level the character casts at)
     categories = {s["id"]: sp.classify_spell(s, j) for s in spells}
     cov = focus_coverage(effects, spells, {i: c["category"] for i, c in categories.items()}, j)
     profiles: dict[str, dict[str, Any]] = {}
@@ -112,7 +113,7 @@ def build_context(effects: list[dict[str, Any]], book: sp.SpellBook, j: Judgment
     own_cats: dict[str, dict[str, int]] = {}
     mass: dict[str, float] = {}
     for c in CLASS_CODES:
-        mine = [s for s in spells if 0 < s["levels"].get(c, 0) <= j.cap]
+        mine = [s for s in spells if 0 < s["levels"].get(c, 0) <= j.learn_cap]
         profiles[c] = sp.class_profile(mine, c, j)
         best: dict[str, float] = {}
         counts: dict[str, int] = {}
@@ -150,8 +151,8 @@ def build_context(effects: list[dict[str, Any]], book: sp.SpellBook, j: Judgment
 
 
 def offerable(effect: dict[str, Any], j: Judgment) -> bool:
-    """Whether some copy of an effect can be a donor in the lists: it can be worn (it has a slot) and its required level is within the cap."""
-    return any(d["eligible"] and not (d["req_level"] and d["req_level"] > j.cap) for d in effect["items"])
+    """Whether some copy of an effect can be a donor in the lists: it can be worn (it has a slot) and its required level is within the level of the character."""
+    return any(d["eligible"] and not (d["req_level"] and d["req_level"] > j.level) for d in effect["items"])
 
 
 # ---- roles ----------------------------------------------------------------------------------------------------------
@@ -294,8 +295,8 @@ def layer(classes: list[str], role: str, ctx: Context, *, top: bool = True) -> d
             ok = dn.usable_by(donor, classes)
             if not ok or not donor["eligible"]:
                 continue
-            if donor["req_level"] and donor["req_level"] > j.cap:
-                continue  # (a copy nobody at the cap can use is no donor: as for the other kinds)
+            if donor["req_level"] and donor["req_level"] > j.level:
+                continue  # (a copy nobody of the character's level can use is no donor: as for the other kinds)
             score = sum(weights[c] * per[c] for c in ok) / weight_sum  # only classes that may wear the host benefit
             types[sp.focus_type(effect["focus"])].append((score * spell_rel, effect, donor, max(ok, key=lambda c: per[c])))
     for kind, options in types.items():
@@ -330,7 +331,7 @@ def layer(classes: list[str], role: str, ctx: Context, *, top: bool = True) -> d
             ok = dn.usable_by(donor, classes)
             if not ok or not donor["eligible"]:  # a potion, poison or scroll cannot be equipped, so it is not a source
                 continue
-            if donor["req_level"] and donor["req_level"] > j.cap:
+            if donor["req_level"] and donor["req_level"] > j.level:
                 continue
             if kind == "proc":
                 score = _proc_score(effect, melee_rel, classes, ctx)

@@ -10,10 +10,10 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
+import frozen
 from site_helpers import parse
 from test_site_content import render_trio
 
-from trioforge import rules as rules_module
 from trioforge.site import content, data, view
 
 REPO = Path(__file__).resolve().parents[2]
@@ -33,7 +33,7 @@ ALONE_LINE = (
 def results_with_close(*closeness: tuple[str, float]):
     """The fixture, with each race of ``closeness`` (code, share of the best race's F) given every row of the default shard, and the defaults file saying those races are close: the data's
     list is the default race first, then the others by value (a race the fixture lacks is copied from the Troll's rows)."""
-    results = data.load_trio(FIXTURE)
+    results = frozen.load_trio(FIXTURE)
     default = results.defaults
     shard = results.shards[(default.evidence, default.buffs)]
     best = max(s.value for s in shard.scenarios if s.race == default.race and s.role == default.role and s.tier == default.tier)
@@ -43,15 +43,15 @@ def results_with_close(*closeness: tuple[str, float]):
             if s.race == "TRL":
                 rest.append(dataclasses.replace(s, race=code, value=best * share))
     shards = {**results.shards, (default.evidence, default.buffs): dataclasses.replace(shard, scenarios=tuple(rest))}
-    legal = {o.code for o in view.race_options([code for code, _ in closeness], trio=results.meta.trio, best=default.race) if o.legal}  # (the data's list holds races that can start the trio)
+    legal = {o.code for o in view.race_options([code for code, _ in closeness], trio=results.meta.trio, best=default.race, table=frozen.tables().races) if o.legal}  # (the data's list holds races that can start the trio)
     ordered = [code for code, _ in sorted(closeness, key=lambda pair: (-pair[1], pair[0])) if code in legal]
     close = (default.race, *ordered) if ordered else ()
     return dataclasses.replace(results, shards=shards, defaults=dataclasses.replace(default, close_races=close))
 
 
 def built_page(results):
-    book = content.load_rulebook(REPO / "rules" / "rules.json")
-    page = view.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, rules_module.load()))
+    book = frozen.rulebook()
+    page = frozen.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, frozen.rules(), frozen.ROOT))
     return page, book
 
 
@@ -62,7 +62,7 @@ def best_line(results):
 
 
 def test_the_fixture_has_no_close_race_and_its_line_is_byte_for_byte_what_it_was():
-    page, html, _ = best_line(data.load_trio(FIXTURE))
+    page, html, _ = best_line(frozen.load_trio(FIXTURE))
     assert page.close_names == ()
     assert ALONE_LINE in html
 
@@ -101,7 +101,7 @@ def test_the_page_names_what_the_data_lists_and_judges_nothing_itself():
 
 
 def test_every_trio_page_says_which_racials_are_not_scored_at_the_start_of_the_expander():
-    for results in (data.load_trio(FIXTURE), results_with_close(("TRL", 0.997))):
+    for results in (frozen.load_trio(FIXTURE), results_with_close(("TRL", 0.997))):
         _, html, _ = best_line(results)
         details = parse(html).by_id("race-why")
         first = [c for c in details.children if not isinstance(c, str) and c.tag == "p"][0]
@@ -128,7 +128,7 @@ def test_the_dropdown_of_a_page_with_close_races_marks_the_default_race_and_ever
 
 
 def test_the_dropdown_of_a_page_with_a_lone_best_race_marks_only_it_and_its_markup_is_what_it_was():
-    page, html, _ = best_line(data.load_trio(FIXTURE))
+    page, html, _ = best_line(frozen.load_trio(FIXTURE))
     labels = dict(dropdown(html))
     assert labels["OGR"] == "Ogre (best for this trio)" and labels["TRL"] == "Troll" and labels["ELF"] == "Wood Elf (needs unlock)"
     assert "close for this trio" not in html and not [o for o in page.races if o.close]

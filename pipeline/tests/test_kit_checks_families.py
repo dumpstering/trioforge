@@ -7,6 +7,7 @@ of the module are met with ``min_items=2``.
 from __future__ import annotations
 
 import pytest
+import frozen
 from kits_fixture import CHAIN, CLOTH, NONCLOTH, PIECES, PLATE, ROBE_CLASSES, armour, base_items, item, items_document
 
 from trioforge import rules as rules_module
@@ -18,7 +19,7 @@ from trioforge.classes import CLASS_CODES
 
 @pytest.fixture(scope="module")
 def rules():
-    return rules_module.load()
+    return frozen.rules()
 
 
 def _table(records, rules):

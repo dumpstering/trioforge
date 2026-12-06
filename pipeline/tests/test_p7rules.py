@@ -15,15 +15,15 @@ from fractions import Fraction
 
 import pytest
 
+import frozen
 from trioforge import rules as rules_module
 from trioforge.model import formulas, weapons
 from trioforge.model.formulas import weapon_index
 from trioforge.model.items import SLOT_INSTANCES, ItemVec, WeaponVec, at_tier
 from trioforge.model.profile import make_profile
-from trioforge.model.tables import load
 
 F = Fraction
-TABLES = load()
+TABLES = frozen.tables()  # (these tests state facts of level 50: the frozen world's tables)
 RULES = TABLES.rules
 
 
@@ -41,7 +41,7 @@ def weapon_item(dmg, delay=30, bonus=None, skill="1H Slashing"):
 
 
 def rules_with(**changes):
-    data = json.loads(rules_module.RULES_PATH.read_text(encoding="utf-8"))
+    data = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
     for rule in data["rules"]:
         if rule["id"] in changes:
             rule["value"] = changes[rule["id"]]
@@ -53,7 +53,7 @@ def rules_with(**changes):
 
 def test_the_weapon_rule_is_ten_percent_and_active_with_five_as_the_alternative():
     assert RULES.get("tier.weapon_damage_pct") == 10
-    rule = next(r for r in json.loads(rules_module.RULES_PATH.read_text(encoding="utf-8"))["rules"] if r["id"] == "tier.weapon_damage_pct")
+    rule = next(r for r in json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))["rules"] if r["id"] == "tier.weapon_damage_pct")
     assert rule["status"] == "active" and rule["date"] == "2026-10-22"
     assert [alternative["value"] for alternative in rule["alternatives"]] == [5]
     assert {entry["ref"] for entry in rule["source"]} >= {
@@ -92,7 +92,7 @@ def test_delay_and_the_listed_bonus_still_do_not_change():
 
 def test_the_weight_rule_is_nine_percent_with_the_floor_unchanged():
     assert RULES.get("tier.weight_pct") == 9 and RULES.get("tier.weight_floor") == 0.1
-    rule = next(r for r in json.loads(rules_module.RULES_PATH.read_text(encoding="utf-8"))["rules"] if r["id"] == "tier.weight_pct")
+    rule = next(r for r in json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))["rules"] if r["id"] == "tier.weight_pct")
     assert (rule["status"], rule["date"]) == ("active", "2026-11-09")  # (was 2026-10-22: in-game readings now back the rule)
 
 
@@ -182,7 +182,7 @@ def test_a_rules_file_that_says_something_else_about_unbound_alacrity_is_refused
 
 
 def test_the_rule_holds_both_factors_and_stays_open():
-    rule = next(r for r in json.loads(rules_module.RULES_PATH.read_text(encoding="utf-8"))["rules"] if r["id"] == "weapons.dual_wield_factor")
+    rule = next(r for r in json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))["rules"] if r["id"] == "weapons.dual_wield_factor")
     assert rule["value"] == {"with_monk": 0.83, "without_monk": 0.69}
     assert (rule["status"], rule["date"]) == ("open", "2026-10-22")
     assert rule["source"] == [{"kind": "url", "ref": "https://eqlwiki.com/Skill_Dual_Wield"}]

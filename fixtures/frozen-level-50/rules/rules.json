@@ -1,0 +1,1229 @@
+{
+  "version": "2026-11-19",
+  "rules": [
+    {
+      "id": "level.current",
+      "title": "Current level cap",
+      "value": 50,
+      "unit": "level",
+      "seal": "developer",
+      "source": [
+        {"kind": "public-text", "ref": "developer announcements (level cap until Rulers of Kunark)"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "naked.cap",
+      "title": "Naked stat cap",
+      "value": "none",
+      "unit": "stat",
+      "seal": "measured",
+      "source": [
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active",
+      "notes": "EQL Tools' naked cap is player-reported; not applied"
+    },
+    {
+      "id": "naked.rule",
+      "title": "Naked stat formula",
+      "value": "race base + sum of the three class modifiers",
+      "unit": "text",
+      "seal": "player",
+      "source": [
+        {"kind": "url", "ref": "https://eqltools.com/attributes"},
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "hp.pools_counted",
+      "title": "Class HP pools counted",
+      "value": 2,
+      "unit": "pools",
+      "seal": "measured",
+      "source": [
+        {"kind": "client-file", "ref": "Resources/basedata.txt"},
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "hp.sta_curve",
+      "title": "Effective STA curve for HP",
+      "value": {"breaks": [255, 510], "slopes": [1, 0.5, 0]},
+      "unit": "per point",
+      "seal": "player",
+      "source": [
+        {"kind": "url", "ref": "https://github.com/EQEmu/Server"},
+        {"kind": "private-player", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "hp.natural_durability_pct",
+      "title": "Natural Durability: percent of the HP that comes from STA, by rank",
+      "value": {"1": 2, "2": 5, "3": 10, "4": 12},
+      "unit": "percent (cumulative)",
+      "seal": "player",
+      "source": [
+        {"kind": "client-file", "ref": "dbstr_us.txt"},
+        {"kind": "public-text", "ref": "eqlwiki AA data, revision 151303, as extracted by eqlbuilds.com"}
+      ],
+      "date": "2026-10-25",
+      "status": "active",
+      "notes": "AA 107, type 4 in the client's text: increases your maximum base health (derived from your stamina) by #1%. The ranks (2, 5, 10 and 12 percent, costs 2, 4, 6 and 2) are the wiki's data. It scales only the HP that comes from STA (the hp_fac x STA' of 5 + base_hp + hp_fac x STA'), not the constant, the class base or the flat HP of items and buffs. The model assumes the top rank for every class, as it assumes Combat Stability 3 of 3; the window floors the STA part first and the scaled part after."
+    },
+    {
+      "id": "mana.pools_counted",
+      "title": "Mana pools counted",
+      "value": 2,
+      "unit": "pools",
+      "seal": "measured",
+      "source": [
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "mana.base_l50",
+      "title": "Base mana at level 50",
+      "value": 900,
+      "unit": "mana",
+      "seal": "client",
+      "source": [
+        {"kind": "client-file", "ref": "Resources/basedata.txt"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "mana.per_stat_l50",
+      "title": "Mana per casting-stat point at level 50",
+      "value": 4.5,
+      "unit": "mana per point",
+      "seal": "client",
+      "source": [
+        {"kind": "client-file", "ref": "Resources/basedata.txt"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "mana.wis_bands",
+      "title": "WIS multiplier bands for mana",
+      "value": {"breaks": [100, 200, 510], "slopes": [1, 2.5, 1.25, 0]},
+      "unit": "multiplier",
+      "seal": "measured",
+      "source": [
+        {"kind": "url", "ref": "https://github.com/EQEmu/Server"},
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-27",
+      "status": "active",
+      "notes": "Settled by an in-game stat window reading with no buffs: above the second break the slope stays the same up to the hard cap, with no bend at the stat knee. The flatter slope above the second break that the EQEmu code and a public stat page suggested is ruled out."
+    },
+    {
+      "id": "mana.stat_by_class",
+      "title": "Mana stat by class",
+      "value": {"WIS": ["PAL", "RNG", "BST", "CLR", "SHM", "DRU"], "INT": ["SHD", "BRD", "WIZ", "ENC", "NEC", "MAG"]},
+      "unit": "map",
+      "seal": "client",
+      "source": [
+        {"kind": "client-file", "ref": "eqstr_us.txt"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "end.formula",
+      "title": "Endurance formula",
+      "value": "per pool: base_end + end_fac x converted(avg(STR,STA,DEX,AGI)), base_end and end_fac per class; best two pools",
+      "unit": "text",
+      "seal": "measured",
+      "source": [
+        {"kind": "url", "ref": "https://github.com/EQEmu/Server"},
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "ac.sheet.item_mult",
+      "title": "Sheet AC: item multiplier",
+      "value": 1.3333333333,
+      "unit": "x",
+      "seal": "measured",
+      "source": [
+        {"kind": "url", "ref": "https://github.com/EQEmu/Server"},
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "ac.sheet.defense_div",
+      "title": "Sheet AC: defense divisor",
+      "value": 3,
+      "unit": "divisor",
+      "seal": "measured",
+      "source": [
+        {"kind": "url", "ref": "https://github.com/EQEmu/Server"},
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "ac.sheet.spell_ac_div",
+      "title": "Sheet AC: spell AC divisor",
+      "value": 4,
+      "unit": "divisor",
+      "seal": "measured",
+      "source": [
+        {"kind": "url", "ref": "https://github.com/EQEmu/Server"},
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "open",
+      "test": "B1"
+    },
+    {
+      "id": "ac.sheet.agi_div",
+      "title": "Sheet AC: AGI divisor",
+      "value": 20,
+      "unit": "divisor",
+      "seal": "model",
+      "source": [
+        {"kind": "url", "ref": "https://github.com/EQEmu/Server"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "ac.softcap.past_cap_rate",
+      "title": "AC rate past the softcap",
+      "value": "per class from Resources/ACMitigation.txt: the best rate of the trio's classes, and at least ac.softcap.rate_floor",
+      "unit": "text",
+      "seal": "client",
+      "source": [
+        {"kind": "client-file", "ref": "Resources/ACMitigation.txt"},
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"}
+      ],
+      "date": "2026-11-22",
+      "status": "active",
+      "notes": "For example 0.33 for the Paladin at level 50. The client takes the best rate of the three classes, which can be another class than the one with the best cap, and never a rate below the floor (0.25 for a caster and 0.28 for a Shaman, Rogue, Beastlord or Berserker are read as 0.3)."
+    },
+    {
+      "id": "ac.softcap.base_floor",
+      "title": "Armor class softcap: the least a trio's cap can be",
+      "value": 350,
+      "unit": "AC",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"}
+      ],
+      "date": "2026-11-22",
+      "status": "active",
+      "notes": "The softcap before Combat Stability and Physical Enhancement is the larger of this and the best softcap of the trio's classes at the level (Resources/ACMitigation.txt): a trio of casters, whose best class cap is 328 at level 50, has 350, so with Combat Stability 3 its softcap is 385 and not 360 (392 and not 367 with Physical Enhancement as well, which a trio of casters is not given unless the planner is told so)."
+    },
+    {
+      "id": "ac.softcap.rate_floor",
+      "title": "Armor class past the softcap: the least rate",
+      "value": 0.3,
+      "unit": "fraction",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"}
+      ],
+      "date": "2026-11-22",
+      "status": "active",
+      "notes": "What counts of the armor class past the softcap is the larger of this and the best rate of the trio's classes: a caster's 0.25 is read as 0.3."
+    },
+    {
+      "id": "ac.softcap.combat_stability_pct",
+      "title": "Combat Stability softcap bonus by rank",
+      "value": {"1": 2, "2": 5, "3": 10},
+      "unit": "percent (cumulative)",
+      "seal": "model",
+      "source": [
+        {"kind": "url", "ref": "https://github.com/EQEmu/Server"},
+        {"kind": "private-player", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active",
+      "notes": "Percentages from EQEmu; they fit the softcaps the game shows."
+    },
+    {
+      "id": "ac.softcap.physical_enhancement_pct",
+      "title": "Physical Enhancement softcap bonus",
+      "value": 2,
+      "unit": "percent",
+      "seal": "model",
+      "source": [
+        {"kind": "url", "ref": "https://github.com/EQEmu/Server"},
+        {"kind": "private-player", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active",
+      "notes": "Percentage from EQEmu; it fits the same softcaps."
+    },
+    {
+      "id": "ac.softcap.pe_for_caster_only_trios",
+      "title": "Physical Enhancement applies to caster-only trios",
+      "value": false,
+      "unit": "bool",
+      "seal": "player",
+      "source": [
+        {"kind": "url", "ref": "https://eqlwiki.com/"},
+        {"kind": "public-text", "ref": "in-game AA list"}
+      ],
+      "date": "2026-10-13",
+      "status": "open",
+      "test": "B10"
+    },
+    {
+      "id": "ac.shield.offhand_raises_cap",
+      "title": "Offhand shield raises the softcap",
+      "value": true,
+      "unit": "bool",
+      "seal": "measured",
+      "source": [
+        {"kind": "url", "ref": "https://eqltools.com/combat"},
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "stats.knee",
+      "title": "Stamina knee (into hit points)",
+      "value": 255,
+      "unit": "stat",
+      "seal": "measured",
+      "source": [
+        {"kind": "url", "ref": "https://eqltools.com/attributes"},
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"}
+      ],
+      "date": "2026-11-22",
+      "status": "active",
+      "notes": "The only break at 255 in the client is the one of stamina into hit points: above it a point of stamina counts half (hp.sta_curve). Strength, agility, wisdom, intelligence, charisma and dexterity have no break at 255: each counts in full up to the cap of 510 (wisdom and intelligence reach mana through the bands of mana.wis_bands, and the endurance average through its own breaks at 100 and 200)."
+    },
+    {
+      "id": "stats.hard_cap",
+      "title": "Stat hard cap",
+      "value": 510,
+      "unit": "stat",
+      "seal": "player",
+      "source": [
+        {"kind": "url", "ref": "https://eqltools.com/attributes"},
+        {"kind": "private-player", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "stats.str_to_atk",
+      "title": "ATK per STR",
+      "value": 0.666667,
+      "unit": "ATK per STR",
+      "seal": "model",
+      "source": [
+        {"kind": "url", "ref": "https://github.com/EQEmu/Server"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "stats.agi_to_ac",
+      "title": "AC per AGI",
+      "value": 0.2222,
+      "unit": "AC per AGI",
+      "seal": "model",
+      "source": [
+        {"kind": "url", "ref": "https://github.com/EQEmu/Server"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "stats.dex_post255_slope",
+      "title": "DEX benefit slope past 255",
+      "value": 1,
+      "unit": "fraction",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"}
+      ],
+      "date": "2026-11-22",
+      "status": "active",
+      "notes": "Dexterity has no break at 255 in the client: it counts in full up to the cap of 510, in the endurance average and, for a bow or a thrown weapon, in the attack. What the game server does with it (weapon procs) is not known."
+    },
+    {
+      "id": "haste.cap_pct",
+      "title": "Haste cap",
+      "value": "max(level, 30) + 25 up to level 50 (75 at level 50), 85 for levels 51 to 59, 100 from level 60",
+      "unit": "percent",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"},
+        {"kind": "private-player", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-11-22",
+      "status": "active",
+      "notes": "The cap of the total haste (a haste spell, the best worn haste item and the other sources together) grows with the level to the value the game shows at the level cap of today, and rises in steps after it. Overhaste, which Unbound Alacrity is taken to be, lifts the cap by its own amount."
+    },
+    {
+      "id": "haste.cap_pct_with_monk",
+      "title": "Haste cap with a Monk in the trio",
+      "value": "the cap of the level plus the 10 that Unbound Alacrity adds (85 at level 50)",
+      "unit": "percent",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"},
+        {"kind": "public-text", "ref": "patch notes, Unbound Alacrity"},
+        {"kind": "private-player", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-11-22",
+      "status": "active"
+    },
+    {
+      "id": "haste.worn_per_tier",
+      "title": "Worn haste per tier",
+      "value": 1,
+      "unit": "percent per tier",
+      "seal": "player",
+      "source": [
+        {"kind": "private-player", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "haste.unbound_alacrity",
+      "title": "Unbound Alacrity: effect on haste",
+      "value": "adds 10 haste and raises the cap by 10",
+      "unit": "text",
+      "seal": "developer",
+      "source": [
+        {"kind": "public-text", "ref": "patch notes 2026-07-28, Unbound Alacrity (\"increase in your current and maximum haste value\")"},
+        {"kind": "url", "ref": "https://eqlwiki.com/Haste_Guide"}
+      ],
+      "date": "2026-10-22",
+      "status": "active",
+      "notes": "A trio with a Monk gets 10 haste that stacks with the best spell haste and the best worn haste, up to haste.cap_pct_with_monk (the cap already includes its 10). The wiki's Haste Guide says it grants up to 10% haste and raises the cap by 10%; the patch notes say it raises both the current and the maximum haste value. 2026-10-22: the weapon index is paid the haste the kit counts (the spell haste of the buffs it takes, this 10 included, plus the best worn haste it wears, up to the cap), not a haste the scenario could reach; the solver chooses the buffs and the haste item together with the weapons."
+    },
+    {
+      "id": "haste.assume_spell",
+      "title": "A haste spell is assumed when a kit is chosen",
+      "value": false,
+      "unit": "bool",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-11-19",
+      "status": "active",
+      "notes": "A judgment, not a measurement. A trio may or may not have a hasting class awake, so with false a kit is chosen on gear haste alone: the haste of a spell is left out of the profile (the spell haste of the profile is the Monk's flat haste alone) and a worn haste item is then worth its full value, up to the cap. With true the haste of the buffs enters the profile as it did before, and the kit is chosen as if the best haste spell were always on. A reader who does have a haste spell ticks the box \"I have a haste spell\" under Buffs on a trio page: the kit is then worked out in the browser with the buff set that keeps the haste of the spells (a twin of each buff set in the bundle), which is what the rule true gives."
+    },
+    {
+      "id": "regen.gear_caps",
+      "title": "Regen caps from gear",
+      "value": {"HP": 30, "MANA": 15, "END": 15},
+      "unit": "per tick",
+      "seal": "player",
+      "source": [
+        {"kind": "private-player", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "open",
+      "test": "B7",
+      "notes": "Player-reported; not measured."
+    },
+    {
+      "id": "regen.per_tier",
+      "title": "Regen per tier",
+      "value": 1,
+      "unit": "per tier",
+      "seal": "player",
+      "source": [
+        {"kind": "url", "ref": "https://eqlwiki.com/Item_Upgrade_System"},
+        {"kind": "private-player", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "regen.value_minutes",
+      "title": "Regen valuation window",
+      "value": 3,
+      "unit": "minutes",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "resist.cap",
+      "title": "Resist cap",
+      "value": 1000,
+      "unit": "per school",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"}
+      ],
+      "date": "2026-11-22",
+      "status": "active",
+      "notes": "The cap of each resist in the client's stat window is 1000 up to level 65 (a level above 65 has (level + 135) x 5), and abilities of the Discordant Defiance kind raise it. The model valued the gear and buff resists of a school up to 200, a judgment, before."
+    },
+    {
+      "id": "tier.stat_rule",
+      "title": "Tier stat rule",
+      "value": "base + max(n, floor(base*n/10))",
+      "unit": "text",
+      "seal": "measured",
+      "source": [
+        {"kind": "url", "ref": "https://eqlwiki.com/Item_Upgrade_System"},
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"}
+      ],
+      "date": "2026-11-22",
+      "status": "active",
+      "notes": "The client's own calculation agrees at whole tiers: a stat gains the larger of a point and a tenth of its base for each tier, truncated. The attack of an item is not one of the stats it scales (tier.unscaled_stats)."
+    },
+    {
+      "id": "tier.unscaled_stats",
+      "title": "Stats the tier rule leaves alone",
+      "value": ["ATK"],
+      "unit": "stats",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"}
+      ],
+      "date": "2026-11-22",
+      "status": "active",
+      "notes": "Item attack never grows with the tier: a +4 or a +10 item's attack is its +0 value. The client's calculation leaves the heal amount, the spell damage, the clairvoyance and the delay alone too; the model carries attack only."
+    },
+    {
+      "id": "tier.weight_floor",
+      "title": "Tier weight floor",
+      "value": 0.1,
+      "unit": "stone",
+      "seal": "player",
+      "source": [
+        {"kind": "url", "ref": "https://eqlwiki.com/Item_Upgrade_System"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "tier.weight_pct",
+      "title": "Weight reduction per tier",
+      "value": 9,
+      "unit": "percent of the base weight per tier",
+      "seal": "measured",
+      "source": [
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-11-09",
+      "status": "active",
+      "notes": "In tenths of a stone, the weight w at tier n becomes the larger of the floor and w minus nine percent of w for each tier (the amount taken off rounded down), with no minimum step. Weights read in game on several items fit it. Progress toward the next tier lowers the weight further in proportion, so an item part of the way to its next tier weighs less than it does at its tier; the site shows every item exactly at a tier. The floor is tier.weight_floor. The rounding of the last tenth of a stone is not settled."
+    },
+    {
+      "id": "tier.weapon_damage_pct",
+      "title": "Weapon damage per tier",
+      "value": 10,
+      "unit": "percent per tier",
+      "seal": "player",
+      "source": [
+        {"kind": "url", "ref": "https://xm2514-svg.github.io/sites/item-upgrades/"},
+        {"kind": "url", "ref": "https://eqlwiki.com/index.php/Item_Upgrade_System"}
+      ],
+      "date": "2026-10-22",
+      "status": "active",
+      "test": "B5",
+      "notes": "Damage at tier n is dmg + dmg*n*10//100 with no minimum of 1 a tier. Player client reads: a weapon of base damage 6 reads 8 at +4 and 9 at +5. Delay and the listed damage bonus do not change. The in-game test B5 can still confirm it; the robustness runs try the alternative.",
+      "alternatives": [
+        {
+          "value": 5,
+          "seal": "player",
+          "source": [
+            {"kind": "url", "ref": "https://eqlwiki.com/Item_Upgrade_System"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tier.accuracy_pct",
+      "title": "Accuracy per tier",
+      "value": 2.5,
+      "unit": "percent per tier",
+      "seal": "developer",
+      "source": [
+        {"kind": "public-text", "ref": "patch notes 2026-09-22"}
+      ],
+      "date": "2026-09-22",
+      "status": "active"
+    },
+    {
+      "id": "tier.socket_open",
+      "title": "Tier at which each socket opens",
+      "value": {"focus": 1, "click": 2, "worn": 3, "proc": 4},
+      "unit": "tier",
+      "seal": "developer",
+      "source": [
+        {"kind": "url", "ref": "https://eqlwiki.com/Item_Upgrade_System"},
+        {"kind": "public-text", "ref": "developer demo"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "tier.arrival",
+      "title": "Tier at which items arrive, by source",
+      "value": {"drop": "instance difficulty D0-D4", "quest": 0, "crafted": 0, "vendor": 0, "summoned": "spell rank"},
+      "unit": "tier",
+      "seal": "developer",
+      "source": [
+        {"kind": "public-text", "ref": "developer hotfix notes 2026-07-29 and developer stream 2026-06-10"}
+      ],
+      "date": "2026-07-29",
+      "status": "active"
+    },
+    {
+      "id": "tier.max_fresh_drop",
+      "title": "Highest tier of a fresh drop",
+      "value": 4,
+      "unit": "tier",
+      "seal": "measured",
+      "source": [
+        {"kind": "public-text", "ref": "developer hotfix notes 2026-07-29"},
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-10-13",
+      "status": "active",
+      "notes": "No fresh drop above this tier has been seen."
+    },
+    {
+      "id": "tier.exp_needed",
+      "title": "Experience needed for tier N",
+      "value": "2^N - 1",
+      "unit": "exp",
+      "seal": "player",
+      "source": [
+        {"kind": "url", "ref": "https://eqlwiki.com/Mote_Guide"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "tier.void_mote",
+      "title": "Void-touched mote",
+      "value": 1,
+      "unit": "whole tier per mote",
+      "seal": "measured",
+      "source": [
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-11-10",
+      "status": "active",
+      "notes": "A void-touched mote raises any one item by one whole tier, at any tier, up to the top tier, with no limit on the motes one item takes. Read in game. The order in which the site spends motes is greedy: each step is the mote, or the shortest run of motes on one item that gains anything, that adds the most kit value per mote to the kit as it stands."
+    },
+    {
+      "id": "tier.negatives_scale",
+      "title": "Negative stats shrink with tier",
+      "value": "toward zero by max(n, floor(|base|*n/10)), never past zero",
+      "unit": "text",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"},
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-11-22",
+      "status": "active",
+      "notes": "A negative stat moves toward zero by the amount that a positive stat of the same size would grow, and never passes zero: a small negative stat is gone after a tier or two, and the resist or attribute of an item that is mostly a cost shrinks as the item is upgraded."
+    },
+    {
+      "id": "monk.weight_curve",
+      "title": "Monk worn-weight bonus curve",
+      "value": {"softcap_stones": 17, "hardcap_stones": 36, "full_bonus_ac": 73, "shape": "EQEmu fade"},
+      "unit": "stones and AC",
+      "seal": "model",
+      "source": [
+        {"kind": "url", "ref": "https://eqltools.com/combat"}
+      ],
+      "date": "2026-10-13",
+      "status": "open",
+      "levels": {"55": {"softcap_stones": 20, "hardcap_stones": 40, "full_bonus_ac": 80, "shape": "EQEmu fade"}},
+      "test": "B9",
+      "notes": "EQL Tools' threshold of about 34 read as the end of the bonus",
+      "alternatives": [
+        {
+          "value": {"full_until_stones": 34},
+          "seal": "developer",
+          "source": [
+            {"kind": "url", "ref": "https://eqltools.com/combat"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "monk.bonus_placement",
+      "title": "Monk worn-weight bonus placement",
+      "value": "inside X before the cap",
+      "unit": "text",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"},
+        {"kind": "url", "ref": "https://github.com/EQEmu/Server"}
+      ],
+      "date": "2026-11-22",
+      "status": "active",
+      "notes": "The client adds the Monk's worn-weight bonus to the sheet value before the soft cap, so past the cap it counts at the rate past the cap, as the rest of the armor class does. The thresholds of the bonus itself (monk.weight_curve) are still an open reading.",
+      "alternatives": [
+        {
+          "value": "on top of the capped sheet AC (bypasses the softcap), valued per sheet point",
+          "seal": "developer",
+          "source": [
+            {"kind": "url", "ref": "https://eqltools.com/combat"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "packrat.pct_per_rank",
+      "title": "Packrat percent per rank",
+      "value": 0,
+      "unit": "percent",
+      "seal": "model",
+      "source": [
+        {"kind": "client-file", "ref": "dbstr_us.txt"}
+      ],
+      "date": "2026-10-13",
+      "status": "open",
+      "test": "B11"
+    },
+    {
+      "id": "race.iksar_ac_bonus",
+      "title": "Iksar racial AC bonus",
+      "value": 35,
+      "unit": "AC",
+      "seal": "developer",
+      "source": [
+        {"kind": "url", "ref": "https://eqltools.com/combat"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "race.iksar_ac_placement",
+      "title": "Iksar racial AC placement",
+      "value": "inside X before the cap",
+      "unit": "text",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"},
+        {"kind": "private-measured", "ref": "maintainer's private observation"}
+      ],
+      "date": "2026-11-22",
+      "status": "active",
+      "notes": "The client adds the Iksar racial armor class to the sheet value before the soft cap, which agrees with the maintainer's own reading of an Iksar's armor class."
+    },
+    {
+      "id": "stance.berserker",
+      "title": "Berserker stance: swing speed, and agility",
+      "value": {"swing_factor": 2.1, "agi_counts": false, "builds": ["melee"]},
+      "unit": "swing speed factor, agility in mitigation and evasion, and the builds that play the stance",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"},
+        {"kind": "public-text", "ref": "patch notes 2026-10-22, Berserker stance"}
+      ],
+      "date": "2026-11-22",
+      "status": "active",
+      "notes": "While the Berserker stance is on, the swing timer is divided by the factor after the haste cap, so worn haste keeps its full value with or without a haste spell, and agility adds nothing to mitigation or to evasion. The model plays the stance for the builds listed (the Melee damage build) of a trio that has a Berserker; the other builds are taken to play another stance. The stance needs endurance above one percent, which the model takes to be kept up. The factor multiplies the swing of both hands and not a bow, and not a weapon proc (a proc is paced by the minute)."
+    },
+    {
+      "id": "buffs.min_duration_minutes",
+      "title": "Minimum buff duration",
+      "value": 10,
+      "unit": "minutes",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-13",
+      "status": "active"
+    },
+    {
+      "id": "buffs.max_slots",
+      "title": "Buff slot limit",
+      "value": 15,
+      "unit": "buffs",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-13",
+      "status": "open",
+      "test": "B16"
+    },
+    {
+      "id": "roles.templates",
+      "title": "Build weight templates",
+      "value": {
+        "tank": {"HP": 1, "AC": 12, "MANA": 0.15, "ATK": 2.67, "DEX": 0.1, "HASTE": 1.5, "END": 0.5, "SV": 0.4, "CHA": 0.05},
+        "shield": {"HP": 1, "AC": 12, "MANA": 0.3, "ATK": 0.3, "DEX": 0.05, "HASTE": 0, "END": 0.25, "SV": 1.5, "CHA": 0.05},
+        "melee": {"HP": 1.3, "AC": 1.5, "MANA": 0.15, "ATK": 4, "DEX": 0.8, "HASTE": 3, "END": 0.3, "SV": 0.2, "CHA": 0.05},
+        "castertank": {"HP": 1, "AC": 9, "MANA": 1, "ATK": 0.1, "DEX": 0.05, "HASTE": 0, "END": 0.3, "SV": 0.8, "CHA": 0.05},
+        "caster": {"HP": 1, "AC": 1.2, "MANA": 4, "ATK": 0.3, "DEX": 0.1, "HASTE": 0, "END": 0.05, "SV": 0.8, "CHA": 0.05}
+      },
+      "unit": "HP-equivalents",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-11-19",
+      "status": "active",
+      "notes": "A judgment, not a measurement: every number here is a weight TrioForge chose, in hit-point equivalents for one point of the stat, and a reader can change them with Your priorities. A build is a way a trio plays, and each has its own weights. Tank: in front, in a Defensive stance, armour class first, then hit points and endurance, attack (2.67 a point, the weight its weapon's damage is scored with), a little mana, a worn haste item and the weapon at a factor of 0.5 (450 x 2.67 x 0.5 = 600.75 for a point of weapon damage index, against 1800 for Melee damage: a third of its weight). Shield caster: a tank class that does its damage with spells, so a shield and armour class first, then resists and hit points, and mana only a little (0.3 a point: a knight with two casters beside it has mana to spare, and gears for armour and resists); the weapon is a carrier of stats and counts no damage, and haste is not scored. Melee damage: attack, strength, dexterity and haste, then hit points; armour class and mana are small. Caster tank: no tank class, so armour class (a shield where a class can hold one), mana as a second health bar, hit points and resists; the weapon counts no damage. Caster: mana first, then hit points and resists; the weapon counts no damage. The Archer build is the Melee build with the factors of the rule Ranged role weight factors. The weight of weapon damage in each build is the rule Weapon damage weight times the build's attack weight times the rule Weapon damage factor of each build."
+    },
+    {
+      "id": "roles.ranged_template",
+      "title": "Ranged role weight factors",
+      "value": {"DEX": 2, "AC": 0.5},
+      "unit": "multiplier on the Melee template's weight of that stat",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-11-18",
+      "status": "active",
+      "notes": "A judgment, not a measurement. The Archer build is the Melee damage template (the rule Build weight templates, whatever it is now, so a change to Melee damage carries over) with the dexterity weight doubled and the armor class weight halved, for a Ranger who shoots from a distance and so is hit less: damage from a bow first (attack, dexterity and haste), then hit points. The other builds are not changed."
+    },
+    {
+      "id": "roles.weapon_factor",
+      "title": "Weapon damage factor of each build",
+      "value": {"tank": 0.5, "shield": 0, "melee": 1, "ranged": 1, "castertank": 0, "caster": 0},
+      "unit": "multiplier on the weapon damage weight of the build",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-11-19",
+      "status": "active",
+      "notes": "A judgment, not a measurement. How much the damage of the weapons counts in each build, as a multiplier on the weight the rule Weapon damage weight gives (that weight, times the build's attack weight, times this factor, is what a point of weapon damage index is worth). Melee damage and the Archer count the weapon in full; the Tank counts it at a factor of 0.5 (its weight is then 450 x 2.67 x 0.5 = 600.75 a point, against 1800 for Melee damage), so that a shield can win the off hand where the armour class it gives is worth more than a second weapon; the Shield caster, the Caster tank and the Caster count no weapon damage at all, so their weapons are chosen for stats. Your priorities scale it with attack, as before. One mechanism for every build: the earlier rule that only the Tank, Melee and Ranged templates scored damage is this table with a 0 for the others."
+    },
+    {
+      "id": "weapons.fallback_bonus",
+      "title": "Main-hand damage bonus when the item lists none",
+      "value": {"from_level": 28, "one_handed": 0.8, "two_handed": 1.1, "delay_cap": 50},
+      "unit": "the level from which a main hand has the bonus, the factor of a one-hander and of a two-hander, and the most delay that counts",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"}
+      ],
+      "date": "2026-11-22",
+      "status": "active",
+      "notes": "bonus = (level / 100) x max(damage, level) x factor x min(delay, 50) / 40, from level 28 on, for the main hand of an item that lists no bonus (a listed bonus counts as it is, and a listed zero counts as none). At level 50, for a weapon whose damage is at most 50, this is half the delay for a one-hander and 0.6875 x min(delay, 50) for a two-hander. The client rounds the bonus down to a whole number when it shows it; the model keeps the exact value, as it always did. The off hand has no bonus."
+    },
+    {
+      "id": "weapons.damage_weight",
+      "title": "Weapon damage weight",
+      "value": 450,
+      "unit": "HP-equivalents per damage-index point per unit of the build's ATK weight and of its weapon damage factor",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-13",
+      "status": "open",
+      "test": "B18",
+      "notes": "A judgment. Multiplied by each build's attack weight and then by the rule Weapon damage factor of each build. 2026-11-19: 600 became 450 when the attack weight of Melee damage rose from 3 to 4, so that the weapon weight of Melee damage stays at 1800 (a third more attack weight, a quarter less per point). One ATK point is taken as worth about a tenth of a percent of melee damage."
+    },
+    {
+      "id": "weapons.dual_wield_factor",
+      "title": "Dual-wield off-hand factor",
+      "value": {"with_monk": 0.83, "without_monk": 0.69},
+      "unit": "fraction, by whether the trio has a Monk",
+      "seal": "model",
+      "source": [
+        {"kind": "url", "ref": "https://eqlwiki.com/Skill_Dual_Wield"}
+      ],
+      "date": "2026-10-22",
+      "status": "open",
+      "test": "B5",
+      "notes": "The share of the off hand's damage that counts in the weapon index. Derivation: min(1, best Dual Wield skill / 400 x 1.32), with the Dual Wield skill at 252 for a Monk and 210 for the other dual wielders, and Ambidexterity as the x1.32: 0.83 with a Monk in the trio, 0.69 without. The source calls this a working model, not a measured figure, so the rule stays open."
+    },
+    {
+      "id": "weapons.ranged_factor",
+      "title": "Bow damage factor",
+      "value": 1.0,
+      "unit": "multiplier on the weapon damage index of a bow in the range place",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-11-18",
+      "status": "active",
+      "notes": "A judgment, not a measurement. In the Bow setup the bow in the range place is scored on its own damage per delay, at the haste the kit counts (its damage over its delay, times one plus the haste), times this number. 1 says a bow shot counts as much as the swing of a main hand with the same damage and delay, before that main hand's bonus. The damage bonus of a main hand is not counted for a bow: nothing in the game data says that archery gets it, and no bow lists one. Arrow damage is not counted, and nothing else about shooting is."
+    },
+    {
+      "id": "defaults.race_close_pct",
+      "title": "Races counted as close for the default race",
+      "value": 1,
+      "unit": "percent of the best value",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-11-19",
+      "status": "active",
+      "notes": "A judgment, not a measurement. Only races that can be created at character creation take part. Races whose value in the opening view is within this percent of the best of them are close: the window is measured from the best race that can be created, not from the best race overall, so a race that cannot be created never sets it and is never named. The data lists the close races in order of value, the default race first (a tie goes in the display order of the races), and is empty when the best creatable race stands alone or its value is not above 0; the page says close instead of naming a best race. The default race is the best race that can be created."
+    },
+    {
+      "id": "effects.focus_value",
+      "title": "Value of one percent of each kind of focus",
+      "value": {"improved_damage": 1.0, "improved_healing": 1.0, "spell_haste": 0.8, "mana_preservation": 0.6, "extended_duration": 0.15, "extended_range": 0.1, "reagent_conservation": 0.05, "pet_power": 0.5, "instrument_mod": 0.5, "resist_reduction": 0.3, "spell_hate": 0.1},
+      "unit": "relative to one percent of damage or healing",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "How much a focus kind is worth next to damage; used to rank the foci of the Effects to exalt section."
+    },
+    {
+      "id": "effects.spell_weight",
+      "title": "How much a class leans on each kind of spell",
+      "value": {"damage": 1.0, "lifetap": 1.0, "dot": 1.0, "heal": 1.0, "heal_over_time": 0.6, "slow": 0.4, "snare": 0.3, "crowd_control": 0.4, "debuff": 0.3, "haste": 0.05, "mana": 0.2, "summon_pet": 0.5, "buff_stats": 0.03, "buff_resist": 0.03, "buff_protection": 0.03, "other": 0.0},
+      "unit": "weight per kind of spell",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "Weights how much of a class's late spells a focus touches. A kind that is not listed (utility, summoned items, teleports, illusions) counts as the weight of other."
+    },
+    {
+      "id": "effects.cast_categories",
+      "title": "Kinds of spell that make a class a caster in a fight",
+      "value": ["damage", "lifetap", "dot", "heal", "heal_over_time", "slow", "crowd_control", "summon_pet"],
+      "unit": "spell kinds",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "A class's cast mass is the weight of its late spells of these kinds."
+    },
+    {
+      "id": "effects.cast_mass_full",
+      "title": "Weight of late combat spells that counts as a full caster",
+      "value": 8,
+      "unit": "weighted spells",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "A class with this weight of late spells of the kinds above, or more, has cast mass 1."
+    },
+    {
+      "id": "effects.late_level",
+      "title": "First spell level that counts as late",
+      "value": 30,
+      "unit": "spell level",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "A level-50 character still casts spells from this level up."
+    },
+    {
+      "id": "effects.click_relevance",
+      "title": "Relevance of a click or worn effect to each role",
+      "value": {"heal": [0.8, 0.5, 0.6], "heal_over_time": [0.5, 0.3, 0.4], "mana": [0.2, 0.2, 1.0], "damage": [0.3, 0.4, 0.6], "lifetap": [0.5, 0.5, 0.4], "dot": [0.2, 0.2, 0.5], "haste": [0.9, 1.0, 0.2], "run_speed": [0.6, 0.6, 0.6], "levitate": [0.3, 0.3, 0.3], "invisibility": [0.2, 0.2, 0.2], "see_invisible": [0.2, 0.2, 0.2], "vision": [0.15, 0.15, 0.15], "water_breathing": [0.15, 0.15, 0.15], "buff_stats": [0.7, 0.6, 0.5], "buff_resist": [0.5, 0.4, 0.4], "buff_protection": [0.9, 0.5, 0.4], "slow": [0.6, 0.5, 0.4], "snare": [0.4, 0.4, 0.4], "crowd_control": [0.4, 0.3, 0.7], "debuff": [0.4, 0.3, 0.4], "cure": [0.5, 0.5, 0.6], "teleport": [0.4, 0.4, 0.4], "resurrect": [0.3, 0.3, 0.3], "summon_item": [0.3, 0.3, 0.3], "summon_pet": [0.1, 0.1, 0.6], "illusion": [0.1, 0.1, 0.1], "mount": [0.1, 0.1, 0.1], "feign_death": [0.2, 0.3, 0.3], "bind": [0.1, 0.1, 0.1], "proc_buff": [0.5, 0.6, 0.1], "utility_other": [0.1, 0.1, 0.1], "melee_skill": [0.6, 0.4, 0.0], "hate": [0.8, 0.3, 0.1], "other": [0.1, 0.1, 0.1]},
+      "unit": "relevance, 0 to 1, for a tank, a melee and a caster role",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "Dispel has a rule of its own (effects.dispel_relevance)."
+    },
+    {
+      "id": "effects.dispel_relevance",
+      "title": "Relevance of a dispel click to each role",
+      "value": [0.6, 0.5, 0.7],
+      "unit": "relevance, 0 to 1, for a tank, a melee and a caster role",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "The site's default is difficulty 4 content, where mobs carry buffs, so a click that strips four of them (Pillage Enchantment) is worth more than the trio's own one-buff dispel spell. It is a constant, not a difficulty switch. A dispel is scored by how many buffs it strips, and no cut applies for the trio's own Cancel Magic: the click is free and instant."
+    },
+    {
+      "id": "effects.gap_categories",
+      "title": "Kinds of click that only fill a gap",
+      "value": ["run_speed", "levitate", "invisibility", "see_invisible", "vision", "water_breathing", "teleport", "cure", "resurrect", "summon_item", "illusion", "mount", "feign_death", "bind", "utility_other"],
+      "unit": "click kinds",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "Cut to a fraction when a trio class already has its own spell of the kind up to the cap."
+    },
+    {
+      "id": "effects.own_compare",
+      "title": "Kinds of click compared with the trio's own best spell",
+      "value": ["heal", "damage", "lifetap", "dot", "mana"],
+      "unit": "click kinds",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "The magnitude of the click is compared with the trio's own best spell of the same kind."
+    },
+    {
+      "id": "effects.instant_categories",
+      "title": "Kinds of click that gain from being instant",
+      "value": ["heal", "damage", "lifetap", "dot", "crowd_control", "debuff", "dispel", "snare", "slow"],
+      "unit": "click kinds",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "An instant click skips spell recovery, which a caster values."
+    },
+    {
+      "id": "effects.instant_bonus",
+      "title": "Bonus of an instant output click for a caster",
+      "value": 0.25,
+      "unit": "fraction of the score, times the role's spell factor",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "Applied to the kinds in effects.instant_categories."
+    },
+    {
+      "id": "effects.proc_value",
+      "title": "Value of one proc, by kind, next to damage",
+      "value": {"slow": 0.5, "crowd_control": 0.35, "hate": 0.45, "snare": 0.25, "debuff": 0.3, "mana": 0.1, "haste": 0.6, "buff_protection": 0.3, "buff_stats": 0.2, "heal": 0.6},
+      "unit": "fraction of a full damage proc",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "A proc of a kind that is not listed counts for the unlisted_proc factor of effects.score_shape. Damage procs are scaled by their size against the strong ones."
+    },
+    {
+      "id": "effects.score_shape",
+      "title": "Constants of the click, proc and role scores",
+      "value": {"gap_utility": 0.6, "gap_covered": 0.15, "no_magnitude": 0.2, "own_floor": 0.3, "own_span": 0.7, "proc_melee_floor": 0.2, "proc_full_percentile": 0.9, "unlisted_proc": 0.05, "spell_floor": 0.3, "spell_span": 0.7, "off_role_class": 0.25},
+      "unit": "factors",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "gap_utility scales a utility click below an output click; gap_covered is the cut for a gap already covered by the trio's own spell; no_magnitude is the size taken for a click with no number; own_floor and own_span give the part of an output click's score that depends on beating the trio's own spell; proc_melee_floor is the least share of melee classes counted for a proc and proc_full_percentile the proc damage percentile that counts as a full score; spell_floor and spell_span make the spell factor of a role from its mana weight; off_role_class is the weight of a class outside the role's group."
+    },
+    {
+      "id": "effects.haste_buff",
+      "title": "Haste buff classes, and what a haste click or proc is worth next to them",
+      "value": {"min_pct": 30, "cut": 0.1, "click_full_pct": 50, "classes": ["BST"]},
+      "unit": "percent, factor, class codes",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "A trio class with a haste buff of min_pct or more for a player (not pet-only) cuts a haste click or proc to the cut factor. Beastlord is counted by decision although its only haste spell targets the pet. Worn haste is an item stat and is never moved."
+    },
+    {
+      "id": "effects.near_best",
+      "title": "Share of the best focus score within which the cheapest source wins",
+      "value": 0.9,
+      "unit": "fraction",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "Among the donors of a focus type within this share of the best score, the easiest to get wins."
+    },
+    {
+      "id": "effects.access_cost",
+      "title": "Cost of getting an item, by source",
+      "value": {"vendor": 1, "quest": 2, "crafted": 2, "drop": 3, "raid": 4, "none": 9},
+      "unit": "rank, 1 easiest",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "Vendor, quest or crafted, drop in a group zone, drop in a raid zone, no known source."
+    },
+    {
+      "id": "effects.raid_zones",
+      "title": "Zones that need a raid or a hard group",
+      "value": ["Nagafen's Lair", "Permafrost", "Veeshan's Peak", "Dragon Necropolis", "Sleeper's Tomb", "Temple of Veeshan", "Kael Drakkel", "Skyshrine"],
+      "unit": "zone names",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "Level cap 50 content. A zone whose name starts with Plane of counts too."
+    },
+    {
+      "id": "effects.one_off_spas",
+      "title": "Effect ids of odd one-off utility spells",
+      "value": [10, 19, 24, 41, 42, 44, 61, 67, 68, 76, 77, 86, 87, 89, 112, 121, 289, 368],
+      "unit": "effect ids",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "Size change, identify, locate corpse, telescope and the like are grouped as other utility."
+    },
+    {
+      "id": "effects.restricted_targets",
+      "title": "Damage that only works on some targets",
+      "value": {"targets": [9, 10, 11], "fraction": 0.35},
+      "unit": "spell target types, fraction of plain damage",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "Dismiss and Banish spells (animals, undead, summoned) are scored at this fraction of a plain damage spell of their size."
+    },
+    {
+      "id": "effects.unverified_names",
+      "title": "Effects whose description may differ from the spell data",
+      "value": ["Ykesha"],
+      "unit": "effect names",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "Marked unverified on the page. The spell data says a small damage proc with a stun; players call it a hate proc."
+    },
+    {
+      "id": "effects.rows_kept",
+      "title": "Rows of each list kept for a trio",
+      "value": {"focus": 14, "click": 6, "carry": 8, "worn": 3, "proc": 6},
+      "unit": "rows",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-10-24",
+      "status": "active",
+      "notes": "The best rows of each kind, which the page shows and the placement on a kit uses."
+    },
+    {
+      "id": "effects.proc_per_minute",
+      "title": "Procs a minute of a weapon",
+      "value": {"dex_divisor": 170, "base": 0.5},
+      "unit": "procs a minute = (DEX / dex_divisor + base) x (1 + rate / 100), the rate being the Rate line of the item's effect (0 when it lists none)",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-11-19",
+      "status": "active",
+      "notes": "A judgment fitted to rates measured in play at a DEX of roughly 200 to 255; how the rate depends on DEX is not measured, which is why the DEX it is evaluated at is one fixed number (effects.proc_reference_dex) and not the DEX of the kit. Procs are paced by the minute and not by the swing, so the rate does not grow with haste, and the proc of a weapon has no haste factor in the weapon term. The Rate line is the modifier and is applied here, once, and nowhere else. The weapon term counts one proc for each hand that swings: the better of the item's own proc and the best proc it can host once an item is at the tier where the proc socket opens (a maximum, never a sum; whether a native proc and a socketed one both fire is not known), and the off hand counts it by the dual-wield factor (weapons.dual_wield_factor, a judgment: how the off hand paces a proc is not measured). A proc is worth the weapon weight of the build, so it counts as much as the same damage a second from a swing."
+    },
+    {
+      "id": "effects.proc_reference_dex",
+      "title": "The DEX at which the proc rate is evaluated",
+      "value": 200,
+      "unit": "DEX",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-11-19",
+      "status": "active",
+      "notes": "A judgment: one fixed DEX for every scenario, so that the weapon term stays a sum of terms of the items worn and the solve stays exact. It sits inside the range the rate of procs a minute was fitted at."
+    },
+    {
+      "id": "effects.proc_landing",
+      "title": "Share of procs that land",
+      "value": 0.85,
+      "unit": "fraction of the damage-equivalent of a proc",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-11-19",
+      "status": "active",
+      "notes": "A judgment: some procs are resisted. It multiplies the size of every kind of proc, a damage proc and the others alike."
+    },
+    {
+      "id": "effects.proc_own_cut",
+      "title": "A proc of a kind the trio casts itself",
+      "value": 0.15,
+      "unit": "factor on the size of a proc that is not damage",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-11-19",
+      "status": "active",
+      "notes": "A judgment, the cut a utility click gets when the trio's own spell covers the gap (effects.score_shape gap_covered). A proc that is not damage (a slow, a stun, a debuff) counts this fraction of its size when a class of the trio has a spell of the same kind at least as strong. A haste proc keeps the cut of effects.haste_buff instead."
+    },
+    {
+      "id": "effects.proc_score_kinds",
+      "title": "Which unverified procs count in the weapon term",
+      "value": ["ambiguous"],
+      "unit": "marks of an effect record",
+      "seal": "model",
+      "source": [
+        {"kind": "public-text", "ref": "TrioForge judgment"}
+      ],
+      "date": "2026-11-19",
+      "status": "active",
+      "notes": "A judgment. A proc record with no mark counts in full. One marked ambiguous (its name matches several spells of the client's text) counts at the smaller of its candidate spells. A mark that is not listed counts nothing: inferred (a proc inferred from a weapon whose page has no trigger wording) and description (players describe the effect differently from the spell data). Such records stay in the lists of effects to exalt."
+    }
+  ]
+}

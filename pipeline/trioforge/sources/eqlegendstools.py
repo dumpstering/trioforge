@@ -82,7 +82,7 @@ ZONES = ("nektropos-castle",)  # the zone pages that are the source of truth for
 LOCK_PATH = REPO_ROOT / "sources" / ".eqlegendstools.lock"  # a lock of its own: this is another host than the wiki's
 
 # The user agent names the project and the page of its site that says who runs it (as the weekly checks' does).
-USER_AGENT = "TrioForge-extractor/0.1 (+https://trioforge.pages.dev/about/; non-commercial fan project; 1 request/s)"
+USER_AGENT = "TrioForge-extractor/0.1 (+https://trioforge.app/about/; non-commercial fan project; 1 request/s)"
 
 _SLUG = r"[a-z0-9][a-z0-9-]{0,95}"  # (96 at most: the catalog key is "rlt-" and the slug, 100 at most)
 _ALLOWED_PATH = re.compile(rf"/(?:zones|items)/{_SLUG}/")

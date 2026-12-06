@@ -22,7 +22,17 @@ Not covered
 Game facts derived from Daybreak Game Company's files are Daybreak's and fall
 outside this grant. This includes `derived/client/` and the race base stats
 and class modifiers in `rules/races.json` (cited from EQL Tools' published
-attributes table, which reads them from the game client).
+attributes table, which reads them from the game client), and the copies of
+both in `fixtures/frozen-level-50/` (its `derived/client/` and its
+`rules/races.json`), which are those files as they were when the fixtures were
+made. The rest of `fixtures/`, and the rest of that folder, are covered: that
+includes its copies of `derived/catalog.json` and `derived/racials.json`, which
+are licensed as the files they were copied from are (CC BY-SA 4.0, with the
+attribution below).
+
+`fixtures/held-zones/zones.json` is a copy of the zone table of the game client
+as it was patched on 2026-12-01; it is a game fact of the same kind as the files
+named above and falls outside this grant in the same way.
 
 Attribution
 -----------

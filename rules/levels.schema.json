@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TrioForge rule classes",
+  "description": "How every rule of rules.json depends on the level, one row for each id, read by trioforge.rules for every rules document it loads. free: the engine reads the rule and it is true at any level. per-level: the engine reads it and its value changes with the level, so a strict document gives it a value for the level it is for and a read must name a level. carried: the engine reads it; it was fitted or judged at one level and is kept at the next on purpose. display: the engine never reads its value; it describes a formula that lives in the code, or repeats a constant of the code or a number of the client's tables.",
+  "type": "object",
+  "required": ["classes"],
+  "additionalProperties": false,
+  "properties": {
+    "classes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "class", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+(?![\\s\\S])" },
+          "class": { "enum": ["free", "per-level", "carried", "display"] },
+          "reason": { "type": "string", "pattern": "\\S" }
+        }
+      }
+    }
+  }
+}

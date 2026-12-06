@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import frozen
 from kits_fixture import PLATE, armour, base_items, item, make_results, row
 
 from trioforge import rules as rules_module
@@ -43,7 +44,7 @@ REPO = PIPELINE.parent
 
 @pytest.fixture(scope="module")
 def rules():
-    return rules_module.load()
+    return frozen.rules()
 
 
 @pytest.fixture
@@ -54,7 +55,7 @@ def build(tmp_path, rules):
     def make(trios, records=None, **kwargs):
         root = make_results(tmp_path / f"results-{next(counter)}", base_items() if records is None else records, trios, **kwargs)
         results = Results(root, rules=rules)
-        return results, Context(results, min_set_items=2)
+        return results, Context(results, frozen.ROOT, min_set_items=2)
 
     return make
 

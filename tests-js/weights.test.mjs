@@ -47,9 +47,10 @@ afterEach(() => {
 // ---- the page, the site and the stand-in ------------------------------------------------------------------------------------------------------------
 
 /** The page with its code started, a site that serves the manifest, the item table and the page's own views, and the stand-in for the optimizer. */
-function open({ search = "", offline = [], consent = "granted", engine = fakeEngine(), loadWeights, site = makeSite(), tableFails = false, tableGate = null, footer = "", gate = null, hold = null, ev = "wiki" } = {}) {
+function open({ search = "", offline = [], consent = "granted", engine = fakeEngine(), loadWeights, site = makeSite(), tableFails = false, tableGate = null, footer = "", gate = null, hold = null, ev = "wiki", rules = null } = {}) {
   mountPage(footer);
   document.getElementById("main").dataset.ev = ev; // (the one evidence level the page is made from: the reference cases are wiki views)
+  if (rules !== null) document.getElementById("main").dataset.rulesVersion = rules; // (a remote build stamps the rules version the page was made under; no other build does)
   window.history.replaceState(null, "", `/trio/pal-mnk-ber/${search}`);
   site.files.set(MAIN, encode(site.manifestJson));
   const net = siteFetch(site);
@@ -1150,6 +1151,34 @@ describe("the item list the answer is drawn from", () => {
     await vi.waitFor(() => expect(text("#solve")).toMatch(/couldn.t load the item list/i));
     expect($$("#solve button").map((button) => button.textContent)).toEqual(["Try again"]);
     expect(text("#solve h3")).toBe("");
+  });
+
+  /** A site whose item list was made under other rules than its manifest lists (the manifest lists the list it has: its size and SHA-256 are the other list's own). */
+  const siteOfAnotherTable = () => {
+    const table = JSON.parse(readFileSync(resolve(ROOT, "fixtures/site/results/items.json"), "utf8"));
+    table.rules_version = "2031-01-01";
+    return makeSite({ items: encode(table) });
+  };
+
+  it("is not trusted when it is made under other rules than the manifest lists, for a page that says its rules version: the page says that the data was updated, and no answer is drawn", async () => {
+    const site = siteOfAnotherTable();
+    const t = open({ site, rules: site.manifestJson.rules_version });
+    await wikiView(t);
+    choose(slider(0, "2"));
+    await sent(t, 1);
+    t.engine.runs[0].finish(result());
+    await vi.waitFor(() => expect(text("#status")).toMatch(/data updated, reload the page/i));
+    expect($$("#solve button").map((button) => button.textContent)).toEqual(["Reload"]);
+    expect(text("#solve h3")).toBe("");
+  });
+
+  it("is drawn when the page says no rules version (no build but the remote one does), whatever rules the item list was made under", async () => {
+    const t = open({ site: siteOfAnotherTable() });
+    await wikiView(t);
+    choose(slider(0, "2"));
+    await sent(t, 1);
+    t.engine.runs[0].finish(result());
+    await vi.waitFor(() => expect(text("#solve h3")).toBe(HEADING));
   });
 
   it("is not trusted when the manifest names a release that is not the page's: the page says that the data was updated", async () => {

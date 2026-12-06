@@ -24,8 +24,11 @@ model sees when the item is worn at tier ``tier`` (0 to 10). The tier rules are 
   leave out an item whose ``races`` exclude the race of the profile, so that item has no column for any race. A
   ``races`` that is not a list of strings is a ``ValueError`` (a bare ``"HUM"`` would be read as the races H, U and M).
 * **Weapon damage**: ``dmg + dmg * n * pct // 100`` with ``pct`` = ``tier.weapon_damage_pct`` (10, or 5 for the
-  alternative rule), with no minimum of a point a tier. Delay and the listed damage bonus never change. An item has a
+  alternative rule), with no minimum of a point a tier. The delay never changes. An item has a
   :class:`WeaponVec` only when the page gives both a damage and a delay, and a shield (below) has none.
+* **The damage bonus a page lists**: the game client works the bonus out from the level of the character and the item's damage at its tier, so a listed number is one character's reading and is no fact of the
+  item. Under the rules that say so (``weapons.listed_bonus`` false: the live document) the vector's ``bonus`` is None whatever the page lists, and the valuation takes the formula of the level; under a document
+  that is not strict (the frozen level-50 one) the vector carries the listed number as it always did. :func:`counted_bonus` is the one place that decides: nothing else reads a page's bonus for a valuation.
 * **Shield**: ``is_shield`` is true for an item that fits the off hand (the ``SECONDARY`` slot) and whose catalog
   ``item_type`` is ``Shield`` in any case. Nothing else makes one (see :func:`_is_shield`).
 
@@ -44,6 +47,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any
 
+from trioforge import rules as rules_module
 from trioforge.classes import CLASS_CODES
 
 __all__ = [
@@ -55,6 +59,7 @@ __all__ = [
     "ItemVec",
     "WeaponVec",
     "at_tier",
+    "counted_bonus",
 ]
 
 #: slot group -> how many places it has; the Any group takes any item.
@@ -84,7 +89,8 @@ UNKNOWN_WEIGHT10 = 10  # an item whose page gives no weight counts as 1.0 stone
 
 @dataclass(frozen=True)
 class WeaponVec:
-    """A weapon at a tier. ``dmg`` is the tiered damage; ``bonus`` is the damage bonus the page lists, or None."""
+    """A weapon at a tier. ``dmg`` is the tiered damage; ``bonus`` is the damage bonus the valuation counts for it, or None: the one the page lists when the rules count a listed bonus
+    (:func:`counted_bonus`), else None, and then the evaluators take the formula of the level."""
 
     skill: str | None
     dmg: int
@@ -129,6 +135,7 @@ class _TierRules:
     floor10: int
     weight_pct: int
     unscaled: frozenset[str]
+    listed_bonus: bool
 
 
 def _whole(value: Any, rule: str, minimum: int = 0) -> int:
@@ -165,6 +172,7 @@ def _tier_rules(rules: Any) -> _TierRules:
         floor10=int(floor),
         weight_pct=_whole(rules.get("tier.weight_pct"), "tier.weight_pct"),
         unscaled=frozenset(unscaled),
+        listed_bonus=rules_module.listed_bonus_counts(rules),
     )
 
 
@@ -239,6 +247,14 @@ def _is_shield(item: dict[str, Any], slots: frozenset[str]) -> bool:
     return "SECONDARY" in slots and (item.get("item_type") or "").lower() == "shield"
 
 
+def counted_bonus(listed: int | None, rules: Any) -> int | None:
+    """The damage bonus that an item page lists (``listed``: a number, or None for a page that lists none), as far as a valuation under ``rules`` counts it: ``listed`` as it is when the rules count a listed bonus
+    (a document that is not strict: the level-50 reading, a listed zero included), else None, and then the bonus of a main hand is the formula of the level (``weapons.listed_bonus``, :func:`trioforge.rules.listed_bonus_counts`).
+    This is the one place that decides: :func:`at_tier` makes the weapon of every item vector with it, and the item table of the bundle takes its number from it, so that no reader downstream can take a number the
+    rules do not count. A test scans the package for any other read of a page's bonus."""
+    return listed if _tier_rules(rules).listed_bonus else None
+
+
 def at_tier(item: dict[str, Any], tier: int, rules: Any, *, weapon_pct: int | None = None) -> ItemVec:
     """The catalog ``item`` at upgrade ``tier`` (0 to 10) under ``rules`` (a :class:`trioforge.rules.Rules`).
 
@@ -281,7 +297,7 @@ def at_tier(item: dict[str, Any], tier: int, rules: Any, *, weapon_pct: int | No
         if dmg > 0:
             dmg += dmg * n * pct // 100
         skill = raw_weapon["skill"]
-        weapon = WeaponVec(skill, dmg, raw_weapon["delay"], raw_weapon["bonus"], _two_handed(skill))
+        weapon = WeaponVec(skill, dmg, raw_weapon["delay"], counted_bonus(raw_weapon["bonus"], rules), _two_handed(skill))
 
     try:
         races = _races(item.get("races"))

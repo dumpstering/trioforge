@@ -92,7 +92,7 @@ from pathlib import Path
 from typing import Any
 
 from trioforge.community import REPORT_FIELDS, RETRACTED_FIELDS
-from trioforge.data.evidence import REMOVAL_CODES, WIKI_MARK_CODES, ZONE_CLOSED_CODES
+from trioforge.data.evidence import HELD_CODE, REMOVAL_CODES, WIKI_MARK_CODES, ZONE_CLOSED_CODES
 from trioforge.data.jsonio import JsonFileError, load_strict, render
 from trioforge.precompute import assemble, shards
 
@@ -112,7 +112,7 @@ SHOWN_FIELDS = ("id", "name", "match_name", "aliases", "source", "item_type_sour
 COMMUNITY = "community-report"  # the reason code of a strict item that rests on a report from players
 OUTWEIGHED = "community-report-outweighed"  # ... and of an item that players reported but the wiki marks as gone or whose zones are closed: it stays hidden, and the report is only noted
 COMMUNITY_CODES = (COMMUNITY, OUTWEIGHED)  # a community entry is in the record of an item by either
-OUTWEIGHING = WIKI_MARK_CODES | ZONE_CLOSED_CODES  # what the ladder records beside the report it outweighed (a removal by a patch or research records no report: REMOVAL_CODES)
+OUTWEIGHING = WIKI_MARK_CODES | ZONE_CLOSED_CODES | {HELD_CODE}  # what the ladder records beside the report it outweighed (a removal by a patch or research records no report: REMOVAL_CODES; an item that the hold takes out of strict records none either)
 NOT_FOR_BIS = "not-for-bis"
 LEFT_THE_TABLE = "removed-from-the-item-table"  # what outweighs a report when the new item table has no record of the item at all (not a code of the ladder: the record is gone)
 #: the rules that decide the arrival tier of an item (shards.arrival_tier)
@@ -473,13 +473,14 @@ def _codes(record: Mapping[str, Any]) -> tuple[str, ...]:
 
 def _why_not_strict(codes: set[str], stands: bool | None) -> tuple[str, tuple[str, ...]]:
     """Why an item that a report made strict is not any more, from the codes it has now: ``outweighed`` and by which codes, or ``retracted``. The ladder records
-    ``community-report-outweighed`` beside the mark of the wiki or the closed zone that outweighs a report it received, and the codes beside it are the marks and the closed zones
-    only; a removal by a patch or by research hides the item before reports are looked at, and records none, so it outweighs the report only if the report stands in the file
+    ``community-report-outweighed`` beside the mark of the wiki, the closed zone or the hold (``held-until-real``) that outweighs a report it received, and the codes beside it are the marks, the closed
+    zones and the hold only; a removal by a patch or by research hides the item before reports are looked at, and records none, and so does the hold of an item that a report made strict (its reasons
+    become the hold alone), so each outweighs the report only if the report stands in the file
     (``stands``: whether the file of the new release has a report of the item; None when the release does not list its entries, and the removal is taken to outweigh it).
     Anything else is the report gone: retracted."""
     if OUTWEIGHED in codes:
         return "outweighed", tuple(sorted(codes & OUTWEIGHING))
-    removal = codes & REMOVAL_CODES
+    removal = codes & (REMOVAL_CODES | {HELD_CODE})  # (the hold of an item that a report made strict hides it with its own reason alone, as a removal does)
     if removal and stands is not False:
         return "outweighed", tuple(sorted(removal))
     return "retracted", ()

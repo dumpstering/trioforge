@@ -122,7 +122,7 @@ def build_effects(pool: list[dict[str, Any]], book: sp.SpellBook, j: Judgment) -
     misses: list[dict[str, str]] = []
     for key in sorted(groups, key=lambda k: (k[0], k[1], k[2] or 0, k[3] or 0, str(k[4]))):
         kind, name, cast_level, rate, mode = key
-        level = min(cast_level or j.cap, j.cap)
+        level = min(cast_level or j.level, j.level)
         rows = book.by_name.get(ALIASES.get(name, name), [])
         record: dict[str, Any] = {
             "kind": kind, "name": name, "cast_level": cast_level, "rate_pct": rate, "resolved": bool(rows), "candidates": len(rows), "ambiguous": False,

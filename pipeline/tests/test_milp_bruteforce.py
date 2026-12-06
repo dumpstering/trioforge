@@ -23,6 +23,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+import frozen
 import solver_helpers as H
 from solver_helpers import check_instance
 from trioforge.solver.model import BuildOptions, build_milp
@@ -83,7 +84,8 @@ def test_the_softcap_of_the_helper_profiles_is_the_one_the_rules_give_for_every_
     for trio in sorted(trios):
         for level in (50, 55):
             got = H.best_softcap(trio, level)
-            assert tuple(got) == tuple(brute.best_softcap(trio, level)), (trio, level)
+            with brute.tables_root(frozen.ROOT):  # (the helpers' tables are the frozen root's too)
+                assert tuple(got) == tuple(brute.best_softcap(trio, level)), (trio, level)
             old = max((H.TABLES.softcap[(code, level)] for code in trio), key=lambda cap: cap[0])
             differs += tuple(got) != tuple(old)
     assert differs >= 2  # (a trio whose floor binds, or whose best rate is another class's, is among them)
@@ -98,7 +100,8 @@ def test_the_generators_draw_their_haste_from_the_cap_of_the_level():
     for module in (H, brute):
         at_the_cap = 0
         for seed in range(400):
-            inst = module.random_instance(random.Random(seed))
+            with brute.tables_root(frozen.ROOT):
+                inst = module.random_instance(random.Random(seed))
             allowed = {0, 25, 50, inst.profile.haste_cap}
             assert inst.haste_assumed in allowed, (module.__name__, seed, inst.profile.level, inst.haste_assumed, inst.profile.haste_cap)
             at_the_cap += inst.profile.level == 55 and inst.haste_assumed == inst.profile.haste_cap
@@ -244,3 +247,62 @@ def test_the_mutations_leave_the_default_builder_alone():
     plain = build_milp(inst.profile, inst.items, inst.setup, inst.buffset, BuildOptions(**inst.options_kwargs()))
     same = build_milp(inst.profile, inst.items, inst.setup, inst.buffset, BuildOptions(mutation=None, **inst.options_kwargs()))
     assert np.array_equal(plain.c, same.c) and plain.names == same.names
+
+
+# ---- the same comparison at level 55 on the live tables, with the spell knowledge of the rules --------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def live55(root55):
+    """The live tables at level 55 (``root55``), and for each trio of the menu the own buffs of the spells a character of level 55 knows under the live rules (``level.spell_knowledge``): those spells are the level-50 list, with
+    the numbers of a caster of level 55."""
+    from trioforge import rules as rules_module
+    from trioforge.model import tables as tables_module
+    from trioforge.model.buffs import own_buffs
+    from trioforge.sources.client_spells import known_spells
+
+    tables = tables_module.load(root55)
+    spells = known_spells(root55 / "derived" / "client", tables.rules)
+    assert spells["level"] == 55 and rules_module.learn_limit(tables.rules) == 50
+    assert all(learned <= 50 for spell in spells["spells"] for learned in spell["classes"].values())  # (the knowledge rule: nothing learned above 50)
+    buffs = {trio: own_buffs(trio, 55, spells, tables.rules) for _, trio in H.TRIO_MENU}
+    return tables, buffs, [index for index, (_, trio) in enumerate(H.TRIO_MENU) if len(buffs[trio]) >= 2]  # (the trios that have two buffs at least to draw from)
+
+
+@settings(max_examples=120, deadline=None, derandomize=True, suppress_health_check=list(HealthCheck))
+@given(seed=st.integers(0, 2**32 - 1))
+def test_the_milp_optimum_equals_the_brute_force_maximum_at_level_55_on_the_live_tables(seed, live55):
+    with H.world(live55[0], (55, 55)):
+        inst = H.random_instance(random.Random(seed))
+        assert inst.profile.level == 55
+        result = check_instance(inst)
+        assert result.ok, f"seed {seed} ({inst.label}): {result.message}"
+
+
+@settings(max_examples=60, deadline=None, derandomize=True, suppress_health_check=list(HealthCheck))
+@given(seed=st.integers(0, 2**32 - 1), pick=st.integers(0, 10**6))
+def test_the_milp_agrees_with_the_brute_force_at_level_55_with_the_real_buffs_of_the_known_spells(seed, pick, live55):
+    tables, buffs, usable = live55
+    trio_index = usable[pick % len(usable)]
+    trio = H.TRIO_MENU[trio_index][1]
+    with H.world(tables, (55, 55)):
+        inst = H.random_instance(random.Random(seed), trio_index=trio_index, with_buffs=True, real_buffs=buffs[trio])
+        assert inst.profile.level == 55 and inst.buffset is not None and inst.buffset.optional
+        result = check_instance(inst)
+        assert result.ok, f"seed {seed} ({inst.label}): {result.message}"
+
+
+@pytest.mark.parametrize("trio_index", range(len(H.TRIO_MENU)))
+def test_every_trio_of_the_menu_agrees_with_the_brute_force_at_level_55(trio_index, live55):
+    with H.world(live55[0], (55, 55)):
+        for seed in range(25):
+            inst = H.random_instance(random.Random(7000 + 100 * trio_index + seed), trio_index=trio_index)
+            result = check_instance(inst)
+            assert result.ok, f"seed {7000 + 100 * trio_index + seed} ({inst.label}): {result.message}"
+
+
+def test_the_world_of_the_helpers_is_the_frozen_one_outside_a_block_and_is_put_back_after_one(live55):
+    assert H.TABLES.rules.get("level.current") == 50 and H.LEVELS == (50, 55)
+    with H.world(live55[0], (55, 55)):
+        assert H.TABLES.rules.get("level.current") == 55 and H.LEVELS == (55, 55)
+    assert H.TABLES.rules.get("level.current") == 50 and H.LEVELS == (50, 55)

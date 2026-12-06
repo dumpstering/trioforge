@@ -60,7 +60,15 @@ The order of the checks:
    ``out-of-era-tag-live-zone``, ``conflicting-era-tags`` and ``zones-unmapped``). A zone with no client id beside a
    closed zone gives ``zones-not-in-eql``, which outweighs a report: only an item whose every zone has no client id is
    ``zones-unmapped``.
-6. Notes added at every level; the item stays in the catalog: ``not-for-bis`` (a temporary item, one a quest
+6. **Held** (``rules/held.json``, :class:`HeldLists`), what the ladder says last. An item whose own key is on the list (the expansion's quest rewards, recipes and epic weapons, most of which no
+   zone holds) is ``hidden`` with the reason ``held-until-real`` when the ladder said ``wiki`` or ``strict``; one that was out already keeps the reasons it had. An item that its zones hold
+   (:func:`held_by_zones`: a drop, foraging, vendor, quest giver or quest link in a held zone that **the client flags**, and no open source) is ``hidden`` whatever put it in, a report of players
+   included: from ``wiki`` or ``strict`` the reasons become ``held-until-real`` alone; one that was out already keeps its reasons, gains it, and loses ``zone-unreleased`` unless the hand
+   lists say that a zone of its drops, its foraging or its quest links is unreleased (only the places that the reason speaks of are read: a vendor and a quest giver are not). A held zone is no live source in step 4 and 5 while the client flags it (it is ``unreleased``, and a name that has a held and flagged id is never live,
+   whatever the exists lists say); a held zone that the client does not flag is whatever it was without the list, and so is every item of it that no key and no era holds. An item that carries an era tag of the list's ``eras``
+   (:func:`held_by_era`) and has no open source is held by its era: the client's flags do not matter, nor whether the tag is read as in era. From ``wiki`` or ``strict`` it ends ``hidden`` with the reason
+   ``held-until-real`` alone, as for a key; one that was out already keeps its reasons and gains none.
+7. Notes added at every level; the item stays in the catalog: ``not-for-bis`` (a temporary item, one a quest
    takes on hand-in, one whose class list or race list is empty because its page says ``Class: NONE`` or
    ``Race: NONE``, or leaves the line blank, or writes words that are no code: nobody may use or wear it, and the text
    says which of the three the page shows, ``class NONE``, ``class left blank`` or ``class not understood``, or a hand weapon that names a skill but has no damage or no delay,
@@ -133,17 +141,24 @@ __all__ = [
     "ZONE_CLOSED_CODES",
     "Context",
     "EvidenceError",
+    "HELD_CODE",
+    "HELD_PATH",
     "HandLists",
+    "HeldLists",
     "Quest",
     "QuestTable",
     "Report",
     "ambiguous_names",
     "classify",
     "container_key",
+    "context_for",
     "era_key",
+    "held_by_era",
+    "held_by_zones",
     "is_known_zone",
     "load_aliases",
     "load_hand_lists",
+    "load_held_lists",
     "normalize_era",
     "out_of_era_names",
     "title_key",
@@ -152,6 +167,7 @@ __all__ = [
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 HAND_LISTS_PATH = REPO_ROOT / "rules" / "hand-lists.json"
+HELD_PATH = REPO_ROOT / "rules" / "held.json"
 ALIASES_PATH = REPO_ROOT / "rules" / "zone-aliases.json"
 
 LEVELS = ("strict", "wiki", "disputed", "hidden")
@@ -191,6 +207,11 @@ ZONE_CLOSED_CODES = frozenset({"zone-unreleased", "zones-not-in-eql"})
 # (step 1: a patch note, the maintainer's research). The report of results (:mod:`trioforge.reports.results_diff`) names them when an item stops being strict because of one.
 WIKI_MARK_CODES = frozenset({"wiki-marked-not-in-eql", "wiki-marked-removed"})
 REMOVAL_CODES = frozenset({"removed-by-patch", "removed-by-research"})
+
+# The reason of an item that the held list keeps out of every kit (:class:`HeldLists`): by its own key, or because it is held by its zones (:func:`held_by_zones`). From 2026-12-08 the zones are
+# open in the game, so what is held is the item's numbers and not the zone, and the reason says so.
+HELD_CODE = "held-until-real"
+HELD_TEXT = "Held out of every kit until its numbers in the new expansion are real."
 
 # Item flags (see trioforge.data.normalize.FLAGS) that the wiki page sets.
 WIKI_GONE_FLAGS = frozenset({"wiki_banner_delete", "wiki_banner_does_not_exist", "wiki_banner_dne"})
@@ -527,6 +548,103 @@ def load_hand_lists(path: str | Path = HAND_LISTS_PATH) -> HandLists:
     return HandLists.from_data(data, source.name)
 
 
+@dataclass(frozen=True)
+class HeldLists:
+    """The zones and items held out of every kit until their numbers are real (``rules/held.json``; see :func:`load_held_lists`).
+
+    ``zones`` maps a **client zone id** to the client's name for it when the list was written (a name for the reader: a zone is held by its id, whatever name a source uses for it, and the
+    client renames rows). The zones act only on a zone that the client flags (:func:`_zone_status`), so they change nothing while the client does not flag them (the keys and the eras act whatever it flags). ``items`` maps an item
+    key (``"w52912"``) to its entry; the items of this list are out of every kit whatever their sources say (:func:`classify`). ``eras`` holds the :func:`era_key` of each era tag whose items
+    are held (:func:`held_by_era`); the section is optional in the file (absent means empty), and a list built directly has the tags put in that form, as :class:`Context` does for its aliases.
+    """
+
+    zones: Mapping[int, str] = field(default_factory=dict)
+    items: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    eras: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        eras = self.eras
+        if isinstance(eras, (str, bytes)) or not isinstance(eras, Iterable):  # (a bare text would be read letter by letter, and a number cannot be read)
+            raise EvidenceError([f"eras: must be a collection of era tags, such as ['Kunark Era'], not {type(eras).__name__}"], "<held list>")
+        tags = list(eras)
+        problems = [f"eras: {tag!r} must be text, an era name ending in 'Era', such as 'Kunark Era'" for tag in tags if not isinstance(tag, str)]
+        if problems:
+            raise EvidenceError(problems, "<held list>")
+        object.__setattr__(self, "eras", frozenset(era_key(tag) for tag in tags))  # (as Context puts the alias names in their form: a list made in code holds what the file would)
+
+    @property
+    def zone_ids(self) -> frozenset[int]:
+        return frozenset(self.zones)
+
+    @classmethod
+    def from_data(cls, data: Any, source: str = "<memory>", zone_ids: Iterable[int] | None = None) -> HeldLists:
+        """Validate the parsed file and build the lists; :class:`EvidenceError` lists every problem. With ``zone_ids`` (the ids of the client's zone table) every held id must be one of them."""
+        if not isinstance(data, dict):
+            raise EvidenceError(["the file must hold one JSON object"], source)
+        problems: list[str] = []
+        allowed = {"version", "notes", "zones", "items", "eras"}
+        problems += [f"unknown key {key!r}" for key in data if key not in allowed]
+        for key in sorted(allowed - {"notes", "eras"} - set(data)):
+            problems.append(f"{key}: missing")
+        if "version" in data and not _valid_date(data["version"]):
+            problems.append("version: must be a calendar date, YYYY-MM-DD")
+        eras: dict[str, str] = {}
+        if "eras" in data:
+            tags = data["eras"]
+            if not isinstance(tags, list):
+                problems.append("eras: must be a list of era tags")
+                tags = []
+            for tag in tags:
+                key = era_key(tag) if _text(tag) else ""
+                if not key.endswith(" era") or not key[: -len(" era")].strip():
+                    problems.append(f"eras: {tag!r} must be an era name ending in 'Era', such as 'Kunark Era'")
+                elif key in eras:
+                    problems.append(f"eras: {tag!r} is listed twice")
+                else:
+                    eras[key] = tag
+        known = None if zone_ids is None else frozenset(zone_ids)
+        zones: dict[int, str] = {}
+        if "zones" in data:
+            entries = data["zones"]
+            if not isinstance(entries, list):
+                problems.append("zones: must be a list")
+                entries = []
+            for index, entry in enumerate(entries):
+                where = f"zones[{index}]"
+                if not isinstance(entry, dict):
+                    problems.append(f"{where}: must be an object")
+                    continue
+                problems += [f"{where}: unknown key {key!r}" for key in entry if key not in {"id", "name"}]
+                problems += [f"{where}: missing {key!r}" for key in sorted({"id", "name"} - set(entry))]
+                zone_id, name = entry.get("id"), entry.get("name")
+                if "name" in entry and not _text(name):
+                    problems.append(f"{where}: name must be non-blank text")
+                if "id" not in entry:
+                    continue
+                if not _whole(zone_id):
+                    problems.append(f"{where}: id must be a whole number (a client zone id)")
+                elif zone_id in zones:
+                    problems.append(f"{where}: zone id {zone_id} listed twice")
+                elif known is not None and zone_id not in known:
+                    problems.append(f"{where}: {zone_id} is not a zone id of the client's table")
+                else:
+                    zones[zone_id] = name if _text(name) else ""
+        items = _keyed_section(data, "items", problems) if "items" in data else {}
+        if problems:
+            raise EvidenceError(problems, source)
+        return cls(zones=zones, items=items, eras=frozenset(eras))
+
+
+def load_held_lists(path: str | Path = HELD_PATH, zone_ids: Iterable[int] | None = None) -> HeldLists:
+    """Read and validate ``rules/held.json`` (or another file of the same shape); ``zone_ids`` are the ids of the client's zone table, which every held zone must be one of."""
+    source = Path(path)
+    try:
+        data = load_strict(source)
+    except JsonFileError as error:
+        raise EvidenceError([str(error)], source.name) from error
+    return HeldLists.from_data(data, source.name, zone_ids)
+
+
 def load_aliases(
     source: str | Path | Mapping[str, Any] = ALIASES_PATH, zone_ids: Iterable[int] | None = None
 ) -> dict[str, tuple[int, ...]]:
@@ -665,7 +783,7 @@ class Context:
 
     * ``flagged``: the client zone ids the client flags (``derived/client/zones.json``).
     * ``aliases``: :func:`zkey` of a wiki zone name to client ids (:func:`load_aliases`).
-    * ``hand``: the hand-kept lists; ``quests``: the quest table.
+    * ``hand``: the hand-kept lists; ``quests``: the quest table; ``held``: the zones and items held out of every kit until their numbers are real (:class:`HeldLists`).
     * ``seen_keys``: item keys seen in game. **Empty in every committed build**: it is filled only by the
       CI build and by a private local preview, which write outside ``derived/``.
     * ``community_keys``: item keys reported by players (``rules/community-seen.json``). A report is strict
@@ -681,6 +799,7 @@ class Context:
     aliases: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
     hand: HandLists = field(default_factory=HandLists)
     quests: QuestTable = field(default_factory=QuestTable)
+    held: HeldLists = field(default_factory=HeldLists)
     seen_keys: frozenset[str] = frozenset()
     community_keys: frozenset[str] = frozenset()
     catalog_keys_allowed: frozenset[str] = frozenset()
@@ -726,6 +845,37 @@ def ambiguous_names(items: Iterable[Mapping[str, Any]]) -> frozenset[str]:
         for name in _names_of(item):
             owners.setdefault(name, set()).add(item["key"])
     return frozenset(name for name, keys in owners.items() if len(keys) > 1)
+
+
+def context_for(
+    items: Iterable[Mapping[str, Any]],
+    *,
+    flagged: Iterable[int],
+    aliases: Mapping[str, tuple[int, ...]],
+    hand: HandLists,
+    quests: QuestTable,
+    held: HeldLists,
+    seen_keys: Iterable[str] = (),
+    community_keys: Iterable[str] = (),
+    catalog_keys_allowed: Iterable[str] = (),
+) -> Context:
+    """The :class:`Context` that the catalog build gives the ladder, for these items: the values of the files (the flags, the aliases, the hand lists, the quest table, the held list, the
+    evidence that is private or from players) and the two things that only the items can say, the names that are out of era (:func:`out_of_era_names`) and the names that more than one page
+    has (:func:`ambiguous_names`). Everything that asks the ladder about a catalog makes its context here, so that none of them leaves one of the two out. The held list is required: a caller that has
+    none to give is an error, not a list that holds nothing (``HeldLists()`` is the list that holds nothing)."""
+    items = list(items)
+    return Context(
+        flagged=frozenset(flagged),
+        aliases=aliases,
+        hand=hand,
+        quests=quests,
+        held=held,
+        seen_keys=frozenset(seen_keys),
+        community_keys=frozenset(community_keys),
+        catalog_keys_allowed=frozenset(catalog_keys_allowed),
+        out_of_era_names=out_of_era_names(items, hand),
+        ambiguous_names=ambiguous_names(items),
+    )
 
 
 def _names_of(item: Mapping[str, Any]) -> set[str]:
@@ -783,10 +933,12 @@ def _not_for_bis_text(
 
 def _zone_status(name: str, ctx: Context) -> tuple[str, tuple[int, ...]]:
     """``(status, client ids)`` of a wiki zone name: ``live`` (the client flags it), ``exists`` (the hand
-    list says it exists although unflagged), ``unreleased``, ``unflagged`` or ``unmapped``."""
+    list says it exists although unflagged), ``unreleased`` (the hand list says so, or the held list holds a zone the client flags), ``unflagged`` or ``unmapped``."""
     key = zkey(name)
     hand = ctx.hand
     ids = ctx.aliases.get(key)
+    if ids and ctx.held.zone_ids & ctx.flagged & set(ids):
+        return "unreleased", ids  # (a held zone is held only while the client flags it: an unflagged one is what it was without the list. A name that has such an id is not live, whatever the exists lists say or the other ids are)
     if key in hand.unreleased_names:
         return "unreleased", ids or ()
     if key in hand.exists_unflagged_names:
@@ -1070,6 +1222,78 @@ def _signals(item: Mapping[str, Any], ctx: Context, report: Report | None) -> tu
     return "hidden", reasons
 
 
+def _place_names(item: Mapping[str, Any], ctx: Context) -> list[str]:
+    """The zone names of every place an item has, each once, in the order the ladder reads them: its drops, its foraging, its vendors, the zone of the giver of each quest that
+    :func:`_found_quests` finds for it, and the zones whose page its quest links name (:func:`_quest_zone_links`)."""
+    sources = item.get("sources") or {}
+    names: dict[str, None] = {}
+    for kind in ("drops", "foraged", "sold_by"):
+        for entry in sources.get(kind) or ():
+            zone = entry.get("zone") if isinstance(entry, Mapping) else None
+            if zone:
+                names.setdefault(zone)
+    for quest in _found_quests(item, ctx):
+        if quest.zone:
+            names.setdefault(quest.zone)
+    for name, _status, _ids, _label in _quest_zone_links(item, ctx):
+        names.setdefault(name)
+    return list(names)
+
+
+def held_by_zones(item: Mapping[str, Any], ctx: Context, signal_reasons: Mapping[str, Any] | None = None) -> tuple[str, ...]:
+    """The names of the held zones an item is held by, sorted, or ``()`` if the zones do not hold it.
+
+    An item is *held by its zones* when (i) a zone of its drops, its foraging, its vendors, of the giver of a quest that :func:`_found_quests` finds for it, or of its quest links
+    (:func:`_quest_zone_links`) has an id that the held list holds and the client flags, and (ii) :func:`_signals` gives it no ``live-source:*`` reason. That is the whole test of "open" for
+    drops, vendors, foraging, quests and recipes: the ladder's own, so a source that cannot be placed (a name with no alias, a quest with no zone, a quest the table lacks, a zone the client does
+    not flag, a cultural container) opens nothing, and nothing here tests a source's liveness a second time. ``signal_reasons`` are the reasons :func:`_signals` gave, when the caller has them.
+
+    "Flagged" is the context's: :func:`classify` asks with the client's flags, so a held zone that the client does not flag holds nothing; the release check asks with the held ids put among
+    the flagged ones (:func:`trioforge.precompute.release.held_items`), so it counts every held id."""
+    held = ctx.held.zone_ids & ctx.flagged
+    if not held:
+        return ()
+    in_held = sorted({name for name in _place_names(item, ctx) if held & set(ctx.aliases.get(zkey(name), ()))})
+    if not in_held:
+        return ()
+    if signal_reasons is None:
+        _, signal_reasons = _signals(item, ctx, None)
+    if any(code.startswith("live-source:") for code in signal_reasons):
+        return ()
+    return tuple(in_held)
+
+
+def held_by_era(item: Mapping[str, Any], ctx: Context, signal_reasons: Mapping[str, Any] | None = None) -> tuple[str, ...]:
+    """The era tags of an item that the held list holds (``eras``), sorted in the spelling of :func:`normalize_era`, or ``()`` if its era does not hold it.
+
+    An item is *held by its era* when it carries a tag of the held list's ``eras`` (compared with :func:`era_key`) and :func:`_signals` gives it no ``live-source:*`` reason: an expansion's item that
+    no place or quest of the game lets in, such as a recipe in a cultural container or an item with no known source, which a report of players, a seen key or a listing would otherwise lift with
+    the numbers of the old game. It holds whatever the client flags and whether the tag is read as in era or out of it. An item with an open source is never held by its era. ``signal_reasons``
+    are the reasons :func:`_signals` gave, when the caller has them."""
+    if not ctx.held.eras:
+        return ()
+    tags = sorted({normalize_era(tag) for tag in item.get("era_tags") or () if isinstance(tag, str) and era_key(tag) in ctx.held.eras})
+    if not tags:
+        return ()
+    if signal_reasons is None:
+        _, signal_reasons = _signals(item, ctx, None)
+    if any(code.startswith("live-source:") for code in signal_reasons):
+        return ()
+    return tuple(tags)
+
+
+def _unreleased_by_the_hand_lists(item: Mapping[str, Any], ctx: Context) -> bool:
+    """Whether a zone of the item is one that the hand lists say is unreleased (by its name or by a client id), whatever the held list says of it.
+
+    Only the places that the reason ``zone-unreleased`` speaks of are read: the zones of the drops, of the foraging and of the quest links, which :func:`_signals` judges together ("every drop,
+    foraging or quest zone"). A vendor, and the giver of a quest that :func:`_found_quests` finds, are no part of that judgment."""
+    hand = ctx.hand
+    sources = item.get("sources") or {}
+    names = [entry.get("zone") for kind in ("drops", "foraged") for entry in sources.get(kind) or () if isinstance(entry, Mapping)]
+    names += [name for name, _status, _ids, _label in _quest_zone_links(item, ctx)]
+    return any(zkey(name) in hand.unreleased_names or hand.unreleased_ids & set(ctx.aliases.get(zkey(name), ())) for name in names if isinstance(name, str) and name)
+
+
 def _flags_of(item: Mapping[str, Any]) -> frozenset[str]:
     """The item's flags, ASCII-lowercased."""
     return frozenset(
@@ -1108,6 +1332,8 @@ def classify(item: Mapping[str, Any], ctx: Context, report: Report | None = None
     title = (item.get("wiki") or {}).get("title") or name
     flags = _flags_of(item)
     reasons: dict[str, dict[str, str]]
+    zone_held: tuple[str, ...] = ()  # (the zones that hold the item: asked of an item the ladder judged by its sources, which a removal is not)
+    era_held: tuple[str, ...] = ()  # (the era tags that hold it: asked the same way)
 
     removal = hand.removed.get(title_key(title))
     research = hand.research_removals.get(title_key(title))
@@ -1124,6 +1350,8 @@ def classify(item: Mapping[str, Any], ctx: Context, report: Report | None = None
             )
     else:
         signal_level, signal_reasons = _signals(item, ctx, report)
+        zone_held = held_by_zones(item, ctx, signal_reasons)
+        era_held = held_by_era(item, ctx, signal_reasons)
         marked = _wiki_marked(flags)
         strict: dict[str, dict[str, str]] = {}
         if key in ctx.seen_keys:
@@ -1156,6 +1384,24 @@ def classify(item: Mapping[str, Any], ctx: Context, report: Report | None = None
                 reasons["community-report-outweighed"] = _reason(
                     "community-report-outweighed", "player", "Players reported the item, but every zone it comes from is unreleased or not part of EQL, and that outweighs a report."
                 )
+
+    # The hold comes last, whatever put the item in: a report of players, a sighting, a listing, a quest link. Held by its own key (whatever its zones say): out of every kit, and an item that was out
+    # already keeps the reasons it had. Held by its zones (:func:`held_by_zones`: a source in a held zone that the client flags and no source that is open, a vendor and a quest giver included,
+    # which the statuses above do not read): from strict or wiki the reasons become the hold alone, as for a key; an item that was out already keeps its reasons, gains the hold, and loses
+    # ``zone-unreleased`` (the zones are open in the game from the day of the patch, so "unreleased" would be false) unless the hand lists say a zone of it is.
+    held_item = ctx.held.items.get(key)
+    if held_item is not None and level in ("strict", "wiki"):
+        level, reasons = "hidden", {}
+        reasons["held-until-real"] = _reason(HELD_CODE, held_item["seal"], HELD_TEXT)  # (the code is written out: the test of the codes the site words reads the source for it)
+    elif zone_held:
+        if level in ("strict", "wiki"):
+            level, reasons = "hidden", {}
+        elif not _unreleased_by_the_hand_lists(item, ctx):
+            reasons.pop("zone-unreleased", None)
+        reasons["held-until-real"] = _reason(HELD_CODE, "model", HELD_TEXT)
+    elif era_held and level in ("strict", "wiki"):
+        level, reasons = "hidden", {}  # (held by its era tag: the hold of a key; an item that was out already keeps its reasons and gains none)
+        reasons["held-until-real"] = _reason(HELD_CODE, "model", HELD_TEXT)
 
     name_key = title_key(name) if name else ""
     causes = {

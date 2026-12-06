@@ -41,7 +41,7 @@ from typing import Any, NamedTuple
 
 PRODUCT = "TrioForge-checks"  # the name robots.txt knows this program by
 VERSION = "0.1"
-DEFAULT_CONTACT = "https://trioforge.pages.dev/about/"  # what the user agent points to: the about page of the site (the repository is private until it is made public, and its issues a 404)
+DEFAULT_CONTACT = "https://trioforge.app/about/"  # what the user agent points to: the about page of the site (the repository is private until it is made public, and its issues a 404)
 MAX_CONTACT_LENGTH = 200
 MIN_INTERVAL = 1.0  # seconds between the starts of two requests: the most that a check ever asks of anyone
 MAX_CRAWL_DELAY = 60.0  # a host that asks for more between requests than this is left alone for the run
