@@ -1,11 +1,14 @@
 """The HTTP layer of the kit service: ``GET /v1/meta``, ``POST /v1/best-kit``, ``POST /v1/upgrade``, ``POST /v1/kit/value`` and ``POST /v1/kit/motes``, over :mod:`trioforge.service.engine` and a pool of worker processes. Run it with
-``uvicorn trioforge.service.app:create_app --factory`` (the settings are read from the environment: ``$TRIOFORGE_CATALOG``, ``$TRIOFORGE_SERVICE_WORKERS``, ``$TRIOFORGE_SERVICE_QUEUE``, ``$TRIOFORGE_SERVICE_TRIOS``, ``$TRIOFORGE_SERVICE_CORS`` and ``$TRIOFORGE_SERVICE_TABLES_ROOT``: the root of the rules and the client tables, this checkout when it is not set).
+``uvicorn trioforge.service.app:create_app --factory`` (the settings are read from the environment: ``$TRIOFORGE_CATALOG``, ``$TRIOFORGE_SERVICE_WORKERS``, ``$TRIOFORGE_SERVICE_QUEUE``, ``$TRIOFORGE_SERVICE_TRIOS``, ``$TRIOFORGE_SERVICE_CORS``, ``$TRIOFORGE_SERVICE_TABLES_ROOT``: the root of the rules and the client tables, this checkout when it is not set, and ``$TRIOFORGE_SERVICE_HELD``).
 
 It is thin. What it does is only what the HTTP layer must:
 
 * **Answer a page of another origin only when the service lists that origin** (:attr:`ServiceSettings.cors_origins`, empty by default, never a wildcard). The preview of the site serves the page and passes ``/v1/`` on to the
   service, so the page and the service are one origin and need no CORS at all; a page served elsewhere needs its origin in the list.
 
+* **Work out the held items when it starts, and refuse to start without them.** The set of items that the held list keeps out of every kit (``rules/held.json``: :meth:`~trioforge.service.engine.Engine.held`) is worked out
+  before the first request, from the release check's own function; a list that cannot be read (a file that is missing, an item the catalog does not have) stops the service, as any other input that is missing does. The
+  workers are given the set, so none of them works it out again.
 * **Read the body, and hold it to its limit** (:data:`~trioforge.service.schema.MAX_BODY_BYTES`, counted as it arrives). The body is never logged and never sent back: a refusal says a fixed sentence under its
   stable code (``{"error": {"code", "message"}}``, and ``field`` when a field is to blame), whatever was sent.
 * **Refuse before it asks a worker** what the limits and the data refuse (the schema, the release the request expects, its trio, level and race): such a request takes no place in the pool.
@@ -35,7 +38,7 @@ import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -117,7 +120,7 @@ class ServiceSettings:
     def from_env(cls) -> ServiceSettings:
         count = engine_module.count_from_env  # (ASCII digits only, else the default)
         return cls(
-            engine=Settings(max_trios=count("TRIOFORGE_SERVICE_TRIOS", engine_module.DEFAULT_TRIOS), tables_root=_tables_root_from_env()),
+            engine=Settings(max_trios=count("TRIOFORGE_SERVICE_TRIOS", engine_module.DEFAULT_TRIOS), tables_root=_tables_root_from_env(), held_from=_held_from_env()),
             workers=count("TRIOFORGE_SERVICE_WORKERS", min(2, os.cpu_count() or 1)), queue=count("TRIOFORGE_SERVICE_QUEUE", 8),
             cors_origins=tuple(item for item in (part.strip() for part in os.environ.get("TRIOFORGE_SERVICE_CORS", "").split(",")) if item),
             proxy_key=os.environ.get("TRIOFORGE_SERVICE_PROXY_KEY") or None,
@@ -131,6 +134,15 @@ def _tables_root_from_env() -> str | None:
     if not value:
         return None
     return str(Path(engine_module.check_tables_root(value)).resolve())
+
+
+def _held_from_env() -> str:
+    """``$TRIOFORGE_SERVICE_HELD`` (:data:`~trioforge.service.engine.HELD_ENV`): ``list`` (the held list of the rules, which is what the service is when it is not set or empty) or ``none`` (nothing is held: a service
+    over invented items, whose catalog the real list does not fit; the image never sets it); another value is a ``ValueError``, so that the service does not start with a safety it was asked for in a word it does not know."""
+    value = os.environ.get(engine_module.HELD_ENV, "") or "list"
+    if value not in engine_module.HELD_FROM:
+        raise ValueError(f"${engine_module.HELD_ENV} is {' or '.join(engine_module.HELD_FROM)}")
+    return value
 
 
 def kit_wait_s(settings: ServiceSettings) -> float:
@@ -501,8 +513,9 @@ def create_app(settings: ServiceSettings | None = None, *, pool: Any = None, eng
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         owned = service.pool is None
         if owned:
+            held = await asyncio.to_thread(service.engine.held)  # (a held list that cannot be read stops the start here, before a worker is made; the workers are given the set)
             service.pool = WorkerPool(
-                settings.workers, settings.queue, function=engine_module.run_job, initializer=engine_module.init_worker, init_args=(settings.engine,),
+                settings.workers, settings.queue, function=engine_module.run_job, initializer=engine_module.init_worker, init_args=(replace(settings.engine, held_keys=tuple(sorted(held))),),
                 hard_extra_s=settings.hard_extra_s, retry_after_s=settings.retry_after_s, max_wait_s=settings.max_wait_s,
             )  # fmt: skip
         try:

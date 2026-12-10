@@ -20,6 +20,12 @@ The kit of a visitor (:meth:`Engine.kit`, :meth:`Engine.motes`) is another kind 
 kit as the page shows it, its exchange rates and the order in which to spend motes on it are worked out by :mod:`trioforge.kitvalue` and :func:`trioforge.motes.mote_order` from the profile of the view, with items made
 from the catalog's whole index (a visitor may own an item outside the pool of the trio's solve). Where the page takes a kit as it is (the best buffs, the rates, the motes) an item the catalog does not have is a refusal;
 where it values a kit that came in a link it is left out and told (``unknown``), with every other item that cannot be worn and why.
+
+The held list. An item that ``rules/held.json`` holds (:meth:`Engine.held`) is kept out of every kit until its numbers in the new expansion are known, and Upgrade lets a visitor own any item of the catalog, so an owned
+item that the list holds is **left out of what the visitor owns before any solve** (:meth:`Engine.upgrade`: Equip now, the farm path, the best sets and Every slot all start from the owned items) and the keys left out are
+named in ``held`` on the first part of the stream (:data:`trioforge.service.schema.HELD_FIELD`: there only when some were). The kit endpoints are held to the list too: the value of a kit that came in a link (``want``
+``value``) leaves a held item out and tells it, as a place that cannot be worn (the reason ``held``, in :mod:`trioforge.kitvalue`), and the endpoints that take the kit as it is (the best buffs, the rates, the motes, and the
+kit of Every slot) refuse a kit that wears one, with ``bad-kit`` and :data:`HELD_KIT_WORDS`: the kits the page shows are never built of a held item, so no page of the site meets the refusal.
 """
 
 from __future__ import annotations
@@ -44,6 +50,7 @@ import highspy
 from trioforge.classes import CLASS_CODES
 from trioforge import kitvalue, upgrade
 from trioforge import rules as rules_module
+from trioforge.data import heldset
 from trioforge.model import formulas as fm
 from trioforge.model import roles, tiers, weapons
 from trioforge.model import tables as tables_module
@@ -59,6 +66,8 @@ from trioforge.solver.haste import solve_scenario
 from trioforge.solver.model import BuildOptions, NoPiercerError, eval_buff_totals
 
 __all__ = [
+    "HELD_ENV",
+    "HELD_FROM",
     "TABLES_ROOT_ENV",
     "DataError",
     "Engine",
@@ -160,20 +169,38 @@ def check_tables_root(value: Any, *, catalog_from_root: bool = False, catalog_pa
     return os.fspath(value)
 
 
+#: where the set of held items of an engine comes from (:attr:`Settings.held_from`): ``none`` (it holds nothing: what an engine made in code does, so that the fixture worlds, whose invented catalogs the real held list does
+#: not fit, answer as they did) or ``list`` (the held list of the root's ``rules/held.json``, read with the catalog by the release check's own function: what the service runs with unless its environment says otherwise)
+HELD_FROM = ("none", "list")
+#: the setting of the service (:meth:`~trioforge.service.app.ServiceSettings.from_env`) that names it; none or empty is ``list``, and the image sets none
+HELD_ENV = "TRIOFORGE_SERVICE_HELD"
+#: what a refusal of a kit that wears a held item says (code ``bad-kit``, field ``kit``)
+HELD_KIT_WORDS = "An item of the kit is held until its numbers in the new expansion are known."
+
+
 @dataclass(frozen=True)
 class Settings:
     """What an engine reads and keeps: ``catalog_path`` (None or empty: with no tables root, ``grid.find_catalog``: ``$TRIOFORGE_CATALOG``, else ``derived/catalog.json`` of this checkout; with a tables root, the
     rule of :func:`catalog_of_root`), ``tables_root`` (None: this checkout, whose ``derived/client``, ``rules`` and ``derived/catalog.json`` are read; else a root laid out like it, :func:`check_tables_root`, from
     which the rules and the client tables come, ``$TRIOFORGE_SERVICE_TABLES_ROOT`` for the service, and whose catalog, by that rule, must be a file: otherwise the service is refused at start) and ``max_trios``,
-    how many trios are kept in memory at a time (about 37 MB each beside the first, which is about 125 MB). Plain values, so that a worker process takes them."""
+    how many trios are kept in memory at a time (about 37 MB each beside the first, which is about 125 MB).
+
+    The held items (:meth:`Engine.held`): ``held_keys``, when it is not None, is the set as it is (the keys, which the service works out once and gives its workers, and a test gives an engine); else ``held_from``
+    says where it comes from (:data:`HELD_FROM`). Plain values, so that a worker process takes them."""
 
     catalog_path: str | None = None
     tables_root: str | None = None
     max_trios: int = DEFAULT_TRIOS
+    held_from: str = "none"
+    held_keys: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         if self.tables_root is not None:
             check_tables_root(self.tables_root, catalog_from_root=True, catalog_path=self.catalog_path)
+        if not isinstance(self.held_from, str) or self.held_from not in HELD_FROM:
+            raise ValueError(f"the held items come from {' or '.join(HELD_FROM)}")
+        if self.held_keys is not None and not (isinstance(self.held_keys, tuple) and all(isinstance(key, str) and key for key in self.held_keys)):
+            raise ValueError("the held items given are a tuple of item keys")
 
 
 # ---- the hash of the engine ---------------------------------------------------------------------------------------------------
@@ -183,8 +210,10 @@ def _package_root() -> Path:
     return Path(grid.__file__).resolve().parents[1]
 
 
-#: the folders of the tables that the hash covers, under the root of the tables (``rules/`` and the client tables: ``derived/client/``)
+#: the folders of the tables that the hash covers, under the root of the tables (``rules/`` and the client tables: ``derived/client/``), and the one file besides them that the service reads from ``derived/``: the quest
+#: table, which the held list is read with (an answer that leaves out a held item is another answer when the quests change)
 TABLE_DIRS = ("rules", "derived/client")
+TABLE_FILES = ("derived/quests.json",)
 
 
 @functools.lru_cache(maxsize=4)
@@ -199,8 +228,9 @@ def hashed_files() -> list[Path]:
 
 
 def table_files(tables_root: Path) -> list[Path]:
-    """The files of the tables that the hash covers: everything under ``rules/`` and ``derived/client/`` of ``tables_root``, sorted by path."""
-    return sorted(path for folder in TABLE_DIRS for path in (tables_root / folder).rglob("*") if path.is_file() and "__pycache__" not in path.parts)
+    """The files of the tables that the hash covers: everything under ``rules/`` and ``derived/client/`` of ``tables_root``, and its ``derived/quests.json`` where it has one, sorted by path."""
+    found = [path for folder in TABLE_DIRS for path in (tables_root / folder).rglob("*") if path.is_file() and "__pycache__" not in path.parts]
+    return sorted([*found, *(tables_root / name for name in TABLE_FILES if (tables_root / name).is_file())])
 
 
 def compute_engine_hash(tables_root: str | os.PathLike[str] | None = None) -> str:
@@ -477,6 +507,7 @@ class Engine:
         self.engine_hash = compute_engine_hash(self.settings.tables_root)  # (worked out here, when the engine starts)
         self._lock = threading.RLock()
         self._shared: _Shared | None = None
+        self._held: frozenset[str] | None = None
         self._contexts: OrderedDict[str, grid.Context] = OrderedDict()
 
     # -- the data --
@@ -498,6 +529,35 @@ class Engine:
                     raise DataError("the catalog is not the one the builder writes")
                 self._shared = _Shared(path, root, document, tables, f"data-{document['version']}", tables.rules.version, tables.rules.get("level.current"), upgrade.catalog_index(document["items"]))
             return self._shared
+
+    def held(self) -> frozenset[str]:
+        """The keys of the items that the held list keeps out of every kit (``rules/held.json``, until their numbers in the new expansion are real), worked out once for the engine. ``Settings.held_keys`` is the set as it is when it is
+        given; else ``held_from`` ``list`` has it from the release check's own function (:func:`trioforge.data.heldset.held_items`: the held list of the root's ``rules/``, read with its ``derived/quests.json`` and
+        client tables and the catalog of the engine, so the service and the release name the same items) and ``none`` is the empty set. It fails closed: a list that cannot be read is a :class:`DataError` in the words of the
+        release check (a file that is missing, an item the catalog does not have ...), and so is a held item that the catalog gives at the level strict or wiki.
+
+        That last is the claim that **a candidate is never a held item**: the candidates of Upgrade are the items the catalog gives at strict or wiki (:func:`trioforge.upgrade.mode_candidates`), and the release check holds
+        every held item hidden or disputed there (``check_held_items_hidden``); an engine whose catalog does not hold to it does not start, so no addition (a step, a set or a swap) is ever a held item."""
+        with self._lock:
+            if self._held is None:
+                self._held = self._worked_out_held()
+            return self._held
+
+    def _worked_out_held(self) -> frozenset[str]:
+        if self.settings.held_keys is not None:
+            return frozenset(self.settings.held_keys)
+        if self.settings.held_from != "list":
+            return frozenset()
+        data = self._data()
+        try:
+            named = heldset.held_items(data.root / "rules", data.root / "derived", data.document)
+        except heldset.HeldRefused as error:
+            raise DataError(str(error)) from None
+        open_to_candidates = sorted(item["key"] for item in data.document["items"] if item["key"] in named and (item.get("evidence") or {}).get("level") in schema.EVIDENCE)
+        if open_to_candidates:
+            shown = ", ".join(open_to_candidates[:3]) + (f", and {len(open_to_candidates) - 3} more" if len(open_to_candidates) > 3 else "")
+            raise DataError(f"the held list names {len(open_to_candidates)} item{'' if len(open_to_candidates) == 1 else 's'} that the catalog gives at the level strict or wiki, which a candidate can be: {shown}")
+        return frozenset(named)
 
     def versions(self) -> dict[str, str]:
         """``data_release``, ``rules_version``, ``engine_hash`` and ``highs``: what every answer says it was made under."""
@@ -602,6 +662,9 @@ class Engine:
         items = self._kit_items(asked, ctx)
         if any(name is not None and item is None for name, item in zip(asked.kit, items, strict=True)):
             raise RequestError("unknown-item", "kit", "An item of the kit is not in the item table.")
+        held = self.held()
+        if any(name is not None and name.rpartition("@")[0] in held for name in asked.kit):  # (the kits the page shows are never built of a held item)
+            raise RequestError("bad-kit", "kit", HELD_KIT_WORDS)
         return items
 
     def kit(self, request: Any) -> dict[str, Any]:
@@ -618,7 +681,7 @@ class Engine:
             items = self._kit_items(asked, ctx)
             places = [(at, item) for at, (name, item) in enumerate(zip(asked.kit, items, strict=True)) if name is not None]
             offers = asked.made_for == "ranged" and ctx.offers_bow(asked.race, asked.evidence)
-            found = kitvalue.value_kit(profile, buffset, places, procs=procs, made_for=asked.made_for, offers_bow=offers)
+            found = kitvalue.value_kit(profile, buffset, places, procs=procs, made_for=asked.made_for, offers_bow=offers, held=self.held())
             body = {
                 "F": _exact(found.F), "value": float(found.F), "buffs": list(found.buffs), "counted": found.counted,
                 "left": [{"index": at, "place": SLOT_INSTANCES[at], "reason": reason} for at, reason in found.left],
@@ -745,8 +808,14 @@ class Engine:
             owned = upgrade.owned_set(data.index, asked.owned, ctx.rules)
         except upgrade.UnknownItem as error:
             raise RequestError("unknown-item", "owned", f"An owned item (entry {error.position}) is not in the item table.") from None
+        held = self.held()
+        left_out = list(dict.fromkeys(key for key in (name.rpartition("@")[0] for name, _ in asked.owned) if key in held))
+        if left_out:  # (an owned item that the held list holds is no item of the visitor's for any solve: Equip now, the farm path, the sets and Every slot all start from the owned items)
+            owned = {item: count for item, count in owned.items() if item.key not in held}
         kit = None
         if asked.kit is not None:
+            if any(name is not None and name.rpartition("@")[0] in held for name in asked.kit):  # (a kit wears what is owned, and a held item is not)
+                raise RequestError("bad-kit", "kit", HELD_KIT_WORDS)
             if not _can_be_on_together(buffset, asked.kit_buffs or ()):  # (ids the buff set lacks, buffs that exclude each other, more buffs than the set allows)
                 raise RequestError("bad-kit", "buffs")
             made: dict[str, ItemVec] = {}  # (every item of the kit is owned, as the request was read, and every owned item is in the index: it was found above)
@@ -764,7 +833,10 @@ class Engine:
             kit_buffs=asked.kit_buffs, deadline=started + asked.budget_ms / 1000, began=begun,
         )  # fmt: skip
         first = next(parts)
-        yield {"type": first["type"], "index": first["index"], "versions": self.versions(), **{name: value for name, value in first.items() if name not in ("type", "index")}}
+        yield {
+            "type": first["type"], "index": first["index"], "versions": self.versions(), **{name: value for name, value in first.items() if name not in ("type", "index")},
+            **({schema.HELD_FIELD: left_out} if left_out else {}),
+        }  # fmt: skip
         yield from parts
 
 

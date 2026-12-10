@@ -392,6 +392,7 @@ export function createUpgradeAnswer(root, env) {
 
   function drawEquip(ctx, step) {
     ctx.equipStep = step;
+    gear.markHeld?.(step.held); // (the owned items the service left out of Equip now because the held list keeps them out: their rows say why; none when the answer names none)
     drawEquipRows(step, ctx.owned);
     equipLabel.textContent = equipText(step);
     equip.hidden = false;

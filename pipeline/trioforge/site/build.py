@@ -347,21 +347,31 @@ FROZEN_ROOT = REPO_ROOT / "fixtures" / "frozen-level-50"
 FROZEN_RULES = FROZEN_ROOT / "rules" / "rules.json"
 
 
-def check_browser_engine_frozen(level: int, rules: Path) -> None:
-    """Stop a build in browser mode that the frozen twin cannot be held to: results that are not for level :data:`TWIN_LEVEL`, or a rules file that is not :data:`FROZEN_RULES` byte for byte (the same version
-    label is not enough: the twin is held to the numbers of these rules). One line, which says that the browser engine is frozen and to build with ``--engine remote``. Nothing has been written when it is raised."""
+def browser_engine_problem(level: int, rules: Path) -> str | None:
+    """Why the frozen twin cannot be held to results of ``level`` made from the rules file ``rules``, in one line, or None when it can: the results are for level :data:`TWIN_LEVEL` and the file is
+    :data:`FROZEN_RULES` byte for byte (the same version label is not enough: the twin is held to the numbers of these rules). The site build stops on it in browser mode (:func:`check_browser_engine_frozen`)
+    and the release build chooses by it which parity a release is held to (:func:`trioforge.precompute.release.parity_engine`): the two ask the one question."""
     if level != TWIN_LEVEL:
-        raise BuildError(f"the browser engine is frozen at level {TWIN_LEVEL} and these results are for level {level}: build with --engine remote")
+        return f"the browser engine is frozen at level {TWIN_LEVEL} and these results are for level {level}: build with --engine remote"
     try:
         frozen = FROZEN_RULES.read_bytes()
     except OSError:
-        raise BuildError("the browser engine is frozen at the rules of fixtures/frozen-level-50, which are not there: build with --engine remote") from None
+        return "the browser engine is frozen at the rules of fixtures/frozen-level-50, which are not there: build with --engine remote"
     try:
         given = Path(rules).read_bytes()
     except OSError:
-        raise BuildError(f"the rules file {Path(rules).name} cannot be read") from None
+        return f"the rules file {Path(rules).name} cannot be read"
     if given != frozen:
-        raise BuildError(f"the browser engine is frozen at the rules of fixtures/frozen-level-50 and {Path(rules).name} is not that file, byte for byte: build with --engine remote")
+        return f"the browser engine is frozen at the rules of fixtures/frozen-level-50 and {Path(rules).name} is not that file, byte for byte: build with --engine remote"
+    return None
+
+
+def check_browser_engine_frozen(level: int, rules: Path) -> None:
+    """Stop a build in browser mode that the frozen twin cannot be held to (:func:`browser_engine_problem`): results that are not for level :data:`TWIN_LEVEL`, or a rules file that is not :data:`FROZEN_RULES`
+    byte for byte. One line, which says that the browser engine is frozen and to build with ``--engine remote``. Nothing has been written when it is raised."""
+    problem = browser_engine_problem(level, rules)
+    if problem is not None:
+        raise BuildError(problem)
 
 
 def tables_root_of(rules: Path, *, browser: bool = False) -> Path:

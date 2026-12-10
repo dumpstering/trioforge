@@ -78,7 +78,7 @@ def test_the_files_of_the_engine_hash_are_in_the_image_so_that_the_hash_there_is
 
 def test_nothing_is_in_the_image_but_the_package_the_rules_the_client_tables_and_the_catalog():
     allowed = ("pipeline/trioforge/", "rules/", "derived/client/")
-    assert all(name.startswith(allowed) or name == "derived/catalog.json" for name in FILES), [name for name in FILES if not name.startswith(allowed)]
+    assert all(name.startswith(allowed) or name in ("derived/catalog.json", "derived/quests.json") for name in FILES), [name for name in FILES if not name.startswith(allowed)]
     parts = {part for name in FILES for part in name.split("/")}
     assert not parts & {"tests", "fixtures", "node_modules", ".git", "build", "reports", "site", "privacy.key", "__pycache__", "releases"}
     # the repository's privacy/ folder (the denylist, the identity file) is not there, and of the package of the same name only the two modules the service imports are (the scanner is not)
@@ -87,16 +87,24 @@ def test_nothing_is_in_the_image_but_the_package_the_rules_the_client_tables_and
     assert not any(name.startswith("pipeline/trioforge/site/") or name.startswith("pipeline/trioforge/checks/") for name in FILES), "the site's build and the checks are no part of the service"
 
 
+def test_the_image_holds_the_quest_table_that_the_held_list_is_read_with():
+    """The service works out the held items when it starts (``Engine.held``): the places of the quests say which items a held zone holds, so ``derived/quests.json`` is in the image, copied by the Dockerfile and let
+    through by ``.dockerignore``."""
+    assert "derived/quests.json" in FILES
+    assert re.search(r"^COPY derived/quests\.json derived/quests\.json$", DOCKERFILE, re.MULTILINE)
+    assert "!derived/quests.json" in DOCKERIGNORE.splitlines()
+
+
 def data_tree(tmp_path: Path) -> Path:
-    """A repository that has only the data of the image: a file in ``rules/`` and in ``derived/client/`` and the catalog."""
-    for name in ("rules/a.json", "derived/client/b.json", "derived/catalog.json"):
+    """A repository that has only the data of the image: a file in ``rules/`` and in ``derived/client/``, the catalog and the quest table."""
+    for name in ("rules/a.json", "derived/client/b.json", "derived/catalog.json", "derived/quests.json"):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text("{}", encoding="utf-8")
     return tmp_path
 
 
 def test_the_data_of_a_repository_that_has_it_is_listed(tmp_path):
-    assert image_files.data_files(data_tree(tmp_path)) == ["rules/a.json", "derived/client/b.json", "derived/catalog.json"]
+    assert image_files.data_files(data_tree(tmp_path)) == ["rules/a.json", "derived/client/b.json", "derived/catalog.json", "derived/quests.json"]
 
 
 @pytest.mark.parametrize("folder", ["rules", "derived/client"])
@@ -226,7 +234,7 @@ def test_the_packages_are_installed_from_the_lock_with_their_hashes_and_nothing_
     assert not [rest for word, rest in found if word == "RUN" and re.search(r"\b(curl|wget|apt-get|apt|git)\b", rest)]
     copies = [rest.replace("--from=packages", "").replace("--from=files", "").split() for word, rest in found if word == "COPY"]
     sources = {parts[0] for parts in copies}
-    assert sources <= {"requirements-service.lock", "scripts/image_files.py", "pipeline/trioforge", "rules", "derived/client", "derived/catalog.json", "/opt/packages", "/app"}, sources
+    assert sources <= {"requirements-service.lock", "scripts/image_files.py", "pipeline/trioforge", "rules", "derived/client", "derived/catalog.json", "derived/quests.json", "/opt/packages", "/app"}, sources
 
 
 def test_it_runs_as_a_user_that_is_not_root_and_starts_the_service_itself_with_no_shell():
@@ -244,7 +252,7 @@ def test_it_runs_as_a_user_that_is_not_root_and_starts_the_service_itself_with_n
 def test_the_build_context_is_nothing_but_what_the_dockerfile_copies():
     lines = [line.strip() for line in DOCKERIGNORE.splitlines() if line.strip() and not line.startswith("#")]
     assert lines[0] == "*", "everything is left out first"
-    allowed = {"!requirements-service.lock", "!scripts/image_files.py", "!pipeline/trioforge", "!rules", "!derived/client", "!derived/catalog.json"}
+    allowed = {"!requirements-service.lock", "!scripts/image_files.py", "!pipeline/trioforge", "!rules", "!derived/client", "!derived/catalog.json", "!derived/quests.json"}
     assert {line for line in lines if line.startswith("!")} == allowed
     assert not [line for line in lines[1:] if not line.startswith("!") and line not in ("**/__pycache__", "**/*.pyc")]
 

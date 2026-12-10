@@ -51,8 +51,10 @@ this in order:
      headers';
    * the browser's own reader of the bundles (:func:`check_bundle_reader`), the exact count of the files of the site (:func:`check_file_count`),
      a pruning spot check (:func:`check_pruning`: one random scenario of each trio solved again with the whole pool) and the parity suite
-     (:func:`check_parity`: the engine against the reference, and against a sample of the shards and the defaults of every trio; the offset of the sample is drawn
-     from the snapshot id, its stride is bounded so that every trio has chunks in it, and it is recorded in ``release.json``).
+     (:func:`check_parity`: the browser engine against the reference, and against a sample of the shards and the defaults of every trio; the offset of the sample is drawn
+     from the snapshot id, its stride is bounded so that every trio has chunks in it, and it is recorded in ``release.json``). A release of another level than the browser engine is
+     frozen at, or made from other rules than it is frozen at, goes out on the kit service alone and is held to that instead (:func:`parity_engine`,
+     :func:`~trioforge.precompute.service_parity.check_service_parity`): the same sample and the defaults of every trio, each view solved again by the service's own code, and none of the browser parity files run.
 
 7. **``release.json``** is written into the folder, the report of what changed since the last release is made (:mod:`trioforge.reports.results_diff`), and the
    texts that are published are read: first for any path of this computer (:func:`check_no_local_paths`, whatever the build folder is called), then by the
@@ -102,7 +104,7 @@ from trioforge import precompute
 from trioforge import rules as rules_module
 from trioforge.checks_dir import checks_dir as folder_of_the_checks
 from trioforge.data import catalog as catalog_module
-from trioforge.data import evidence as evidence_module
+from trioforge.data import heldset
 from trioforge.data.jsonio import MAX_FILE_BYTES, JsonFileError, load_strict, loads_strict, render
 from trioforge.effects import derive as effects_derive
 from trioforge.effects import files as effects_files
@@ -113,6 +115,7 @@ from trioforge.model import tables as tables_module
 from trioforge.model import weapons as wp
 from trioforge.model.roles import roles_for
 from trioforge.precompute import assemble, engine, grid, shards
+from trioforge.precompute.service_parity import check_service_parity
 from trioforge.precompute.assemble import ReleaseRefused
 from trioforge.privacy import scan as privacy_scan
 from trioforge.reports import results_diff
@@ -162,12 +165,14 @@ __all__ = [
     "check_parity",
     "check_private_output",
     "check_pruning",
+    "check_service_parity",
     "choose_parity_sample",
     "clear_leftovers",
     "clear_unfinished",
     "hashed_modules",
     "HeldRead",
     "held_items",
+    "parity_engine",
     "parity_sample",
     "parity_stride_ceiling",
     "parity_stride_limit",
@@ -733,112 +738,15 @@ def check_invariants(folder: str | os.PathLike[str], trios: Sequence[str], outco
     return len(list(trios))
 
 
-def _need(path: Path, what: str, why: str) -> Path:
-    if not path.is_file():
-        raise ReleaseRefused(f"the checkout has no {what}, which {why}: a release cannot be held to the held list without it")
-    return path
-
-
-def _text_or_none(value: Any) -> bool:
-    return value is None or isinstance(value, str)
-
-
-def _list_of(value: Any, check: Callable[[Any], bool]) -> bool:
-    return value is None or (isinstance(value, list) and all(check(entry) for entry in value))
-
-
-def _source_shape_problem(item: Any) -> str | None:
-    """Why an item of the catalog is not in the form the ladder reads its sources and tags in, or None. The readers of the ladder skip what they do not understand (a list where an object is due, text where
-    a list is due), so an item that has such a field would drop out of the held set without a word: the check says what the field is. A field that is absent or null is none of its kind."""
-    if not isinstance(item, Mapping) or not isinstance(item.get("key"), str):
-        return "is not an object with a key"
-    sources = item.get("sources")
-    if sources is not None and not isinstance(sources, Mapping):
-        return "has sources that are not an object"
-    sources = sources or {}
-    for field in ("drops", "foraged", "sold_by"):
-        if not _list_of(sources.get(field), lambda entry: isinstance(entry, Mapping) and _text_or_none(entry.get("zone"))):
-            return f"has {field} that are not a list of objects with a zone that is text"
-    if not _list_of(sources.get("quests"), lambda entry: isinstance(entry, str)):
-        return "has quests that are not a list of text"
-    if not _list_of(sources.get("quest_labels"), lambda entry: isinstance(entry, Mapping) and _text_or_none(entry.get("title")) and _text_or_none(entry.get("label"))):
-        return "has quest labels that are not a list of objects with a title and a label that are text"
-    if not _list_of(sources.get("crafted"), lambda entry: isinstance(entry, Mapping) and _text_or_none(entry.get("container")) and _list_of(entry.get("ingredients"), lambda name: isinstance(name, str))):
-        return "has recipes that are not a list of objects with a container that is text and ingredients that are a list of text"
-    if not _list_of(item.get("era_tags"), lambda tag: isinstance(tag, str)):
-        return "has era tags that are not a list of text"
-    wiki = item.get("wiki")
-    if wiki is not None and not (isinstance(wiki, Mapping) and _text_or_none(wiki.get("title"))):
-        return "has a wiki record that is not an object with a title that is text"
-    if not _text_or_none(item.get("name")):
-        return "has a name that is not text"
-    return None
-
-
 def held_items(rules: str | os.PathLike[str], derived: str | os.PathLike[str], document: Mapping[str, Any]) -> dict[str, str]:
     """The items that no kit of a release may hold, from the held list of the checkout (``rules/held.json``) and the catalog the release is built from: ``{item key: why}``.
 
-    An item is held by its zones if at least one of its sources is in a held zone and none of its sources is open (:func:`trioforge.data.evidence.held_by_zones`, the function the ladder
-    holds an item by): the ladder's own functions give the status of a source, read with the checkout's client table, aliases, hand lists and quest table and from the sources of the items in
-    the catalog, never from the evidence the catalog records, so a catalog made without the list, or before it, is held to it as well. Every held id counts whether the client flags it
-    or not (before the patch the held zones are unflagged, and they are not open here either), and a held zone wins over the exists lists. An item is held by its era if it carries a tag of
-    the list's ``eras`` and none of its sources is open (:func:`trioforge.data.evidence.held_by_era`). An item is held as well if its own key is on the list.
-
-    It fails closed. A checkout with no ``rules/held.json`` is refused (an empty list is a file with no zone, no era and no item). A list that holds zones or eras is read with ``rules/zone-aliases.json``,
-    ``rules/hand-lists.json`` (the era lists, the cultural containers and the exists lists), ``derived/quests.json`` and the client's zone table (``derived/client``), and each of them missing is
-    refused; so is a quest table with no quests (the set would shrink and say nothing), a client table that does not parse or has no rows, a held zone that is no row of the client's table, a held item
-    key that the catalog does not have (so that a rename on the day of a patch is seen), an item of the catalog whose sources, tags or name are in a form that the ladder does not read, a file that
-    cannot be read, and an error while the sources of the catalog are read."""
-    folder = Path(rules)
-    path = _need(folder / "held.json", "rules/held.json", "says which zones, eras and items are kept out of every kit")
-    items = document.get("items") if isinstance(document, Mapping) else None
-    if not isinstance(items, list):
-        raise ReleaseRefused("the catalog has no list of items, so no kit can be held to the held list")
+    The work is :func:`trioforge.data.heldset.held_items`, the function the kit service leaves a held item out of what a visitor owns with: both name the same items. It fails closed (a missing or unreadable
+    file, a list that names an item the catalog does not have, and the other refusals it lists), and its refusals are a :class:`ReleaseRefused` here, with the same words."""
     try:
-        held = evidence_module.load_held_lists(path)
-        found: dict[str, str] = {}
-        if held.zones or held.eras:
-            holds = "is read to place the zones and eras of the held list"
-            aliases_path = _need(folder / "zone-aliases.json", "rules/zone-aliases.json", holds)
-            hand_path = _need(folder / "hand-lists.json", "rules/hand-lists.json", holds)
-            quests_path = _need(Path(derived) / "quests.json", "derived/quests.json", holds)
-            client = catalog_module.check_client(Path(derived) / "client")  # (a missing or damaged client table is refused here)
-            if not client.ids:
-                raise ReleaseRefused("the client's zone table has no rows, so no zone can be held or flagged: a release cannot be held to the held list without it")
-            held = evidence_module.load_held_lists(path, zone_ids=client.ids)
-            for item in items:  # (the ladder's readers skip what they do not understand: an item in another form is refused before they read it)
-                shape = _source_shape_problem(item)
-                if shape is not None:
-                    named = item.get("key") if isinstance(item, Mapping) and isinstance(item.get("key"), str) else "an item with no key"
-                    raise ReleaseRefused(f"the sources of the catalog cannot be read for the held list: {named} {shape}")
-            context = evidence_module.context_for(
-                items,
-                flagged=client.flagged | held.zone_ids,  # (every held id counts, flagged or not)
-                aliases=evidence_module.load_aliases(aliases_path, zone_ids=client.ids),
-                hand=evidence_module.load_hand_lists(hand_path),
-                quests=evidence_module.QuestTable.from_data(load_strict(quests_path), "quests.json"),
-                held=held,
-            )
-            if not len(context.quests):
-                raise ReleaseRefused("the quest table has no quests, so the places of the quests are not read and the items they hold would drop out of the held set: a release cannot be held to the held list without it")
-            for item in items:
-                zones, eras = evidence_module.held_by_zones(item, context), evidence_module.held_by_era(item, context)
-                why = f"held by its zones ({', '.join(zones)})" if zones else ""
-                if eras:
-                    why = f"{why} and by its era tag ({', '.join(eras)})" if why else f"held by its era tag ({', '.join(eras)})"
-                if why:
-                    found[item["key"]] = why
-        keys = {item["key"] for item in items}
-    except (evidence_module.EvidenceError, catalog_module.BuildError, JsonFileError, OSError) as error:
-        raise ReleaseRefused(f"the held list cannot be read: {' '.join(str(error).split())[:200]}") from None
-    except (KeyError, TypeError, AttributeError) as error:
-        raise ReleaseRefused(f"the sources of the catalog cannot be read for the held list ({type(error).__name__}): an item is not in the form of the catalog") from None
-    absent = sorted(key for key in held.items if key not in keys)
-    if absent:
-        raise ReleaseRefused(f"the held list names {len(absent)} item{'' if len(absent) == 1 else 's'} that the catalog does not have: {_more(absent, 5)}")
-    for key in held.items:
-        found[key] = f"{found[key]} and on the held list of items" if key in found else "on the held list of items"
-    return dict(sorted(found.items()))
+        return heldset.held_items(rules, derived, document)
+    except heldset.HeldRefused as error:
+        raise ReleaseRefused(str(error)) from None
 
 
 def check_held_items_hidden(document: Mapping[str, Any], held: Mapping[str, str]) -> int:
@@ -1636,6 +1544,13 @@ def _vitest(folder: Path, sample: str, files: Sequence[str], part: str | None = 
     return done.returncode, done.stdout + done.stderr
 
 
+def parity_engine(level: int, rules: str | os.PathLike[str]) -> str:
+    """The engine a release is held to: ``browser`` when the site it goes out in ships the browser engine, ``service`` when the kit service alone answers it. The site build decides that by the level of the
+    results and the rules file it is built against (:func:`trioforge.site.build.browser_engine_problem`: level 50 and the frozen rules byte for byte; a site of any other level is built with
+    ``--engine remote``), and this asks it the same question of the level of the release and the rules file it was made from, so that the two cannot part."""
+    return "browser" if build.browser_engine_problem(level, Path(rules)) is None else "service"
+
+
 def check_parity(
     folder: str | os.PathLike[str], *, sample: str, files: Sequence[str] = PARITY_FILES, runner: Callable[..., tuple[int, str]] | None = None,
     processes: int = 1, say: Callable[[str], None] | None = None,
@@ -2341,7 +2256,7 @@ def build_release(
     (the checkout, in a real run, and it must be a git worktree: ``git`` is the :class:`Git` of it, or a stand-in in a test). ``trios`` is the grid of the release
     (None: all 560); a release is the whole grid, and a build of some trios is a ``trial`` that writes no pointer, nothing in ``releases/`` or ``reports/`` and uses up
     no tag. ``parity_stride`` is the stride of the sample of the parity suite (None: the largest that is allowed); ``parity_processes`` the number of Node processes the
-    shard parity is divided between (:func:`check_parity`; 1: one process, as it was). ``whole_grid`` and the keyword arguments from
+    shard parity is divided between (:func:`check_parity`; 1: one process, as it was), or, for a release the browser engine is not in (:func:`parity_engine`), the service parity is (:func:`~trioforge.precompute.service_parity.check_service_parity`). ``whole_grid`` and the keyword arguments from
     ``runner`` on stand in for the grid and for the slow and external steps in the tests. The catalog is the public one (``derived/catalog.json``) and must have no strict
     item (:func:`check_no_strict_item`). ``checks_dir`` is the folder of the stamps of the scheduled checks
     (None: the folder of the checks, outside every worktree; see :func:`scheduled_warnings`). ``verification`` is the name of the Search Console file that the site of this release is built with, for the
@@ -2475,6 +2390,7 @@ def build_release(
         exalt_reader = ExaltReaderCheck(staging, rules_module.load(rules_file).version)
         facts = check_grid(staging, wanted, tables_root=tables, on_trio=exalt_reader)
         tell(f"check: {len(facts)} trios present, complete, none partial, each at its scope")
+        spec_level = facts[0].level  # (every trio is of one level: check_consistent)
         sample = choose_parity_sample(facts, snapshot_id, stride=parity_stride)
         rows = check_item_rows(staging, wanted)
         tell(f"check: {rows} items, each with the same row in every shard and trio")
@@ -2501,8 +2417,17 @@ def build_release(
         tell(f"check: {site_files:,} files in the site (limit {build.LIMITS['files']:,})")
         spots = check_pruning(staging, wanted, catalog=public, tables_root=tables, seed=seed, processes=processes, chunk_code=begun.chunk_code)
         tell(f"check: {len(spots)} scenarios against the unpruned optimum")
-        check_parity(staging, sample=sample, runner=parity_runner, processes=parity_processes, say=tell)
-        tell(f"check: the parity suite passed (sample {sample}, and the defaults of every trio)")
+        if parity_engine(spec_level, rules_file) == "browser":
+            tell(f"check: the site of this release ships the browser engine (level {build.TWIN_LEVEL}, the frozen rules): the browser parity runs")
+            check_parity(staging, sample=sample, runner=parity_runner, processes=parity_processes, say=tell)
+            tell(f"check: the parity suite passed (sample {sample}, and the defaults of every trio)")
+        else:
+            tell(
+                f"check: the site of this release ships no browser engine (it is frozen at level {build.TWIN_LEVEL} and the frozen rules; this release is level {spec_level}): "
+                "the kit service answers it, so the service parity runs and the browser parity does not"
+            )
+            check_service_parity(staging, sample=sample, catalog=public, tables_root=tables, held=held, processes=parity_processes, say=tell)
+            tell(f"check: the service parity passed (sample {sample}, and the defaults of every trio)")
 
         # 5. release.json, the report, the scan (from the values read at the start)
         spec_one = facts[0]

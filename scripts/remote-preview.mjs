@@ -300,9 +300,12 @@ async function waitForService(origin, child, ms, path = "/v1/meta", headers = {}
 
 /**
  * Start the kit service (uvicorn over `trioforge.service.app:create_app`) on 127.0.0.1 over the catalog at `catalog`, with the workers and the queue the settings below say; resolves when it answers. `tablesRoot` is the
- * root of the rules and the client tables it reads (`TRIOFORGE_SERVICE_TABLES_ROOT`: the frozen root for the fixture, which was made at level 50; none is the checkout's). `stop()` ends it by its id (and its workers with it).
+ * root of the rules and the client tables it reads (`TRIOFORGE_SERVICE_TABLES_ROOT`: the frozen root for the fixture, which was made at level 50; none is the checkout's). `held` is where the service has its held items from
+ * (`TRIOFORGE_SERVICE_HELD`): `list`, the held list of the tables root (the frozen root holds nothing, and a copy of it may hold an item of its own), or `none`, which holds nothing: it is for the checkout's own rules over an
+ * invented catalog, whose items the checkout's held list does not name (a service that cannot work its list out does not start). It is `list` for a root of its own and `none` for the checkout's, and the shell's setting is
+ * never taken. `stop()` ends it by its id (and its workers with it).
  */
-export async function startService({ root, catalog, port, workers = 1, queue = 4, trios = 2, cors = "", proxyKey = "", tablesRoot = "", quiet = true, wait = 120_000 }) {
+export async function startService({ root, catalog, port, workers = 1, queue = 4, trios = 2, cors = "", proxyKey = "", tablesRoot = "", held = tablesRoot === "" ? "none" : "list", quiet = true, wait = 120_000 }) {
   const bound = port ?? (await freePort());
   const env = pythonEnv(root, {
     TRIOFORGE_CATALOG: catalog,
@@ -312,6 +315,7 @@ export async function startService({ root, catalog, port, workers = 1, queue = 4
     TRIOFORGE_SERVICE_CORS: cors,
     TRIOFORGE_SERVICE_PROXY_KEY: proxyKey, // (the key between the proxy and the service: empty is none, as in a local run)
     TRIOFORGE_SERVICE_TABLES_ROOT: tablesRoot, // (empty is none: the checkout's rules and client tables, never what the shell holds)
+    TRIOFORGE_SERVICE_HELD: held, // (where the held items come from: see above, and never what the shell holds)
   });
   const child = spawn(pythonOf(root), ["-m", "uvicorn", "trioforge.service.app:create_app", "--factory", "--host", "127.0.0.1", "--port", String(bound), "--log-level", "warning"], {
     cwd: root,

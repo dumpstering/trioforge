@@ -1263,7 +1263,7 @@ def test_a_word_is_matched_whole_and_a_community_report_is_public(mini_docs, cat
 
 @pytest.fixture(scope="module")
 def after_an_add(tmp_path_factory, inputs):
-    return AfterAnAdd(tmp_path_factory.mktemp("after-an-add"), inputs.document)
+    return AfterAnAdd(tmp_path_factory.mktemp("after-an-add"), inputs.document, client=frozen.CLIENT)  # (the catalog is the frozen one: its zones are closed or open by the frozen client)
 
 
 def test_the_catalog_after_an_add_is_what_the_builder_writes_for_a_report(after_an_add):
@@ -1314,7 +1314,7 @@ def test_a_strict_item_that_the_flags_made_is_still_refused_beside_one_that_a_re
 @pytest.fixture(scope="module")
 def after_an_add_lifted(tmp_path_factory, inputs):
     """The catalog after a report for a disputed wearable (the report lifts it to strict) and for a live one."""
-    return AfterAnAdd(tmp_path_factory.mktemp("after-an-add-lifted"), inputs.document, kinds=("disputed", "live"))
+    return AfterAnAdd(tmp_path_factory.mktemp("after-an-add-lifted"), inputs.document, kinds=("disputed", "live"), client=frozen.CLIENT)
 
 
 def test_an_item_a_report_made_strict_is_what_the_ladder_gives_it_without_the_report_whatever_the_level(after_an_add_lifted, inputs):

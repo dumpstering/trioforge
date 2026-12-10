@@ -7,6 +7,7 @@
 //   kitBody(want, view, release)       POST /v1/kit/value (want "value", "best_buffs" or "rates") and POST /v1/kit/motes (want "motes")
 //   bestKitMessage(answer, id)         the answer of the service, as the result message of the worker for a best kit
 //   stepMessage(part, id)              a part of the upgrade stream of type step, as the step message of the worker (index 0 is Equip now)
+//   heldOf(part)                       the owned items that the service left out because the held list keeps them out of every kit (the first part names them): {held: [keys]} or {}
 //   setMessage / slotsMessage          the part of a best set and the part of Every slot, as the result messages of the worker (the stream's `done` gives their time)
 //   pathResult(done, haste, id)        the end of a farm path
 //
@@ -231,6 +232,23 @@ export function stepMessage(part, id) {
     proven: part.proven,
     label: part.label,
   };
+}
+
+/**
+ * The field of the first part of an Upgrade stream (Equip now) that names the owned items the service left out because the held list keeps them out of every kit until their numbers in the new expansion are known
+ * (HELD_FIELD of service/schema.py; a test holds the two equal): their item keys. It is there only when some were left out, and a service that is older says nothing of it, so an absent field is none. It is no part
+ * of the message of the worker (the protocol's checks do not know it, and `stepMessage` leaves it out, as the page before it did): the client hands it to the page beside Equip now, and the page says it on the rows of those items.
+ */
+export const HELD_FIELD = "held";
+const HELD_KEY = /^(?:w[1-9][0-9]{0,14}|r[a-z0-9][a-z0-9-]{0,99})$/;
+/** No more than the owned items a request may have (MAX_OWNED of service/schema.py). */
+const MAX_HELD = 1000;
+
+/** `{held: [keys]}` for a part of the stream that names owned items left out, and `{}` for one that names none, or names them in a form that is not a list of item keys (nothing the page could say of it). */
+export function heldOf(part) {
+  const keys = part !== null && typeof part === "object" ? part[HELD_FIELD] : undefined;
+  if (!Array.isArray(keys) || keys.length === 0 || keys.length > MAX_HELD) return {};
+  return keys.every((key) => typeof key === "string" && HELD_KEY.test(key)) ? { held: [...keys] } : {};
 }
 
 /** The result message of the worker for the best sets, from the part of the stream; `elapsedMs` is the time the stream says it took. */

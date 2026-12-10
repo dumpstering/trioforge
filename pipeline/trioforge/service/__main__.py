@@ -2,7 +2,8 @@
 
 The address is ``$TRIOFORGE_SERVICE_HOST`` (the machine's own, 127.0.0.1, unless it says otherwise: the image says 0.0.0.0, which a container must listen on) and the port ``$PORT``, which Cloud Run sets. The
 settings of the service are the ones :meth:`~trioforge.service.app.ServiceSettings.from_env` reads (``$TRIOFORGE_CATALOG``, ``$TRIOFORGE_SERVICE_WORKERS``, ``$TRIOFORGE_SERVICE_QUEUE``,
-``$TRIOFORGE_SERVICE_TRIOS``, ``$TRIOFORGE_SERVICE_CORS`` and ``$TRIOFORGE_SERVICE_TABLES_ROOT``: the root of the rules and the client tables, this checkout when it is not set).
+``$TRIOFORGE_SERVICE_TRIOS``, ``$TRIOFORGE_SERVICE_CORS``, ``$TRIOFORGE_SERVICE_TABLES_ROOT``: the root of the rules and the client tables, this checkout when it is not set, and ``$TRIOFORGE_SERVICE_HELD``: the image sets none,
+and the service then works out the items that the held list keeps out of every kit before it listens, and does not start when it cannot).
 
 A SIGTERM (or Ctrl+C) ends it cleanly and soon: no new connection is taken, a connection still open (a stream that is being sent) gets :data:`GRACE_S` seconds, and then the application ends, which closes the pool and
 ends every worker process. Cloud Run kills a container 10 seconds after its SIGTERM, so the grace and the closing of the pool have to fit in that; a test holds it to it.

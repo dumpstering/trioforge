@@ -27,8 +27,9 @@ from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 
+import frozen
 import pytest
-from release_helpers import FakeGit, change_sources, edit, load
+from release_helpers import FakeGit, ShardFile, change_sources, edit, load
 from test_precompute import TOOLS_INPUT, small_world, write_catalog
 from test_privacy_helpers import commit, gitenv, make_repo, privacy_files, write_key_file  # noqa: F401 (gitenv is a fixture)
 from test_privacy_helpers import git as run_git
@@ -39,6 +40,7 @@ from trioforge import rules as rules_module
 from trioforge.data.jsonio import load_strict
 from trioforge.effects import files as effects_files
 from trioforge.precompute import assemble, release, shards
+from trioforge.precompute import service_parity as sp
 from trioforge.precompute.assemble import ReleaseRefused
 
 REPO = Path(__file__).resolve().parents[2]
@@ -1028,7 +1030,7 @@ def test_a_check_that_refuses_stops_the_build_before_packing_and_leaves_nothing(
     nothing_left(tmp_path / "w")
 
 
-def test_the_bundle_reader_and_the_parity_suite_are_checks_too(world, tmp_path):
+def test_the_bundle_reader_and_the_parity_suite_are_checks_too(world, frozen_world, tmp_path):
     def reader(*args, **kwargs):
         raise ReleaseRefused("the browser's reader refused a bundle")
 
@@ -1036,7 +1038,7 @@ def test_the_bundle_reader_and_the_parity_suite_are_checks_too(world, tmp_path):
         build(world, tmp_path, bundle_reader=reader)
     nothing_left(tmp_path / "w")
     with pytest.raises(ReleaseRefused, match="parity suite"):
-        build(world, tmp_path, name="w2", parity_runner=lambda folder, sample, files: (1, "FAIL shard-parity\n"))
+        build(frozen_world, tmp_path, name="w2", parity_runner=lambda folder, sample, files: (1, "FAIL shard-parity\n"))
     nothing_left(tmp_path / "w2")
 
 
@@ -1367,17 +1369,17 @@ def test_some_trios_are_a_release_only_if_they_are_the_grid_and_otherwise_a_tria
 # ---- the sample of the parity suite -------------------------------------------------------------------------------------------------------------
 
 
-def test_the_parity_sample_is_drawn_from_the_snapshot_id_bounded_and_recorded_in_release_json(world, tmp_path):
+def test_the_parity_sample_is_drawn_from_the_snapshot_id_bounded_and_recorded_in_release_json(frozen_world, tmp_path):
     seen = []
 
     def recording(folder, sample, files):
         seen.append(sample)
         return 0, "ok\n"
 
-    copy, result, lines = build(world, tmp_path, parity_runner=recording)
+    copy, result, lines = build(frozen_world, tmp_path, parity_runner=recording)
     with tarfile.open(result.asset, "r:gz") as archive:
         document = json.loads(archive.extractfile("release.json").read())
-    limit = CHUNKS // release.PARITY_MIN_CHUNKS  # (the trios of the world have CHUNKS chunks each)
+    limit = CHUNKS // release.PARITY_MIN_CHUNKS  # (the trios of the frozen_world have CHUNKS chunks each)
     assert seen == [document["parity_sample"]] == [release.parity_sample(document["snapshot_id"], limit)]
     assert document["parity_sample"].endswith(f"/{limit}")
     assert any("parity" in line and document["parity_sample"] in line for line in lines)
@@ -1395,9 +1397,9 @@ def test_a_stride_that_leaves_a_trio_with_too_few_chunks_is_refused_before_any_c
     assert calls == []  # (the hours are not spent on a stride that was no number from the start)
 
 
-def test_a_smaller_stride_is_a_bigger_sample_and_is_allowed(world, tmp_path):
+def test_a_smaller_stride_is_a_bigger_sample_and_is_allowed(frozen_world, tmp_path):
     seen = []
-    _, result, _ = build(world, tmp_path, parity_stride=3, parity_runner=lambda folder, sample, files: (seen.append(sample), (0, "ok\n"))[1])
+    _, result, _ = build(frozen_world, tmp_path, parity_stride=3, parity_runner=lambda folder, sample, files: (seen.append(sample), (0, "ok\n"))[1])
     assert seen[0].endswith("/3") and int(seen[0].split("/")[0]) < 3
 
 
@@ -1465,7 +1467,7 @@ def test_the_workers_of_a_pool_use_the_hashes_of_the_parent_and_never_hash_the_d
     assert expected.fingerprint != grid.load_inputs(grid.parse_trio(TRIOS[0]), catalog_path=scratch.catalog, tables_root=scratch.root)[0].fingerprint
 
 
-def test_the_build_hashes_the_code_once_before_the_pool_and_a_worker_never_hashes_the_disk(world, tmp_path, monkeypatch):
+def test_the_build_hashes_the_code_once_before_the_pool_and_a_worker_never_hashes_the_disk(frozen_world, tmp_path, monkeypatch):
     from trioforge.precompute import grid
 
     inside: list[str] = []
@@ -1493,7 +1495,7 @@ def test_the_build_hashes_the_code_once_before_the_pool_and_a_worker_never_hashe
         finally:
             inside.pop()
 
-    _, result, _ = build(world, tmp_path, runner=runner)
+    _, result, _ = build(frozen_world, tmp_path, runner=runner)
     # the parent hashes the code at the start, before any worker, then after the precompute and again before it packs: three times, and nobody else ever does
     # (not a worker, not the item table, not the pruning check, not the release document)
     assert calls == ["chunks", "writers"] * 3 and result.pointer is not None
@@ -1521,13 +1523,13 @@ def test_a_build_whose_code_changes_while_the_trios_are_made_is_refused_and_noth
 
 
 @pytest.mark.parametrize("name", ["model/profile.py", "precompute/shards.py"], ids=["the code of the chunks", "the code that writes the files"])
-def test_a_build_whose_code_changes_during_the_checks_is_refused_before_it_packs(world, tmp_path, monkeypatch, name):
+def test_a_build_whose_code_changes_during_the_checks_is_refused_before_it_packs(frozen_world, tmp_path, monkeypatch, name):
     def changes_the_code(folder, sample, files):
         change_sources(monkeypatch, name)
         return 0, "ok\n"
 
     with pytest.raises(ReleaseRefused, match=r"code changed while the build ran.*again"):
-        build(world, tmp_path, parity_runner=changes_the_code)
+        build(frozen_world, tmp_path, parity_runner=changes_the_code)
     nothing_left(tmp_path / "w")
 
 
@@ -1536,14 +1538,14 @@ def test_a_build_whose_code_did_not_change_is_not_refused_for_it(world, tmp_path
     assert result.pointer is not None and result.asset.is_file()
 
 
-def test_the_parity_suite_runs_in_the_number_of_processes_asked_for_and_the_build_says_so(world, tmp_path):
+def test_the_parity_suite_runs_in_the_number_of_processes_asked_for_and_the_build_says_so(frozen_world, tmp_path):
     parts = []
 
     def recording(folder, sample, files, part=None):
         parts.append(part)
         return 0, "ok\n"
 
-    _, _, lines = build(world, tmp_path, parity_runner=recording, parity_processes=3)
+    _, _, lines = build(frozen_world, tmp_path, parity_runner=recording, parity_processes=3)
     assert sorted(part for part in parts if part) == ["0/3", "1/3", "2/3"] and parts.count(None) == 1
     assert [line for line in lines if "parity" in line and "3 processes" in line]
 
@@ -1618,7 +1620,7 @@ def test_a_checkout_that_changes_while_the_trios_are_made_refuses_the_release(wo
 
 
 @pytest.mark.parametrize("what", ["head", "status", "diff"])
-def test_a_checkout_that_changes_during_the_checks_refuses_the_release_before_it_packs(world, tmp_path, what):
+def test_a_checkout_that_changes_during_the_checks_refuses_the_release_before_it_packs(frozen_world, tmp_path, what):
     git = FakeGit()
 
     def changes_the_checkout(folder, sample, files):
@@ -1626,7 +1628,7 @@ def test_a_checkout_that_changes_during_the_checks_refuses_the_release_before_it
         return 0, "ok\n"
 
     with pytest.raises(ReleaseRefused, match=r"code changed while the build ran.*again") as raised:
-        build(world, tmp_path, git=git, parity_runner=changes_the_checkout)
+        build(frozen_world, tmp_path, git=git, parity_runner=changes_the_checkout)
     assert "checkout" in str(raised.value)
     nothing_left(tmp_path / "w")
 
@@ -1696,8 +1698,9 @@ def test_the_build_options_of_release_json_come_from_the_rules_read_at_the_start
         edit(rules_file, switch_the_rule_off)
         return pass_parity(folder, sample, files)
 
+    monkeypatch.setattr(release, "check_service_parity", lambda folder, **kwargs: parity_that_edits_the_rules(folder, kwargs["sample"], ()))  # (the world is of the live level: its parity step is the service parity)
     with pytest.raises(ReleaseRefused, match=r"code changed while the build ran.*again"):
-        build(world, tmp_path, parity_runner=parity_that_edits_the_rules)
+        build(world, tmp_path)
     assert grid.build_info(rules_module.load(rules_file)) != at_start and "wear_best_haste" not in grid.build_info(rules_module.load(rules_file))  # (the edit is one the options see)
     assert len(made) == 1 and made[0]["build_options"] == at_start and made[0]["rules"]["haste.wear_best"]["value"] is True
     nothing_left(tmp_path / "w")
@@ -1994,8 +1997,8 @@ def test_a_private_output_in_a_place_git_does_not_ignore_refuses_the_build_befor
     assert files_under(copy.root / "reports") == []
 
 
-def test_a_junction_made_in_the_middle_of_the_build_is_found_before_the_outputs_are_written(world, tmp_path, gitenv):
-    copy = clone(world, tmp_path)
+def test_a_junction_made_in_the_middle_of_the_build_is_found_before_the_outputs_are_written(frozen_world, tmp_path, gitenv):
+    copy = clone(frozen_world, tmp_path)
     make_repo(copy.root)
     (copy.root / ".gitignore").write_text("build/\n", encoding="utf-8")
     run_git(copy.root, "add", ".gitignore")
@@ -2006,7 +2009,7 @@ def test_a_junction_made_in_the_middle_of_the_build_is_found_before_the_outputs_
         return 0, "ok\n"
 
     with pytest.raises(ReleaseRefused, match="link|junction"):
-        build(world, tmp_path, git=release.Git(copy.root), parity_runner=makes_a_junction)
+        build(frozen_world, tmp_path, git=release.Git(copy.root), parity_runner=makes_a_junction)
     assert files_under(copy.root / "reports") == [] and files_under(copy.root / "releases") == []
     nothing_left(copy.root)
 
@@ -2044,3 +2047,115 @@ def test_a_release_in_which_an_item_has_two_rows_is_refused_by_the_build_before_
     assert changed and changed[0] in str(raised.value)
     assert "Another Zone" not in str(raised.value)
     nothing_left(tmp_path / "w")
+
+
+# ---- the parity a release is held to is the one of the engine its site ships ------------------------------------------------------------------------
+#
+# The browser parity (tests-js) holds the browser engine, which is frozen at level 50 and the frozen rules: a release made from those is held to it, as it was. Every other release (the world of
+# these tests is at the level of the live rules) goes out on the kit service alone and is held to the service's own code (``trioforge.precompute.service_parity``); the browser parity files are not run.
+
+
+def make_frozen_world(directory: Path) -> SimpleNamespace:
+    """A world like ``make_world``, made from the frozen level-50 root: its rules are the frozen rules, byte for byte, and its level is 50."""
+    root = directory
+    small_world(root, source=frozen.ROOT)
+    write_catalog(root / "derived" / "catalog.json")
+    (root / "rules" / "held.json").write_text(json.dumps({"version": "2026-12-04", "zones": [], "items": []}), encoding="utf-8")
+    privacy_files(root)
+    write_key_file(root / "keys")
+    for name in ("build", "releases", "reports"):
+        (root / name).mkdir()
+    return world_at(root)
+
+
+@pytest.fixture(scope="module")
+def frozen_world(tmp_path_factory):
+    made = make_frozen_world(tmp_path_factory.mktemp("frozen-world"))
+    made.outcomes = release.precompute_grid([spec_for(made, slug) for slug in TRIOS], processes=2, say=lambda message: None)
+    return made
+
+
+def browser_parity_is_never_run(folder, sample, files, part=None):
+    raise AssertionError("the browser parity was run for a release that the browser engine is not in")
+
+
+def service_parity_is_never_run(*args, **kwargs):
+    raise AssertionError("the service parity was run for a release that the browser engine is held to")
+
+
+def test_a_release_of_level_55_is_held_to_the_service_and_the_browser_parity_is_not_run(world, tmp_path, monkeypatch):
+    assert LEVEL != 50 and release.parity_engine(LEVEL, world.root / "rules" / "rules.json") == "service"
+    asked: list[dict] = []
+    real = release.check_service_parity
+
+    def spy(folder, **kwargs):
+        asked.append(kwargs)
+        return real(folder, **kwargs)
+
+    monkeypatch.setattr(release, "check_service_parity", spy)
+    _, result, lines = build(world, tmp_path, parity_runner=browser_parity_is_never_run, parity_processes=2)
+    with tarfile.open(result.asset, "r:gz") as archive:
+        document = json.loads(archive.extractfile("release.json").read())
+    assert len(asked) == 1 and asked[0]["sample"] == document["parity_sample"] and asked[0]["processes"] == 2
+    assert Path(asked[0]["catalog"]).name == "catalog.json" and Path(asked[0]["tables_root"]) == tmp_path / "w"  # (the release's public catalog and its tables root)
+    text = "\n".join(lines)
+    assert "the service parity passed (sample" in text and "browser parity does not" in text and "the parity suite" not in text
+    assert [line for line in lines if "service parity" in line and "2 processes" in line]
+
+
+def test_a_release_at_level_50_made_from_the_frozen_rules_is_held_to_the_browser_parity_as_it_was(frozen_world, tmp_path, monkeypatch):
+    assert release.parity_engine(50, frozen_world.root / "rules" / "rules.json") == "browser"
+    monkeypatch.setattr(release, "check_service_parity", service_parity_is_never_run)
+    seen = []
+    _, result, lines = build(frozen_world, tmp_path, parity_runner=lambda folder, sample, files: (seen.append((sample, files)), (0, "ok\n"))[1])
+    with tarfile.open(result.asset, "r:gz") as archive:
+        document = json.loads(archive.extractfile("release.json").read())
+    assert document["level"] == 50 and seen == [(document["parity_sample"], release.PARITY_FILES)]
+    text = "\n".join(lines)
+    assert f"the parity suite passed (sample {document['parity_sample']}, and the defaults of every trio)" in text and "service parity" not in text
+
+
+def test_a_release_at_level_50_whose_rules_are_not_the_frozen_rules_is_held_to_the_service(frozen_world, tmp_path):
+    copy = clone(frozen_world, tmp_path)
+    rules = copy.root / "rules" / "rules.json"
+    rules.write_bytes(rules.read_bytes() + b"\n")  # (one byte more: the same rules to the reader, another file to the freeze of the browser engine)
+    assert release.parity_engine(50, rules) == "service"
+
+
+def test_a_failure_of_the_service_parity_refuses_the_release_and_leaves_nothing(world, tmp_path, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise ReleaseRefused("the service parity failed: injected fault")
+
+    monkeypatch.setattr(release, "check_service_parity", refuse)
+    with pytest.raises(ReleaseRefused, match="the service parity failed: injected fault"):
+        build(world, tmp_path, parity_runner=browser_parity_is_never_run)
+    nothing_left(tmp_path / "w")
+
+
+def plan_row(folder: Path, slug: str) -> tuple[ShardFile, list]:
+    """A row of the default view of a trio (which every sample solves), opened for editing."""
+    view = load(folder / slug / "defaults.json")["view"]
+    shard = ShardFile(folder / slug / f"{view['evidence']}-{view['buffs']}.json")
+    row = next(r for r in shard.doc["scenarios"] if r[1] == view["role"] and r[2] == view["tier"])
+    return shard, row
+
+
+def test_the_service_parity_of_the_results_of_a_real_world_is_the_same_in_one_process_and_in_two(world, tmp_path):
+    folder = shipped(world, tmp_path)
+    options = dict(sample="0/1000", catalog=world.catalog, tables_root=world.root, held=())
+    one = sp.check_service_parity(folder, processes=1, **options)
+    two = sp.check_service_parity(folder, processes=2, **options)
+    assert (one.processes, two.processes) == (1, 2) and one.views == two.views > 0 and one.defaults_checked == two.defaults_checked == 2
+    assert one.problems == two.problems == [] and one.defaults == two.defaults == [] and one.another_kit == two.another_kit
+
+
+def test_a_planted_fault_in_a_trio_of_a_real_world_is_named_in_the_process_that_found_it(world, tmp_path):
+    folder = shipped(world, tmp_path)
+    shard, row = plan_row(folder, TRIOS[1])
+    shard.set_value(row, round(row[5] + 0.01, 2))
+    shard.save()
+    with pytest.raises(ReleaseRefused) as raised:
+        sp.check_service_parity(folder, sample="0/1000", catalog=world.catalog, tables_root=world.root, held=(), processes=2)
+    text = str(raised.value)
+    assert re.search(r"1 of \d+ views differ", text) and f"{TRIOS[1]} L{LEVEL} " in text and f" {row[0]} {row[1]} {row[3]} +{row[2]}: F: shard {row[5]}, service {round(row[5] - 0.01, 2)}" in text
+    assert TRIOS[0] not in text

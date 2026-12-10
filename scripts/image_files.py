@@ -11,7 +11,8 @@ The service imports a part of the ``trioforge`` package and reads a few data fil
 * **The modules**: every module that ``trioforge.service.__main__`` and ``trioforge.service.app`` import, directly or through others (read from the source with ``ast``, so that an import inside a function counts, and a
   module that only a rare path imports is not left out), the ``__init__.py`` of each package on the way, and the source files that the precompute's code hash names. ``trioforge/service/modules.py`` works them out, and
   the engine hash (``trioforge.service.engine.hashed_files``) covers every one of them: the list here and the list there are one.
-* **The data**: ``rules/``, ``derived/client/`` and ``derived/catalog.json``. The engine hash covers the first two as well; the catalog is the data release.
+* **The data**: ``rules/``, ``derived/client/``, ``derived/catalog.json`` and ``derived/quests.json``. The engine hash covers the first two as well; the catalog is the data release, and the table of quests is what the
+  held list is read with (the places of the quests say which items a held zone holds), which the service does when it starts.
 
 Nothing else: no test, fixture, build folder, page template, node module or git data, and nothing of the repository's ``privacy/`` folder. Standard library only, so that it runs in the plain Python of the
 image's first stage, before any package is installed.
@@ -28,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "pipeline/trioforge"
 DATA_DIRS = ("rules", "derived/client")
-DATA_FILES = ("derived/catalog.json",)
+DATA_FILES = ("derived/catalog.json", "derived/quests.json")
 
 
 def _modules(root: Path):

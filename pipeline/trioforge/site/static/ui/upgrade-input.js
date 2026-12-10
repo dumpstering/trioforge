@@ -20,6 +20,11 @@
 //                     replaces (the file read before would have been); what the visitor adds by hand is not in it, and stays. A restored item says "remembered" where a file's says where it is.
 //                     The list's own limits apply: a count past 99 is used as 99, and a list past 1,000 items is cut, and both are said in its notes. Nothing is said aloud.
 //   takeFiles(files)  what the file input and a drop do with the files they got: one is read, more than one are refused (the page code hands over a file that came before the code did).
+//   markHeld(keys)    the answer's word on the owned items that the held list keeps out of every kit until their numbers in the new expansion are known (the keys that Equip now names: the service left
+//                     those items out of the calculation). The row of each such item that is on the list says so, in the words of HELD_NOTE, beside the name and the tier: a text on the page, which a
+//                     screen reader reads with the row. Keys that are not on the list, and what is not a list, are ignored; an answer that names none takes the notes off. The notes are the answer's and
+//                     not the list's: the list, what is sent and what listeners are told are as they were, and the item stays on the list and counts for nothing. When the set changes to a set
+//                     that is not empty it is said once, through #announce. Clear forgets it.
 //
 // What the file says is untrusted. The parser (input/dump.js) has its limits before anything else is done with the file: its size, its lines, its characters. The name of the file is
 // never looked at. Everything that comes from the file or the item table is shown as text (textContent, or the value of an attribute): never as markup, and never as an address.
@@ -69,6 +74,8 @@ const STAT_ORDER = ["AC", "STR", "STA", "AGI", "DEX", "WIS", "INT", "CHA", "HP",
 
 const plural = (n, one, many) => (n === 1 ? one : many);
 const fmt = (n) => n.toLocaleString("en-US");
+/** What the row of an owned item says when the held list keeps the item out of every kit (the words of the page: the service names the item, and these say why). */
+export const HELD_NOTE = "held until its numbers in the new expansion are known";
 /** Where an item that has no place came from: the visitor added it, or it was put back from the device. */
 const BY_HAND = "hand";
 const REMEMBERED = "remembered";
@@ -215,6 +222,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
   let dump = null; // the last file that was read: {matched: [{key, row}], groups: [...], unknown: [...], warnings: [...]}
   let choices = new Map(); // group key (the ID in the file and the name) -> the item chosen for it; kept when a file is read again, dropped by Clear
   let removed = new Set(); // idents of the list that the visitor took out: the file's rows for them are left out
+  let heldKeys = new Set(); // the keys on the list that the last answer said the service left out (markHeld): their rows carry the note
   let readToken = 0;
   let shown = { list: [], idents: new Map(), pending: [], fileCount: 0, clamped: 0, leftOut: 0 };
   const listeners = new Set();
@@ -308,6 +316,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
         : entry.locations.map((place) => PLACE_WORDS.get(place.location) + (place.count > 1 ? ` ×${place.count}` : "")).join(", ");
     words.append(doc.createTextNode(" "), make("span", "owned-meta owned-where", where));
     if (!item.usable) words.append(doc.createTextNode(" "), make("span", "owned-meta owned-note", "not for this trio's classes"));
+    if (heldKeys.has(entry.key)) words.append(doc.createTextNode(" "), make("span", "owned-meta owned-note owned-held", HELD_NOTE));
     const remove = make("button", "btn-quiet", "Remove");
     remove.type = "button";
     remove.setAttribute("aria-label", `Remove ${item.name} +${entry.tier}`);
@@ -500,9 +509,34 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     readToken += 1; // a file that is still being read is not wanted any more
     setNote("");
     picker.reset();
+    heldKeys = new Set();
     update(before);
     say("Cleared your gear.");
     if (focusHeading) heading.focus();
+  }
+
+  /**
+   * The answer's word on the items that the held list keeps out (see the header): the notes of the rows are put right in place (a row that is not changed is not drawn again, so the focus stays where it is), and the
+   * change is said once. Nothing of the list, what is sent or what the listeners are told changes.
+   */
+  function markHeld(keys) {
+    const onList = new Set(shown.list.map((entry) => entry.key));
+    const next = new Set(Array.isArray(keys) ? keys.filter((key) => typeof key === "string" && onList.has(key)) : []);
+    const changed = next.size !== heldKeys.size || [...next].some((key) => !heldKeys.has(key));
+    heldKeys = next;
+    for (const li of ownedList.children) {
+      const words = li.querySelector(".owned-text");
+      if (words === null || typeof li.dataset.ident !== "string") continue;
+      const note = words.querySelector(".owned-held");
+      const wanted = heldKeys.has(li.dataset.ident.slice(0, li.dataset.ident.lastIndexOf("@")));
+      if (wanted && note === null) {
+        words.append(doc.createTextNode(" "), make("span", "owned-meta owned-note owned-held", HELD_NOTE));
+      } else if (!wanted && note !== null) {
+        if (note.previousSibling?.nodeType === 3 && note.previousSibling.textContent === " ") note.previousSibling.remove();
+        note.remove();
+      }
+    }
+    if (changed && heldKeys.size > 0) say(`${heldKeys.size} ${plural(heldKeys.size, "item on your list is", "items on your list are")} ${HELD_NOTE}.`);
   }
 
   /** Group the rows of a file for the banner: the rows that fit more than one item by the ID they have (the same name and the same ID is the same item), and the names that fit none. */
@@ -655,6 +689,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     clear: () => clear(false),
     readFile,
     restore,
+    markHeld,
     /** Files that were dropped or chosen: one is read, more than one are refused. */
     takeFiles: take,
   };

@@ -522,6 +522,121 @@ test("best sets and Every slot are worked out by the service, in the default bui
   expect(watch.problems()).toEqual([]);
 });
 
+// ---- the held list ---------------------------------------------------------------------------------------------------------------------------------
+
+const HELD_NOTE = "held until its numbers in the new expansion are known";
+const HELD_HELM = "Relic Helm of the Elders"; // (the one hidden item of the invented catalog: a helm that no kit may hold, which is what the release check holds every held item of the real catalog to)
+
+/**
+ * A second service over the fixture whose held list names `key`, and a server that serves the same pages and passes /v1/ on to it. The service reads the held list of its tables root when it starts, and
+ * refuses to start when it cannot: the root is a copy of the frozen root (which holds nothing) with a list of its own, under build/.
+ */
+async function withHeldList(key) {
+  const folder = join(ROOT, "build", "remote-e2e", `held-${key}`);
+  rmSync(folder, { recursive: true, force: true });
+  mkdirSync(folder, { recursive: true });
+  const tablesRoot = join(folder, "root");
+  cpSync(frozenRoot(ROOT), tablesRoot, { recursive: true });
+  const entry = { key, name: "Held", note: "kept out by its key", seal: "model", source: [{ kind: "public-text", ref: "a note of the developers" }], date: "2026-12-04" };
+  writeFileSync(join(tablesRoot, "rules", "held.json"), JSON.stringify({ version: "2026-12-04", zones: [], eras: [], items: [entry] }));
+  const service = await startService({ root: ROOT, catalog: remote.catalog, workers: 1, queue: 4, tablesRoot });
+  try {
+    const server = await serveRemote({ dist: remote.dist, service: service.origin });
+    return { origin: server.origin, close: async () => (await server.close(), service.stop(), rmSync(folder, { recursive: true, force: true })) };
+  } catch (error) {
+    service.stop();
+    throw error;
+  }
+}
+
+test("an owned item that the held list keeps out is left out by the service, and the owned list says why on its row, where a screen reader reads it @once", async ({ page }) => {
+  const held = await withHeldList("w90041");
+  const control = await page.context().newPage(); // (the pages of a remote build are not the test page's origin: both are pages of their own)
+  const other = await page.context().newPage();
+  try {
+    // the same gear and the same helm on a service that holds nothing (it wears the helm) and on one that holds it
+    await open(control, `${remote.origin}${TRIO}`);
+    await open(other, `${held.origin}${TRIO}`);
+    for (const side of [control, other]) {
+      await giveGear(side);
+      await accept(side);
+    }
+    for (const side of [control, other]) await expect(side.locator("#upgrade-end")).toHaveText(/\S/, { timeout: 150_000 });
+    const without = await wordsOf(other, "#upgrade-equip");
+    expect(without).not.toContain(HELD_HELM);
+    for (const side of [control, other]) {
+      await side.locator("#upgrade-pick").focus();
+      await side.keyboard.type(HELD_HELM.toLowerCase());
+      await side.keyboard.press("ArrowDown");
+      await side.keyboard.press("Enter");
+      await side.selectOption("#upgrade-tier", "4");
+      await side.locator("#upgrade-add").click();
+    }
+    // a service that holds nothing: the helm is worn, and no row says anything of the list
+    await expect(control.locator("#upgrade-equip")).toContainText(HELD_HELM, { timeout: 150_000 });
+    await expect(control.locator(".owned-held")).toHaveCount(0);
+    // a service that holds it: the row says why, in the page, and Equip now is what it was without the helm
+    const row = other.locator("#upgrade-owned > li", { hasText: HELD_HELM });
+    await expect(row.locator(".owned-held")).toHaveText(HELD_NOTE, { timeout: 150_000 });
+    await expect(row.locator(".owned-held")).toBeVisible();
+    await expect(other.locator(".owned-held"), "no other row says it").toHaveCount(1);
+    expect(await row.ariaSnapshot(), "a screen reader reads it with the row").toContain(HELD_NOTE);
+    await expect(other.locator("#upgrade-end")).toHaveText(/\S/, { timeout: 150_000 });
+    expect(await wordsOf(other, "#upgrade-equip")).toBe(without);
+    expect(await wordsOf(other, "#upgrade-equip")).not.toContain(HELD_HELM);
+    expect(await wordsOf(other, "#upgrade-results")).not.toContain(HELD_HELM);
+  } finally {
+    await control.close();
+    await other.close();
+    await held.close();
+  }
+});
+
+test("a shared kit link that holds an item of the held list is valued without it, and its row says why, where a service that holds nothing counts it @once", async ({ page }) => {
+  const held = await withHeldList("w90041");
+  const rest = SHARED_SLOTS.filter(([index]) => index !== 0);
+  const linkOf = (slots) => `${TRIO}#k=${encodeKit({ v: 1, trio: "pal-mnk-ber", race: "OGR", level: 50, slots })}`;
+  const sides = [];
+  const worked = async (origin, slots) => {
+    const side = await page.context().newPage(); // (the pages of a remote build are not the test page's origin: each is a page of its own)
+    sides.push(side);
+    const watched = { asked: [], faults: [] }; // (the page of a service of its own is another origin than the one watchRemote holds a page to)
+    side.on("request", (request) => new URL(request.url()).pathname.startsWith("/v1/") && watched.asked.push(new URL(request.url()).pathname));
+    side.on("pageerror", (error) => watched.faults.push(error.message));
+    await open(side, `${origin}${linkOf(slots)}`);
+    await expect(side.locator("#shared-kit-table tbody tr")).toHaveCount(22);
+    await side.locator("#shared-kit-state button").click();
+    await expect(side.locator("#shared-kit-value")).toHaveText(/Kit value/, { timeout: 60_000 });
+    return { side, watched, value: await side.locator("#shared-kit-value").innerText() };
+  };
+  try {
+    const kept = await worked(held.origin, [[0, 90041, 4], ...rest]); // (the hidden helm in the head place, on a service whose list holds it)
+    const plain = await worked(held.origin, rest); // (the same kit without it)
+    const counted = await worked(remote.origin, [[0, 90041, 4], ...rest]); // (the same kit with it, on a service that holds nothing: the helm is worn)
+    const row = kept.side.locator("#shared-kit-table tbody tr").nth(0);
+    await expect(row).toContainText(HELD_HELM);
+    await expect(row.locator(".owned-meta")).toHaveText(`Not counted: ${HELD_NOTE}`);
+    await expect(row.locator(".owned-meta")).toBeVisible();
+    expect(await row.ariaSnapshot(), "a screen reader reads it with the row").toContain(HELD_NOTE);
+    await expect(kept.side.locator("#shared-kit-table .owned-meta"), "no other row says it").toHaveCount(1);
+    expect(kept.value).toContain(` 1 item is held until its numbers in the new expansion are known and is not counted.`);
+    expect(kept.value).not.toContain("cannot be worn");
+    const number = (text) => /^Kit value ([\d,]+|at least [\d,]+) /.exec(text)?.[1];
+    expect(number(kept.value), "the value is that of the kit without the item").toBe(number(plain.value));
+    expect(kept.value.replace(" 1 item is held until its numbers in the new expansion are known and is not counted.", "")).toBe(plain.value);
+    // (the control shows that the test can tell: a service that holds nothing counts the helm, and its row says nothing of the list)
+    expect(number(counted.value)).not.toBe(number(plain.value));
+    await expect(counted.side.locator("#shared-kit-table .owned-meta")).toHaveCount(0);
+    for (const one of [kept, plain, counted]) {
+      expect(one.watched.asked).toEqual(["/v1/kit/value"]);
+      expect(one.watched.faults).toEqual([]);
+    }
+  } finally {
+    for (const side of sides) await side.close();
+    await held.close();
+  }
+});
+
 // ---- a shared kit and the consent every call waits for ------------------------------------------------------------------------------------------------------------
 
 test("a shared kit link shows its items, asks before it sends them, and then shows its value as the default build does, with the kit worked out by the service @once", async ({ page, watch }) => {

@@ -4,7 +4,7 @@ A kit is 22 places (:data:`trioforge.model.items.SLOT_INSTANCES`), each an item 
 about the weapon setup, the haste or the buffs of the one who made it, so none of the three is the caller's to give:
 
 * **What is worn.** An item is left out, with the reason, when it is not worn where the kit puts it. The reasons are, in the order they are told: ``unknown`` (the item table has no such item: the caller says so with
-  None), ``slot`` (the item has no such place: an Any place takes an item that has any place of a kit), ``class`` (none of the trio's classes can use it), ``race``, ``deity`` (it needs one the profile has not) and then,
+  None), ``held`` (the held list keeps the item out of every kit until its numbers in the new expansion are known: the caller gives the keys, and none is held unless it does), ``slot`` (the item has no such place: an Any place takes an item that has any place of a kit), ``class`` (none of the trio's classes can use it), ``race``, ``deity`` (it needs one the profile has not) and then,
   once the hands are read, ``hands`` and ``lore`` (the second copy of a Lore item, in the order of the places). A left-out item counts for nothing.
 * **The setup is read from the hands** (:func:`hands_of`). A two-hander in the main hand is ``2h``, a shield in the off hand ``1h-shield``, otherwise ``dw``; a hand that holds what is no weapon (and no shield in the off
   hand) makes it ``stick``. They are tried in that order, and the first that lets both hands stand as they are is the kit's; when none does, the one that refuses the fewest (the earlier of two) is, and what it refuses is
@@ -50,7 +50,7 @@ __all__ = ["BUFF_SEARCH_LIMIT", "BuffSearch", "KitValue", "Rates", "best_buffs",
 #: the most calls to the evaluator that the search for the optional buffs makes (a call takes 0.6 to 0.8 ms, so a search that uses them all takes 3.6 to 4.9 s)
 BUFF_SEARCH_LIMIT = 6000
 #: why a place is left out, in the order the reasons are told
-LEFT_REASONS = ("unknown", "slot", "class", "race", "deity", "hands", "lore")
+LEFT_REASONS = ("unknown", "held", "slot", "class", "race", "deity", "hands", "lore")
 PLACES = len(SLOT_INSTANCES)
 PRIMARY, SECONDARY, RANGE = (SLOT_INSTANCES.index(name) for name in ("PRIMARY", "SECONDARY", "RANGE"))
 #: the names of the places of a kit that an Any place takes an item of (every one but Any itself)
@@ -255,12 +255,13 @@ def best_buffs(
 
 def value_kit(
     profile: Any, buffset: BuffSet, places: Sequence[tuple[int, ItemVec | None]], *, procs: Any = None, made_for: str | None = None, offers_bow: bool = False,
-    search_limit: int = BUFF_SEARCH_LIMIT,
+    search_limit: int = BUFF_SEARCH_LIMIT, held: frozenset[str] = frozenset(),
 ) -> KitValue:
     """The value of the kit ``places`` under ``profile`` (its race, trio and deity say who wears it, and the weights its value is in) and the buffs of ``buffset``: see the module's docstring.
 
     ``places`` are ``(place, item)`` pairs, at most one for each of the 22 places (an index into :data:`trioforge.model.items.SLOT_INSTANCES`), the item at its tier, or None for an item the item table has not
-    (``unknown``). ``made_for`` is the setup the kit names (only ``ranged`` is taken, and when ``offers_bow`` says the trio offers it); ``procs`` the table of weapon procs of the trio, or None. Raises a ``ValueError`` for
+    (``unknown``). ``made_for`` is the setup the kit names (only ``ranged`` is taken, and when ``offers_bow`` says the trio offers it); ``procs`` the table of weapon procs of the trio, or None; ``held`` the keys of
+    the items that the held list keeps out of every kit (none by default): such an item is left out as ``held``, before any other reason is asked of it, and counts for nothing. Raises a ``ValueError`` for
     a place that is not one of the 22, one that has two items, and a search limit that is not a whole number from 1."""
     _check_limit(search_limit)
     trio, race, deity = set(profile.trio), profile.race, profile.deity
@@ -273,7 +274,7 @@ def value_kit(
         if place in seen:
             raise ValueError(f"place {place} has two items")
         seen.add(place)
-        reason = "unknown" if item is None else reason_of(item, place, trio, race, deity)
+        reason = "unknown" if item is None else "held" if item.key in held else reason_of(item, place, trio, race, deity)
         if reason is not None:
             left.append((place, reason))
         else:

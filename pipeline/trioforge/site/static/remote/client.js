@@ -35,7 +35,7 @@ import {
   validateFromWorker,
   validateRequest,
 } from "../engine/protocol.js";
-import { NOT_AVAILABLE, PATHS, PRIVACY, RUN_LABEL, ServiceError, UPDATED_TEXT, bestKitBody, bestKitMessage, jobLimitMs, noPiercerWords, pathResult, setMessage, slotsMessage, stepMessage, upgradeBody } from "./service.js";
+import { NOT_AVAILABLE, PATHS, PRIVACY, RUN_LABEL, ServiceError, UPDATED_TEXT, bestKitBody, bestKitMessage, heldOf, jobLimitMs, noPiercerWords, pathResult, setMessage, slotsMessage, stepMessage, upgradeBody } from "./service.js";
 import { consentWasGiven, rememberConsent, sessionStorageOf } from "./consent.js";
 import { createService, isAbort } from "./transport.js";
 
@@ -306,7 +306,7 @@ export function createEngineClient(options = {}) {
     stillWanted(job);
     job.watch(); // (as in bestKit: from the moment the request goes out)
     const began = now();
-    const state = { haste: 0, steps: 0, part: null, done: null, equip: null };
+    const state = { haste: 0, steps: 0, part: null, done: null, equip: null, held: {} };
     let stoppedByClient = false;
     const finishEarly = () => {
       stoppedByClient = true;
@@ -328,10 +328,14 @@ export function createEngineClient(options = {}) {
               // Equip now is the first part of every stream: it is the answer, and the path after it is not wanted
               const { type: _type, index: _index, ...equip } = stepMessage(part, job.id);
               state.part = checked(job, { ...equip, type: "result", kind: "scenario", mode: EQUIP_NOW, elapsedMs: Math.round(now() - began) });
+              state.held = heldOf(part); // (the owned items the service left out: no part of the checked message, the page says it beside the result)
               finishEarly();
               return;
             }
-            if (request.mode !== FARM_PATH) return; // (the step 0 of another mode: its own part comes after it)
+            if (request.mode !== FARM_PATH) {
+              if (part.index === 0) state.held = heldOf(part); // (the step 0 of another mode: its own part comes after it, and the owned items that the service left out are named on the first part of every stream)
+              return;
+            }
             const message = checked(job, stepMessage(part, job.id));
             if (part.index === 0) {
               state.haste = message.hasteAssumed;
@@ -340,7 +344,7 @@ export function createEngineClient(options = {}) {
               state.steps = part.index;
             }
             try {
-              job.onStep?.(withoutEnvelope(message));
+              job.onStep?.(part.index === 0 ? { ...withoutEnvelope(message), ...heldOf(part) } : withoutEnvelope(message)); // (Equip now carries the owned items the service left out, when it left some)
             } catch {
               // a bug in the page's callback must not break the request
             }
@@ -364,7 +368,7 @@ export function createEngineClient(options = {}) {
     const { request } = job;
     if (request.mode === EQUIP_NOW) {
       if (state.part === null) throw new EngineError("internal", "The server could not work this out.");
-      return withoutEnvelope(state.part);
+      return { ...withoutEnvelope(state.part), ...state.held };
     }
     if (request.mode === FARM_PATH) {
       if (stoppedByClient) return { kind: "scenario", mode: FARM_PATH, stopped: "stopped", steps: state.steps, hasteAssumed: state.haste, elapsedMs: Math.round(took) };
@@ -375,7 +379,7 @@ export function createEngineClient(options = {}) {
     if (state.done !== null && state.done.stopped === "error") throw new EngineError("internal", "The server could not work this out.");
     if (state.part === null) throw new EngineError("solver", "The calculation ran out of time before it found an answer.");
     const elapsed = state.done === null ? Math.round(took) : state.done.elapsed_ms;
-    return withoutEnvelope(checked(job, request.mode === BEST_SETS ? setMessage(state.part, job.id, elapsed) : slotsMessage(state.part, job.id, elapsed)));
+    return { ...withoutEnvelope(checked(job, request.mode === BEST_SETS ? setMessage(state.part, job.id, elapsed) : slotsMessage(state.part, job.id, elapsed))), ...state.held }; // (the owned items that the service left out come with the result, as they do with Equip now)
   }
 
   async function dispatch(job) {

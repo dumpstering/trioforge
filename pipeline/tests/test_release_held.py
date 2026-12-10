@@ -455,15 +455,15 @@ def test_the_committed_catalog_has_no_held_item_at_wiki_or_strict_level_with_the
     # exactly these items are named, and by what (a fact about the live files: a catalog made again after a patch moves them, and the test says so)
     how = {key: (why.startswith("held by its zones"), "by its era tag" in why, why.endswith("held list of items")) for key, why in found.items()}
     counts = {combination: sum(1 for value in how.values() if value == combination) for combination in sorted(set(how.values()))}
-    assert len(found) == 1690
+    assert len(found) == 1702
     assert counts == {  # (by zones, by era, by key)
-        (False, False, True): 51, (False, True, False): 115, (False, True, True): 3,
-        (True, False, False): 370, (True, False, True): 11, (True, True, False): 1136, (True, True, True): 4,
+        (False, False, True): 47, (False, True, False): 125, (False, True, True): 7,
+        (True, False, False): 364, (True, False, True): 10, (True, True, False): 1144, (True, True, True): 5,
     }  # fmt: skip
-    assert sum(1 for zones, _, _ in how.values() if zones) == 1521 and sum(1 for _, era, _ in how.values() if era) == 1258 and sum(1 for _, _, key in how.values() if key) == 69
+    assert sum(1 for zones, _, _ in how.values() if zones) == 1523 and sum(1 for _, era, _ in how.values() if era) == 1281 and sum(1 for _, _, key in how.values() if key) == 69
     wearables = {item["key"] for item in catalog if WEARABLE & set(item["slots"])}
     by_era_alone = {key for key, value in how.items() if value == (False, True, False)}
-    assert len(by_era_alone & wearables) == 51  # (the 115 that only an era tag holds: 51 of them wearables)
+    assert len(by_era_alone & wearables) == 58  # (the 125 that only an era tag holds: 58 of them wearables)
 
 
 # ---- no file of a release names one ----------------------------------------------------------------------------------------------------------------
@@ -1022,7 +1022,7 @@ def test_the_catalog_gives_the_same_items_to_the_release_check_as_to_the_ladder_
 
 LISTED_ERAS = ("Kunark Era", "Chardok Era", "Chardok Revamp Era")
 #: by era set: the items the release names, the items with a listed tag that it does not name (those have an open source), and how many of those a lift raises (all of them); a fact about the live files
-PINNED_LIFTS = {"K": (1671, 74, 74), "K+E": (1637, 91, 91), "K+E+C": (1637, 91, 91)}
+PINNED_LIFTS = {"K": (1683, 74, 74), "K+E": (1647, 96, 96), "K+E+C": (1647, 96, 96)}
 
 
 @pytest.mark.parametrize(

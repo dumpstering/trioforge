@@ -48,9 +48,10 @@ class AfterAnAdd:
     """The catalog after an accepted report for a wearable of each of the ``kinds``: ``live`` (it becomes strict), ``marked`` (the wiki marks it as gone) and ``closed`` (its zones are
     closed): they stay hidden, with the report outweighed; ``disputed`` (it becomes strict, with a ``conflict-note``). ``items`` holds the item of each kind as the catalog now has it
     (also as ``live``, ``marked``, ``closed`` and ``disputed``), ``keys`` their keys in the order of ``kinds``, ``document`` the catalog, ``path`` the file it was written to and
-    ``folder`` the checkout it was made in (``folder/rules/community-seen.json`` is the list of reports)."""
+    ``folder`` the checkout it was made in (``folder/rules/community-seen.json`` is the list of reports). ``client`` is the folder of client tables whose zone flags the ladder reads: the live ones by default, and
+    the tables the ``base`` catalog was made with when it is not the live catalog (a zone that the live client has opened since is no closed zone of that catalog)."""
 
-    def __init__(self, folder: Path, base: dict[str, Any], kinds: tuple[str, ...] = ("live", "marked", "closed")) -> None:
+    def __init__(self, folder: Path, base: dict[str, Any], kinds: tuple[str, ...] = ("live", "marked", "closed"), client: Path = REPO / "derived" / "client") -> None:
         document = copy.deepcopy(base)
         items = document["items"]
         self.items = {kind: next(item for item in items if KINDS[kind](item)) for kind in kinds}
@@ -63,10 +64,10 @@ class AfterAnAdd:
         self.folder = folder
         self.file = folder / "rules" / "community-seen.json"
         reported = catalog_module.load_community_keys(self.file)
-        client = catalog_module.check_client(REPO / "derived" / "client")
+        zones = catalog_module.check_client(client)
         hand = ladder.load_hand_lists(REPO / "rules" / "hand-lists.json")
         context = ladder.Context(
-            flagged=client.flagged, aliases=ladder.load_aliases(REPO / "rules" / "zone-aliases.json", zone_ids=client.ids), hand=hand,
+            flagged=zones.flagged, aliases=ladder.load_aliases(REPO / "rules" / "zone-aliases.json", zone_ids=zones.ids), hand=hand,
             quests=ladder.QuestTable.from_data(load_strict(REPO / "derived" / "quests.json"), "quests.json"), community_keys=reported,
             out_of_era_names=ladder.out_of_era_names(items, hand), ambiguous_names=ladder.ambiguous_names(items),
         )  # fmt: skip

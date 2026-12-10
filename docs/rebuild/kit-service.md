@@ -203,15 +203,27 @@ JSON over HTTPS. Every answer carries `versions` {`data_release`, `rules_version
 { "type": "done", "stopped": "limit", "steps": 8, "elapsed_ms": 23800 }
 ```
 
+**Held items.** `rules/held.json` keeps items out of every kit until their numbers in the new expansion are known, and a visitor may own any item of the catalog, so an owned item that the list holds is left out of what
+the visitor owns before any solve (Equip now, the farm path, the best sets and Every slot all start from the owned items). The keys that were left out are the field `held` of the first part of the stream
+(`HELD_FIELD` of `service/schema.py`; `step 0` in every mode): `"held": ["w141"]`, each key once, in the order of the owned list, and there only when some were left out, so that every other answer is the answer it was, a page that
+does not read it ignores it and a page that does takes its absence as none. The values are those of the same request without those items. An Every slot request whose `kit` wears a held item is refused (`bad-kit`: a kit wears
+what is owned; the message says the item is held). A candidate is never a held item: the candidates are the items the catalog gives at the level strict or wiki, and the release check holds every held item hidden or disputed there; the service checks the same
+when it starts, and does not start when an item of the list is open to candidates. The kit endpoints are held to the list as well: the value of a kit that came in a link leaves a held item out and tells it
+(the reason `held`, see 7.1), and the best buffs, the rates and the motes, which take the kit as it is, refuse a kit that wears one (`bad-kit`, field `kit`, "An item of the kit is held until its numbers in the new expansion are known.").
+
+The set is `release.held_items` (the function is `trioforge.data.heldset.held_items`, which the image holds and the release module's imports are not), worked out once when the service starts and given to its workers; a list that
+cannot be read (a file that is missing, an item the catalog does not have) stops the start. `TRIOFORGE_SERVICE_HELD` is `list` (when it is not set or empty: the held list of the rules of the tables root) or `none` (nothing is held:
+for a service over invented items, whose catalog the checkout's list does not fit; the image never sets it).
+
 ### 7.1 The kit endpoints
 
 A kit is a visitor's gear: each request is a job of its own (no single flight, no store key), nothing of it is kept or logged, and the limits and the data refuse before a worker is asked. A kit is 22 places in the order of
 `GET /v1/meta` `places` (HEAD, FACE, EAR, EAR, NECK, SHOULDERS, ARMS, BACK, WRIST, WRIST, HANDS, FINGER, FINGER, CHEST, LEGS, FEET, WAIST, RANGE, ANY, ANY, PRIMARY, SECONDARY), each `null` or an item `key@tier` (a tier 0 to 10); an item is
 any wearable item of the catalog, including those outside the trio's pool.
 
-`POST /v1/kit/value`: `want` is one of three. `value` is a kit as a shared link carries it: its setup is read from the hands, and what cannot be worn is left out and told (`unknown`, `slot`, `class`, `race`, `deity`, `hands`, `lore`, in
-that order), so it takes no `setup` and no `weights` and may carry `made_for: "ranged"`, the marker of the Bow setup. `best_buffs` and `rates` take the kit as the page shows it, with the view's `setup` and `weights`, and no left-out rules
-(an item the catalog lacks is the refusal `unknown-item`).
+`POST /v1/kit/value`: `want` is one of three. `value` is a kit as a shared link carries it: its setup is read from the hands, and what cannot be worn is left out and told (`unknown`, `held`, `slot`, `class`, `race`, `deity`, `hands`, `lore`, in
+that order; `held` is an item that the held list keeps out of every kit), so it takes no `setup` and no `weights` and may carry `made_for: "ranged"`, the marker of the Bow setup. `best_buffs` and `rates` take the kit as the page shows it, with the view's `setup` and `weights`, and no left-out rules
+(an item the catalog lacks is the refusal `unknown-item`, and a held item is the refusal `bad-kit`).
 
 ```json
 { "want": "value", "trio": "pal-mnk-ber", "level": 50, "race": "OGR", "role": "tank", "buffs": "group", "evidence": "wiki", "deity": null, "reincarnations": 0, "kit": ["w90001@4", null, "..."] }
@@ -282,7 +294,7 @@ FastAPI and uvicorn; their pins are in `requirements-service.txt`.
 
 `Dockerfile` makes the service an image for Cloud Run (`docker build -t trioforge-service .`). The image holds what the service imports and reads and nothing else: the 70 modules of `pipeline/trioforge/` that
 `trioforge.service.__main__` and `trioforge.service.app` reach through their imports (`scripts/image_files.py` reads them from the source, function-level imports included, and adds the files the engine hash covers, so
-that the hash worked out in the image is the hash of the checkout), `rules/`, `derived/client/`, `derived/catalog.json`, and the 22 packages of `requirements-service.lock` (made with `scripts/lock_hashes.py` from the
+that the hash worked out in the image is the hash of the checkout), `rules/`, `derived/client/`, `derived/catalog.json`, `derived/quests.json` (the held list is read with it), and the 22 packages of `requirements-service.lock` (made with `scripts/lock_hashes.py` from the
 versions the tests run on: the service's and the engine's pins and what they need on Linux, none of the test packages), installed from wheels with `--require-hashes`. The base is `python:3.12-slim` by digest,
 the user is 10001, pip is taken out, and the entry point is `python -m trioforge.service`: no shell, `0.0.0.0:$PORT` (8080 when unset), a clean end on SIGTERM (a connection still open has 4 seconds, then the pool
 is closed and every worker ended: 1.2 seconds in the measurements below with a kit being solved, and 5.5 seconds, exit status 0, with a farm path of eight steps under way, whose connection is cut at the end of the grace).

@@ -642,8 +642,8 @@ def test_the_zone_names_on_the_recorded_pages_are_mapped_or_known_to_be_junk(rea
 
 
 def test_the_flagged_zones_among_the_fixture_names_are_the_ones_the_client_flags(real_aliases, client_zones):
-    live = {"Plane of Hate", "Nagafen's Lair", "The Hole", "Lower Guk", "Plane of Sky", "Plane of Fear", "Najena"}
-    dead = {"Kael Drakkel", "Kael Drakkal", "East Cabilis", "Rujarkian Hills", "The Arena"}
+    live = {"Plane of Hate", "Nagafen's Lair", "The Hole", "Lower Guk", "Plane of Sky", "Plane of Fear", "Najena", "East Cabilis"}  # (East Cabilis is flagged since the client of 2026-12-09)
+    dead = {"Kael Drakkel", "Kael Drakkal", "Rujarkian Hills", "The Arena"}
     for name in live:
         assert any(client_zones[i]["flagged"] for i in real_aliases[zkey(name)]), name
     for name in dead - {"Rujarkian Hills"}:

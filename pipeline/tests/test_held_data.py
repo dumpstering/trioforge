@@ -2,7 +2,7 @@
 
 Every test here states a fact about the LIVE files and says so (see ``held_helpers.py``): when the catalog is made again after a patch, these are the tests that say what has to be held. The list holds the 27
 zones the patched client flags by their ids, whatever name a source uses for them, the era tags whose items are held, and items by their own keys; a key that matches no item of the catalog fails a test, so that a rename is
-seen. The catalog of today is as it would be without the list, item for item.
+seen. The catalog of today is as it would be without the list, item for item; once the client flags the held zones the list only changes the reason an item of them gives, never a level.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from held_helpers import (  # noqa: F401 (the fixtures)
     catalog,
     classified,
     context_of,
+    default_pool,
     flagged_of,
     hand_data_with,
     hand_with,
@@ -34,6 +35,7 @@ from held_helpers import (  # noqa: F401 (the fixtures)
     ladder,
     open_source,
     place_context,
+    same_but_the_held_reason,
     table,
 )
 from held_notes import Worlds, note_problems
@@ -253,16 +255,45 @@ def flagged_ids_reached_by_no_list(aliases, flagged, held) -> list[int]:
     return sorted(zone_id for zone_id in reached & flagged if zone_id not in FLAGGED_BEFORE_THE_PATCH and zone_id not in held.zone_ids)
 
 
+def flag_changes_not_accounted_for(flagged, held) -> tuple[list[int], list[int]]:
+    """``(unflagged, new)``: the pinned ids that the table does not flag, and the ids that it flags that are neither pinned nor held. A table is as the list expects when both are empty: the 80 are flagged, and
+    what is flagged besides them is held, all of the held ids (the table of the patch) or none (the table of today) or any of them."""
+    return sorted(FLAGGED_BEFORE_THE_PATCH - flagged), sorted(flagged - FLAGGED_BEFORE_THE_PATCH - held.zone_ids)
+
+
 def test_every_zone_that_an_alias_reaches_and_the_client_flags_is_one_of_the_80_it_flagged_before_the_patch_or_is_held(held, ladder, table):
-    """A new zone that the client flags and an alias already reaches would be a live source with the numbers of the old game. The 80 are pinned here, and a zone of a patch is held by the list or the
-    test fails: the one reading of the table that says which zones a patch adds."""
-    assert len(FLAGGED_BEFORE_THE_PATCH) == 80 and FLAGGED_BEFORE_THE_PATCH == flagged_of(frozen.ROOT / "derived" / "client" / "zones.json") == frozenset(zone["id"] for zone in table if zone["flagged"])
-    patched = flagged_of(PATCHED_TABLE)
+    """A new zone that the client flags and an alias already reaches would be a live source with the numbers of the old game. The 80 are pinned here (they are the earlier client's flags), and a zone of a patch is
+    held by the list or the test fails: the one reading of the table that says which zones a patch adds. The live table is read against the held ids, so the test holds whichever table the checkout has: today's
+    (the held zones are not flagged) or the patched one (they are); both are also read from their own copies, so that neither passes by being the live one."""
+    earlier = flagged_of(frozen.ROOT / "derived" / "client" / "zones.json")
+    assert len(FLAGGED_BEFORE_THE_PATCH) == 80 and FLAGGED_BEFORE_THE_PATCH == earlier
+    live, patched = frozenset(zone["id"] for zone in table if zone["flagged"]), flagged_of(PATCHED_TABLE)
     assert patched == FLAGGED_BEFORE_THE_PATCH | held.zone_ids  # (the patch flags the 27 held zones and no other)
-    assert flagged_ids_reached_by_no_list(ladder["aliases"], patched, held) == []
-    # (the controls: an alias to a zone that a later client flags and nothing holds is found, and a held one is not)
-    assert flagged_ids_reached_by_no_list({**ladder["aliases"], "new zone": (110,)}, patched | {110}, held) == [110]
-    assert flagged_ids_reached_by_no_list({**ladder["aliases"], "new zone": (110,)}, patched | {110}, ev.HeldLists(zones={**held.zones, 110: "New Zone"})) == []
+    for flagged in (live, earlier, patched):
+        assert flag_changes_not_accounted_for(flagged, held) == ([], [])
+        assert flagged_ids_reached_by_no_list(ladder["aliases"], flagged, held) == []
+    assert live in (earlier, patched)  # (the live table is one of the two: a table that flags some other mix of the held zones is a patch that this test has not been told of)
+    # (the controls: an alias to a zone that a later client flags and nothing holds is found, and a held one is not; a flag that is lost, or a flag that is new, is found whichever table is live)
+    assert flagged_ids_reached_by_no_list({**ladder["aliases"], "new zone": (110,)}, live | {110}, held) == [110]
+    assert flagged_ids_reached_by_no_list({**ladder["aliases"], "new zone": (110,)}, live | {110}, ev.HeldLists(zones={**held.zones, 110: "New Zone"})) == []
+    assert flag_changes_not_accounted_for(live | {110}, held) == ([], [110]) and flag_changes_not_accounted_for(live | {110}, ev.HeldLists(zones={**held.zones, 110: "New Zone"})) == ([], [])
+    assert flag_changes_not_accounted_for(live - {1}, held) == ([1], []) and flag_changes_not_accounted_for(patched - {1, 80}, held) == ([1, 80], [])
+
+
+def test_the_reading_of_the_live_flags_passes_on_a_copy_of_the_checkout_that_holds_the_patched_table_and_fails_on_a_new_flagged_zone_that_an_alias_reaches(held, ladder, tmp_path):
+    """The live table is read from the file ``derived/client/zones.json``; here the file of a copy of the checkout holds the patched table (``fixtures/held-zones/zones.json``), and then the same table with one more
+    flagged row that an alias reaches and the list does not hold."""
+    copy = tmp_path / "client"
+    copy.mkdir()
+    shutil.copyfile(PATCHED_TABLE, copy / "zones.json")
+    rows = load_strict(copy / "zones.json")["zones"]
+    flagged = frozenset(zone["id"] for zone in rows if zone["flagged"])
+    assert flagged == FLAGGED_BEFORE_THE_PATCH | held.zone_ids and flag_changes_not_accounted_for(flagged, held) == ([], [])
+    assert flagged_ids_reached_by_no_list(ladder["aliases"], flagged, held) == []
+    reached = next(zone for zone in rows if not zone["flagged"] and zone["id"] not in held.zone_ids and any(zone["id"] in ids for ids in ladder["aliases"].values()))
+    more = frozenset(zone["id"] for zone in rows if zone["flagged"] or zone is reached)
+    assert flag_changes_not_accounted_for(more, held) == ([], [reached["id"]])
+    assert flagged_ids_reached_by_no_list(ladder["aliases"], more, held) == [reached["id"]]
 
 
 def only_unknown_era_tag(summary) -> bool:
@@ -299,12 +330,61 @@ def test_an_entry_that_matches_no_item_or_names_another_one_is_found(held, catal
     assert stale_entries(gone, catalog) == ["w999999999"] and stale_entries(renamed, catalog) == [key]
 
 
-def test_the_catalog_has_no_held_item_in_the_default_kits_and_the_list_changes_nothing_in_it(catalog, ladder, held, table):
-    """The list is made to act when the other gates open, so the catalog of today is as it would be without it: every item as recorded, with the live zone table and the live hand lists."""
+@pytest.fixture(scope="module")
+def held_set(catalog):
+    """Every item that no kit may hold, as the release check names them (by their zones, their eras and their keys)."""
+    return frozenset(release.held_items(REPO / "rules", REPO / "derived", {"items": catalog}))
+
+
+def what_the_list_does_that_it_must_not(catalog, ladder, held, rows, held_set, hand=None) -> list[str]:
+    """What is wrong with the recorded evidence of ``catalog`` when the ladder is run over it with the zone table ``rows`` (the live one) and the list ``held``: ``[]`` when nothing is.
+
+    The list is made to act when the other gates open. While the client does not flag the held zones the catalog is as it would be without the list, item for item; once it does, the items of those zones say
+    ``held-until-real`` in the place of the reasons their closed zones gave, and that is all that may change: no level moves (an item with an open source keeps its level, an item with none stays out of the kits), and no
+    item that the release check holds is in the default kits, as recorded or as the ladder gives it. ``hand`` is the hand lists the ladder reads (the live ones when none is given)."""
     recorded = {item["key"]: item["evidence"] for item in catalog}
-    flagged, hand = frozenset(zone["id"] for zone in table if zone["flagged"]), ev.HandLists.from_data(ladder["hand"], "this test")
-    assert classified(catalog, ladder, flagged=flagged, hand=hand, held=held) == recorded
-    assert all(recorded[key]["level"] not in ("strict", "wiki") for key in held.items)
+    flagged, hand = frozenset(zone["id"] for zone in rows if zone["flagged"]), hand or ev.HandLists.from_data(ladder["hand"], "this test")
+    given = classified(catalog, ladder, flagged=flagged, hand=hand, held=held)
+    problems = [f"{key} is {recorded[key]['level']} as recorded and {given[key]['level']} with the list" for key in recorded if given[key]["level"] != recorded[key]["level"]]
+    if not same_but_the_held_reason(given, recorded):
+        problems.append("a reason other than the held one changed")
+    problems += [f"{key} is held and recorded as {recorded[key]['level']}" for key in sorted(held_set) if recorded[key]["level"] in ("strict", "wiki")]
+    problems += [f"{key} is held and in the default kits" for key in sorted(held_set & (default_pool(catalog, recorded) | default_pool(catalog, given)))]
+    return problems
+
+
+def test_the_catalog_has_no_held_item_in_the_default_kits_and_the_list_moves_no_level_in_it(catalog, ladder, held, table, held_set):
+    """With the live zone table, whichever it is: today's (the catalog is as it would be without the list) or the patched one (the items of the held zones give another reason, and no more)."""
+    recorded = {item["key"]: item["evidence"] for item in catalog}
+    assert what_the_list_does_that_it_must_not(catalog, ladder, held, table, held_set) == []
+    assert all(recorded[key]["level"] not in ("strict", "wiki") for key in held.items) and len(held_set) > 1000
+    flagged = frozenset(zone["id"] for zone in table if zone["flagged"])
+    if flagged == FLAGGED_BEFORE_THE_PATCH:  # (today's table: the list changes nothing at all)
+        assert classified(catalog, ladder, flagged=flagged, hand=ev.HandLists.from_data(ladder["hand"], "this test"), held=held) == recorded
+
+
+def test_the_same_holds_on_a_copy_of_the_checkout_whose_live_table_is_the_patched_one_and_a_fault_is_found_on_either_table(catalog, ladder, held, held_set, table, tmp_path):
+    """The live table is the file ``derived/client/zones.json``; in a copy of the client folder it is the patched table, which flags the 27 held zones: the check passes there (the items of those zones give the
+    reason ``held-until-real``, 1,000 and more of them); and on either table a fault put in is found: the tags of the expansion read as in era with a list that holds no era and no item (the items of those tags
+    reach the kits), and a catalog that records every held item at wiki."""
+    copy = tmp_path / "client"
+    copy.mkdir()
+    shutil.copyfile(PATCHED_TABLE, copy / "zones.json")
+    patched = load_strict(copy / "zones.json")["zones"]
+    assert frozenset(zone["id"] for zone in patched if zone["flagged"]) == FLAGGED_BEFORE_THE_PATCH | held.zone_ids
+    assert what_the_list_does_that_it_must_not(catalog, ladder, held, patched, held_set) == []
+    hand = ev.HandLists.from_data(ladder["hand"], "this test")
+    flagged = frozenset(zone["id"] for zone in patched if zone["flagged"])
+    before = classified(catalog, ladder, flagged=flagged_of(frozen.ROOT / "derived" / "client" / "zones.json"), hand=hand, held=held)  # (the table before the patch, the live one until the client of 2026-12-09)
+    assert sum(given != before[key] for key, given in classified(catalog, ladder, flagged=flagged, hand=hand, held=held).items()) > 1000, "(the patched table does change the reasons: the check reads it)"
+    opened = hand_with(ladder, era_in=EXPANSION_ERAS + EPIC_ERAS)
+    zones_only = ev.HeldLists(zones=held.zones)
+    planted = [{**item, "evidence": {**item["evidence"], "level": "wiki"}} if item["key"] in held_set else item for item in catalog]
+    for rows in (table, patched):
+        found = what_the_list_does_that_it_must_not(catalog, ladder, zones_only, rows, held_set, hand=opened)
+        assert any(line.endswith(" with the list") for line in found) and any(line.endswith(" is held and in the default kits") for line in found), found[:5]
+        found = what_the_list_does_that_it_must_not(planted, ladder, held, rows, held_set)
+        assert any(" is held and recorded as wiki" in line for line in found) and any(line.endswith(" is held and in the default kits") for line in found), found[:5]
 
 
 # ---- the classification of today is the same with the list and without it ---------------------------------------------------------------------------
@@ -539,15 +619,15 @@ FALSE_NOTES = [
     ("w34294", "Drops in Dreadlands, a held zone. It is on the list because the Warrior Epic Quest, which names it, has its giver in a zone that is open. Only the era tags keep it out today.", "names no tag"),
     ("w214", "Given only by a quest. No zone holds it: only the era tag of the quest or of the item keeps it out of the default kits. A quest of Dreadlands, a held zone, gives it.", "a held zone that is no place of the item"),
     ("w35", "Reward of the Warrior Epic Quest, whose giver stands in Erudin, a zone that is open. Only the era tags Epics Era and EpicQuests Era keep it out of the default kits.", "a zone that is no place of the item is called open"),
-    ("w35", "Reward of the Warrior Epic Quest. With the era tags Epics Era and EpicQuests Era read as in era it stays out of the default kits all the same.", "with the tags in era the item is let in"),
+    ("w41", "Reward of the Warrior Epic Quest. With the era tags Epics Era and EpicQuests Era read as in era it stays out of the default kits all the same.", "with the tags in era the item is let in"),
     ("w35", "Reward of the Warrior Epic Quest. No zone holds it, and once the client flags a zone the zone holds the item.", "the note says a zone holds an item that no zone holds"),
     ("w38", "Reward of the Ranger Epic Quest, whose giver stands in Burning Woods, a held zone. Only the era tag Epics Era keeps it out of the default kits.", "the zone keeps it out whatever the tag"),
     ("w38", "Reward of the Paladin Epic Quest, whose giver stands in Burning Woods, a held zone. With the era tags Epics Era and EpicQuests Era read as in era it stays out of the default kits all the same.", "the item is a reward of another quest"),
     ("w38", "Reward of the Ranger Epic Quest, whose giver stands in The Overthere, a held zone. With the era tags Epics Era and EpicQuests Era read as in era it stays out of the default kits all the same.", "the giver stands in another zone"),
     ("w34294", "Drops in Dreadlands, a held zone, and the Warrior Epic Quest names it, with its giver in Dreadlands, a held zone. With the era tags Kunark Era and Epics Era read as in era that quest lets it into the default kits.", "the quest table puts its giver in East Freeport"),
     ("w16524", "Made by a recipe that is an open source. A quest of East Cabilis, a held zone, names it, and the zone holds it while no source is open: only the item's own era tag keeps it out of the default kits.", "the recipe is open, so the zone does not hold it"),
-    ("w35", "Reward of the Warrior Epic Quest. Only the era tags Epics Era and Velious Era keep it out of the default kits.", "Velious Era is named and not needed"),
-    ("w35", "Reward of the Warrior Epic Quest. Only the era tags Epics Era and EpicQuests Era keep it out of the default kits, and the game changed the class epics.", "EpicQuests Era is named and not needed (Epics Era alone lets it in)"),
+    ("w41", "Reward of the Warrior Epic Quest. Only the era tags Epics Era and Velious Era keep it out of the default kits.", "Velious Era is named and not needed"),
+    ("w41", "Reward of the Warrior Epic Quest. Only the era tags Epics Era and EpicQuests Era keep it out of the default kits, and the game changed the class epics.", "EpicQuests Era is named and not needed (Epics Era alone lets it in)"),
     ("w345", "Reward of the Monk Epic Quest. Only the item's own era tag Velious Era keeps it out of the default kits.", "the item's own tag is EpicQuests Era, and Velious Era is not needed"),
     ("w48943", "Made only by a recipe. No zone holds it: only an ingredient of the new expansion (era tag Kunark Era) keeps it out of the default kits.", "a deity lock keeps it out of the default kits whatever the tag"),
     ("w16476", "Reward of the Necromancer Epic Quest, and it drops in Lake Rathetear, a zone that is open. Only the item's own era tag Epics Era keeps it out of the default kits.", "a note against best-in-slot keeps it out of the default kits whatever the tag"),

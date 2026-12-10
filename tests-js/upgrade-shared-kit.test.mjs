@@ -327,6 +327,37 @@ describe("the value of a shared kit", () => {
     expect(withRing, "the ring in the wrong place counts for nothing").toBe(numberShown());
   });
 
+  it("says why an item that the held list keeps out is not counted, in its row and in the value, and does not call it an item that cannot be worn", async () => {
+    // a remote build's service leaves such an item out of the kit and tells it with the reason "held" (a kit service that holds the list); here an evaluator that does the same stands in for it
+    const keepsOut = async () => ({
+      loadKitBundle,
+      valueOfKit: (args) => {
+        const result = valueOfKit({ ...args, places: args.places.filter((place) => place.slotIndex !== 6) });
+        return { ...result, left: [...result.left, { slotIndex: 6, reason: "held" }] };
+      },
+    });
+    const slots = KIT_SLOTS.map((slot) => (slot[0] === 6 ? [6, 90027, 4] : slot));
+    const { app } = open(fromLink(link({ slots })), { loadEngine: keepsOut });
+    await settled(app);
+    expect($$("#shared-kit-table tbody tr")[6].querySelector(".owned-meta").textContent).toBe("Not counted: held until its numbers in the new expansion are known");
+    expect(text("#shared-kit-value")).toMatch(/ 1 item is held until its numbers in the new expansion are known and is not counted\.$/);
+    expect(text("#shared-kit-value")).not.toContain("cannot be worn");
+    expect($$("#shared-kit-table .owned-meta")).toHaveLength(1);
+  });
+
+  it("counts the items that are held apart from the ones that cannot be worn where the link puts them", async () => {
+    const both = async () => ({
+      loadKitBundle,
+      valueOfKit: (args) => {
+        const result = valueOfKit({ ...args, places: args.places.filter((place) => place.slotIndex !== 6 && place.slotIndex !== 4) });
+        return { ...result, left: [{ slotIndex: 4, reason: "held" }, { slotIndex: 6, reason: "held" }, ...result.left, { slotIndex: 0, reason: "slot" }] };
+      },
+    });
+    const { app } = open(fromLink(link({ slots: KIT_SLOTS })), { loadEngine: both });
+    await settled(app);
+    expect(text("#shared-kit-value")).toMatch(/ 1 item cannot be worn where the link puts it and is not counted\. 2 items are held until their numbers in the new expansion are known and are not counted\.$/);
+  });
+
   it("says why an item in a hand is not counted: a two-hander takes both hands", async () => {
     const slots = [[0, 90001, 4], [20, 80524, 4], [21, 80113, 0]]; // a two-hander in the main hand, a one-hander in the off hand
     const { app } = open(fromLink(link({ slots })));

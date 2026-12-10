@@ -163,7 +163,8 @@ def test_fishing_grubs_are_foraged_in_eight_zones_the_first_written_with_a_label
     found = item("Fishing Grubs")  # [[Freeport|East Freeport]] ... [[West Commonlands]]
     zones = [entry["zone"] for entry in found["sources"]["foraged"]]
     assert len(zones) == 8 and zones[0] == "East Freeport" and zones[-1] == "West Commonlands"
-    assert verdict(found, real_context) == ("wiki", ["live-source:foraged"])
+    assert found["sources"]["sold_by"] == [{"zone": "East Cabilis", "npc": "Klok Foxmyr"}]
+    assert verdict(found, real_context) == ("wiki", ["live-source:foraged", "live-source:vendor"])  # (the vendor stands in East Cabilis, which the client flags since 2026-12-09)
 
 
 def test_morning_dew_is_foraged_in_two_live_zones(real_context):

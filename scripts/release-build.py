@@ -7,7 +7,7 @@
 It builds from the public catalog (``derived/catalog.json``), which must have no strict item: wiki is the one evidence level, and a catalog with a strict item (a
 community report in ``rules/community-seen.json`` made it strict) is refused before the first hour is spent. So is a catalog built without ``--eqlegendstools`` when ``rules/hand-lists.json`` takes the items of a zone from that site (its provenance must name the zone page). It precomputes every trio of the grid at its default scope
 (a pool of worker processes; chunk files and fingerprints stay in ``build/results/``), checks the release (every trio present, none partial, each at its scope; the
-parity suite; a pruning spot check of one random scenario of each trio against the unpruned optimum; the invariants; every bundle against the catalog and through the
+parity suite, held to the browser engine for a release of level 50 made from the frozen rules and to the kit service for any other; a pruning spot check of one random scenario of each trio against the unpruned optimum; the invariants; every bundle against the catalog and through the
 browser's own reader; the exact number of the files of the site), runs the **keyed** privacy scan over everything that ships, packs one ``tar.gz`` into
 ``build/release/``, and writes ``releases/<tag>.json`` (the pointer to commit) and ``reports/results-diff-<tag>.md`` (what changed since the last release, and why)
 into the working tree, uncommitted. The full diff, which names items, is ``build/reports/results-diff-<tag>.json``,
@@ -135,12 +135,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--previous", default="auto", help="the release to compare with: auto (the newest older one whose asset is in build/release/), none, or an asset or folder")
     parser.add_argument(
         "--parity-stride", type=_positive,
-        help="the stride n of the sample of the shard parity: one chunk in n is solved again by the browser engine, from an offset drawn from the snapshot id of the "
+        help="the stride n of the sample of the shard parity: one chunk in n is solved again (by the browser engine, or by the kit service for a release that goes out on it alone), from an offset drawn from the snapshot id of the "
         "release (default and largest allowed: the smallest trio's number of chunks, so that every trio has chunks in the sample; a smaller n is a bigger sample)",
     )  # fmt: skip
     parser.add_argument(
         "--parity-processes", type=_positive, default=max(1, min(12, (os.cpu_count() or 2) // 2)),
-        help="Node processes the shard parity is divided between, each doing its part of all the work, side by side (default: half the cores, at most 12; 1 is one process)",
+        help="processes the shard parity is divided between (Node processes for the browser engine, Python processes for the kit service), each doing its part of all the work, side by side (default: half the cores, at most 12; 1 is one process)",
     )  # fmt: skip
     parser.add_argument("--build-dir", type=Path, help="the build folder (default: build/); it must be git-ignored, or outside every repository")
     parser.add_argument(

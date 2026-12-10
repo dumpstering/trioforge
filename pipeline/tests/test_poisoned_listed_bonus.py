@@ -2,7 +2,7 @@
 
 The rules of the live document do not count a damage bonus that an item page lists (``weapons.listed_bonus``, false): the bonus of a main hand is the formula of the level, the weapon's damage at its tier and its
 delay. The scan of ``test_listed_bonus.py`` reads the package for the places that name the number; this test goes the other way and does not read the code at all. It takes a copy of the live catalog in which the
-listed bonus of EVERY weapon is :data:`POISON` (an absurd number), the 61 weapons that list one and the 1,612 that list none alike, and asks each entry point the same question of the clean catalog and of the poisoned one.
+listed bonus of EVERY weapon is :data:`POISON` (an absurd number), the 64 weapons that list one and the 1,615 that list none alike, and asks each entry point the same question of the clean catalog and of the poisoned one.
 Under the live rules the two answers must be the same; under the frozen rules (a document in which a listed bonus counts) the same poison must change the answer at every entry point, which shows that the poison
 reaches the code and that a test that finds nothing is not a test that looks at nothing.
 
@@ -84,7 +84,7 @@ def catalogs(tmp_path_factory):
         path = folder / f"{name}.json"
         path.write_text(json.dumps(document), encoding="utf-8")
         made[name] = SimpleNamespace(document=document, path=path, weapons=[item for item in document["items"] if item.get("weapon")])
-    assert len(made["clean"].weapons) == 1673 and sum(1 for item in made["clean"].weapons if item["weapon"].get("bonus")) == 61  # (the real catalog: 61 list a bonus, the rest list none)
+    assert len(made["clean"].weapons) == 1679 and sum(1 for item in made["clean"].weapons if item["weapon"].get("bonus")) == 64  # (the real catalog: 64 list a bonus, the rest list none)
     assert all(item["weapon"]["bonus"] == POISON for item in made["poison"].weapons)
     return made
 

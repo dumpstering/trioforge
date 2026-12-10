@@ -245,6 +245,8 @@ NOT_HASHED = {
     "not computed in a chunk",
     "trioforge.precompute.release": "the PC release build: a pool of runs, the checks of finished result files, the privacy scan and the outputs; "
     "not computed in a chunk",
+    "trioforge.precompute.service_parity": "the release check of a release that the kit service answers: it asks the service again for each sampled "
+    "view of the finished shards and compares; it writes nothing and is not computed in a chunk",
 }
 
 

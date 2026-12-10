@@ -1,5 +1,5 @@
 {
- "provenance": {"inputs":[{"file":"spells_us.txt","sha256":"4441b42bbe8018da870c538e59234f8a517ff974201ec6583f2a37c17281f71b","date":"2026-11-16"}],"generator":"trioforge.effects.derive 0.0.1","generated":"2026-11-24"},
+ "provenance": {"inputs":[{"file":"spells_us.txt","sha256":"266649337ac9250f24b49a38a795ac59c1687c483be088538e4a1596c56fad40","date":"2026-12-08"}],"generator":"trioforge.effects.derive 0.0.1","generated":"2026-12-09"},
  "cap": 50,
  "catalog_names": [
   "Affliction Efficiency I",
@@ -1327,6 +1327,7 @@
   {"id":1897,"name":"","cast_ms":6000,"mana":200,"dur":[0,0],"ben":1,"res":0,"tgt":6,"sk":5,"lv":{"CLR":29},"fx":[[1,32,22551,1,100,0]]},
   {"id":1898,"name":"","cast_ms":6000,"mana":200,"dur":[0,0],"ben":1,"res":0,"tgt":6,"sk":5,"lv":{"CLR":29},"fx":[[1,32,22554,1,100,0]]},
   {"id":1899,"name":"","cast_ms":6000,"mana":200,"dur":[0,0],"ben":1,"res":0,"tgt":6,"sk":5,"lv":{"WIZ":26},"fx":[[1,32,22552,1,100,0]]},
+  {"id":1936,"name":"","cast_ms":8000,"mana":500,"dur":[0,0],"ben":1,"res":0,"tgt":6,"sk":14,"lv":{"MAG":50},"fx":[[1,33,1,0,100,0]]},
   {"id":1944,"name":"","cast_ms":5000,"mana":500,"dur":[0,0],"ben":1,"res":0,"tgt":6,"sk":14,"lv":{"MAG":45},"fx":[[1,32,28034,1,100,0]]},
   {"id":2014,"name":"","cast_ms":6100,"mana":210,"dur":[0,0],"ben":0,"res":2,"tgt":5,"sk":24,"lv":{"NEC":42},"fx":[[1,0,-450,0,102,500],[3,21,1000,500,100,55]]},
   {"id":2019,"name":"Thunder Strike","cast_ms":0,"mana":0,"dur":[0,0],"ben":0,"res":1,"tgt":5,"sk":24,"lv":{},"fx":[[1,0,-160,0,104,263],[2,21,1000,500,100,0]]},
@@ -2159,6 +2160,7 @@
   {"id":74092,"name":"Improved Vampirism II","cast_ms":0,"mana":0,"dur":[3,1950],"ben":1,"res":0,"tgt":6,"sk":14,"lv":{},"fx":[[1,124,1,25,100,0],[2,134,44,5,100,0],[3,137,0,0,100,0],[4,141,1,0,100,0],[5,138,0,0,100,0],[6,136,13,0,100,0]]},
   {"id":74093,"name":"Improved Vampirism III","cast_ms":0,"mana":0,"dur":[3,1950],"ben":1,"res":0,"tgt":6,"sk":14,"lv":{},"fx":[[1,124,1,25,100,0],[2,134,60,5,100,0],[3,137,0,0,100,0],[4,141,1,0,100,0],[5,138,0,0,100,0],[6,136,13,0,100,0]]},
   {"id":74094,"name":"Heritage of Mistmoore","cast_ms":0,"mana":0,"dur":[3,100],"ben":1,"res":0,"tgt":6,"sk":52,"lv":{},"fx":[[1,0,1,0,0,1],[2,15,1,0,0,1],[3,50,-10,0,0,10],[4,46,-15,0,0,15]]},
-  {"id":74145,"name":"Illusion: Half Dark Elf","cast_ms":3000,"mana":30,"dur":[3,360],"ben":1,"res":0,"tgt":6,"sk":18,"lv":{"ENC":10},"fx":[[1,58,994,0,100,0]]}
+  {"id":74145,"name":"Illusion: Half Dark Elf","cast_ms":3000,"mana":30,"dur":[3,360],"ben":1,"res":0,"tgt":6,"sk":18,"lv":{"ENC":10},"fx":[[1,58,994,0,100,0]]},
+  {"id":74152,"name":"Mana Convert","cast_ms":3000,"mana":0,"dur":[0,0],"ben":1,"res":0,"tgt":6,"sk":52,"lv":{},"fx":[[1,560,200,100,100,21]]}
  ]
 }

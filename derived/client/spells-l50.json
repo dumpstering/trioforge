@@ -1,5 +1,5 @@
 {
- "provenance": {"inputs":[{"file":"spells_us.txt","sha256":"4441b42bbe8018da870c538e59234f8a517ff974201ec6583f2a37c17281f71b","date":"2026-11-16"}],"generator":"trioforge.sources.client_spells 0.0.1","generated":"2026-11-24"},
+ "provenance": {"inputs":[{"file":"spells_us.txt","sha256":"266649337ac9250f24b49a38a795ac59c1687c483be088538e4a1596c56fad40","date":"2026-12-08"}],"generator":"trioforge.sources.client_spells 0.0.1","generated":"2026-12-09"},
  "level": 50,
  "unknown_formulas": {"1001":1,"1002":1},
  "spells": [

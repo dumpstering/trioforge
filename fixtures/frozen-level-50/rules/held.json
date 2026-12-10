@@ -1,0 +1,9 @@
+{
+ "version": "2026-11-19",
+ "notes": [
+  "The held list of the level-50 world: it holds nothing. The zones, eras and items that the live rules/held.json keeps out of every kit belong to the expansion that came after this world was frozen, so none of them is held here."
+ ],
+ "zones": [],
+ "eras": [],
+ "items": []
+}

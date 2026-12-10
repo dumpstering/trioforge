@@ -39,6 +39,7 @@ from trioforge.model.buffs import ALL_BUFF_SETS, HASTE_SUFFIX
 
 __all__ = [
     "CODES",
+    "HELD_FIELD",
     "STATUS",
     "WORDS",
     "Answer",
@@ -105,6 +106,10 @@ KIT_WANTS = ("value", "best_buffs", "rates")
 MAX_MOTES = 2**53 - 1
 #: the sentence of a bad kit of the kit endpoints, which is not the one of Every slot (the code ``bad-kit`` has that one in :data:`WORDS`: a kit of owned items with the ids of its buffs)
 KIT_WORDS = f"The kit is {KIT_PLACES} places, each empty or an item as key@tier (a tier from 0 to 10)."
+#: the field of the first part of an Upgrade stream (Equip now, step 0, in every mode) that names the owned items the service left out because the held list keeps them out of every kit (``rules/held.json``): their item
+#: keys (``w1234``, no tier), each once, in the order of the owned list. It is there only when some were left out, so that every answer that left nothing out is the answer it was; a page that does not know it ignores it,
+#: and a page that knows it takes its absence as none (a service that is older). The owned items named are not in the answer's kit, and count toward no value
+HELD_FIELD = "held"
 KIT_VIEW = ("trio", "level", "race", "role", "buffs", "evidence", "kit", "deity", "reincarnations", "expect_release")
 KIT_FIELDS = {
     "value": ("want", *KIT_VIEW, "made_for"),

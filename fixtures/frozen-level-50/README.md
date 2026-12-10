@@ -3,6 +3,7 @@
 This folder is a committed copy of the rules and the client tables as they were when the game's level cap was 50 (rules version 2026-11-19, data release data-2026-11-24):
 
 - `rules/rules.json` and `rules/races.json`,
+- `rules/held.json`, the held list of the world: it holds nothing (the items the live list keeps out of every kit belong to the expansion that came after this world was frozen), and the kit service, which reads the held list of its tables root, can answer for this world,
 - every file of `derived/client/`,
 - `derived/catalog.json`, the item catalog (data release data-2026-11-24), which the committed fixtures that name items were made from,
 - `derived/racials.json`, the racial abilities of the races as the race cards of a trio page show them (the site build's `--racials`).

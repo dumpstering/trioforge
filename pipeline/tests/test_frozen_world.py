@@ -17,6 +17,7 @@ from trioforge.model import tables as tables_module
 PINS = {
     "rules/rules.json": "e8d71267d2330195c4c116a07be215e92452fdbaa1d7cdb809a1c03687afefaa",
     "rules/races.json": "910e4abbe80dfb0bc969986cd6de6da697d8f8154238038e1e54d91f89e3736c",
+    "rules/held.json": "4b1918f96fb194fced44d258c37bd490524b380d8ec5d9555993e748c1896d87",
     "derived/catalog.json": "65b18344a10c953c227f5bd0f72b4fdc569361b077c99be0bc6567b99f699f0b",
     "derived/racials.json": "1568154a3b6ca75526bbc8178188a0ff775634debbfd4e765b51afb0bf2b5506",
     "derived/client/acmitigation.json": "8ffc41b4ff258da8c81b0062a31abeeda000e789e7ec563e3cf26d9e2019ccd4",

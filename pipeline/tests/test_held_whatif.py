@@ -92,7 +92,6 @@ EXTRA_K_E = {
     "Kithicor Forest": ["w43102"],
     "Lavastorm Mountains": ["w43926"],
     "Nektulos Forest": ["w16509"],
-    "Plane of Hate": ["w53231"],
     "Rathe Mountains": ["w43457"],
     "Steamfont Mountains": ["w600", "w602", "w43055", "w43057"],
     "The Hole": ["w52915"],
@@ -116,7 +115,6 @@ EXTRA_K_E_C = {
     "Kithicor Forest": ["w43102"],
     "Lavastorm Mountains": ["w43926"],
     "Nektulos Forest": ["w16509"],
-    "Plane of Hate": ["w53231"],
     "Rathe Mountains": ["w43457"],
     "Steamfont Mountains": ["w600", "w602", "w43055", "w43057"],
     "The Hole": ["w52915"],
@@ -124,6 +122,7 @@ EXTRA_K_E_C = {
 }
 
 
+# (w53231, the Book of Souls, is in none of the EXTRA_* since the wiki page of 2026-12-09 gives it the era tag Classic Era in the place of EpicQuests Era: it is at the level wiki today)
 PINS = {
     "the expansion's tag": (EXPANSION_ERAS, POOL_K, EXTRA_K),
     "the expansion's tag and the epic tags": (EXPANSION_ERAS + EPIC_ERAS, POOL_K_E, EXTRA_K_E),

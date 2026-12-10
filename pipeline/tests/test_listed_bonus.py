@@ -796,12 +796,13 @@ def test_the_exchange_check_of_a_kit_with_the_zweihander_in_the_main_hand_values
     assert rates.value(kit) != float(rates._evaluate(kit, other).F)
 
 def test_the_changelog_counts_the_weapons_that_list_a_bonus_as_the_decision_log_does_and_the_count_is_the_catalogs():
-    """61 records of the catalog list a bonus, and one of them has no damage (it is never scored): the 60 are the weapons with a damage and a delay."""
+    """61 records of the catalog list a bonus, and one of them has no damage (it is never scored): the 60 are the weapons with a damage and a delay. The counts are those of the catalog the entries were written on,
+    the frozen one (the catalog of 2026-12-09 has 64 and 63: the entries are history and are not written again with each catalog)."""
     changelog = (REPO / "docs" / "CHANGELOG.md").read_text(encoding="utf-8")
     decisions = (REPO / "docs" / "DECISIONS.md").read_text(encoding="utf-8")
     assert "60 weapons with a damage and a delay list a bonus" in changelog and "60 weapons list a bonus" not in changelog
     assert "60 weapons of the catalog that list a bonus with a damage and a delay" in decisions
-    catalog = json.loads((REPO / "derived" / "catalog.json").read_text(encoding="utf-8"))["items"]
+    catalog = json.loads(frozen.CATALOG.read_text(encoding="utf-8"))["items"]
     listing = [item for item in catalog if item.get("weapon") and item["weapon"].get("bonus")]
     scored = [item for item in listing if item["weapon"].get("dmg") and item["weapon"].get("delay")]
     assert (len(listing), len(scored)) == (61, 60)

@@ -2,7 +2,7 @@
 #
 #   docker build -t trioforge-service .
 #
-# What is in it: the modules of the package that the service imports, rules/, the catalog and the client tables of derived/, and the packages of requirements-service.lock, installed with
+# What is in it: the modules of the package that the service imports, rules/, the catalog, the table of quests (the held list is read with it, when the service starts) and the client tables of derived/, and the packages of requirements-service.lock, installed with
 # --require-hashes. Nothing else (scripts/image_files.py says what, from the code; a test reads the built image's files and fails on anything it does not name). It runs as a user that is not root, with no
 # shell: python -m trioforge.service listens on 0.0.0.0:$PORT (8080 when it is not set) and ends cleanly on SIGTERM.
 
@@ -22,6 +22,7 @@ COPY pipeline/trioforge pipeline/trioforge
 COPY rules rules
 COPY derived/client derived/client
 COPY derived/catalog.json derived/catalog.json
+COPY derived/quests.json derived/quests.json
 RUN python scripts/image_files.py --root /src --copy /app
 
 # 3. the image

@@ -154,6 +154,46 @@ def test_an_item_the_item_table_does_not_have_is_left_out_as_unknown(world):
     assert found.left == ((0, "unknown"),) and found.counted == 1
 
 
+def test_an_item_the_held_list_keeps_out_is_left_out_as_held_and_counts_for_nothing(world):
+    profile, buffset = profile_of(world), world[0].buffsets["group"]
+    given = places(world, (0, "w90001@4"), (13, "w90029@4"), (PRIMARY, "w80988@4"))
+    plain = value_kit(profile, buffset, given)
+    assert plain.left == () and plain.counted == 3
+    found = value_kit(profile, buffset, given, held=frozenset({"w90029"}))
+    assert found.left == ((13, "held"),) and found.counted == 2
+    assert found.F == value_kit(profile, buffset, [pair for pair in given if pair[0] != 13]).F and found.F != plain.F
+    # (the default is that nothing is held, and a key the kit does not wear changes nothing)
+    assert value_kit(profile, buffset, given, held=frozenset({"w90099"})) == plain
+    assert value_kit(profile, buffset, given, held=frozenset()) == plain
+
+
+def test_a_held_item_is_told_as_held_whatever_else_is_wrong_with_it(world):
+    profile, buffset = profile_of(world, race="HUM"), world[0].buffsets["group"]
+    head = SLOT_INSTANCES.index("HEAD")
+    feet = SLOT_INSTANCES.index("FEET")
+    # a chest piece in the head place (slot), a Wizard's cap (class) and a boot of another race: held is the reason of each that the list holds, and the others keep theirs
+    given = places(world, (head, "w90029@4"), (feet, "w90033@4"), (0, "w90040@4"))
+    found = value_kit(profile, buffset, places(world, (head, "w90029@4"), (feet, "w90033@4")), held=frozenset({"w90029", "w90033"}))
+    assert found.left == ((head, "held"), (feet, "held")) and found.counted == 0
+    cap = value_kit(profile, buffset, places(world, (head, "w90040@4")), held=frozenset({"w90040"}))
+    assert cap.left == ((head, "held"),)
+    # (a held two-hander is out before the hands are read: the shield in the off hand then stands, and so does the setup it makes)
+    hands = value_kit(profile, buffset, places(world, (PRIMARY, "w80524@4"), (SECONDARY, "w80583@4")), held=frozenset({"w80524"}))
+    assert hands.left == ((PRIMARY, "held"),) and hands.setup == "1h-shield" and hands.counted == 1
+    # (and the second copy of a Lore item that is held is out as held: the first copy does not become a second)
+    ring, ring2 = SLOT_INSTANCES.index("FINGER"), SLOT_INSTANCES.index("FINGER") + 1
+    lore = value_kit(profile, buffset, places(world, (ring, "w90026@4"), (ring2, "w90026@0")), held=frozenset({"w90026"}))
+    assert lore.left == ((ring, "held"), (ring2, "held")) and lore.counted == 0
+
+
+def test_a_held_bow_is_no_bow_in_a_kit_made_for_the_bow_setup(world):
+    profile, buffset = profile_of(world), world[0].buffsets["own"]
+    bow = places(world, (PRIMARY, "w80988@4"), (SECONDARY, "w80113@0"), (RANGE, "w90038@4"))
+    assert value_kit(profile, buffset, bow, made_for="ranged", offers_bow=True).named
+    held = value_kit(profile, buffset, bow, made_for="ranged", offers_bow=True, held=frozenset({"w90038"}))
+    assert (held.setup, held.named, held.left) == ("dw", False, ((RANGE, "held"),))
+
+
 def test_the_second_copy_of_a_lore_item_is_left_out_and_a_hand_that_was_refused_does_not_make_the_first_copy_a_second(world):
     ring, ring2 = SLOT_INSTANCES.index("FINGER"), SLOT_INSTANCES.index("FINGER") + 1
     found = value_kit(profile_of(world), world[0].buffsets["own"], places(world, (ring, "w90026@4"), (ring2, "w90026@0")))
@@ -307,4 +347,4 @@ def test_the_rate_of_a_stat_the_weights_give_no_value_is_nothing(world):
 def test_the_module_has_what_the_service_reads():
     assert kitvalue.__all__ == ["BUFF_SEARCH_LIMIT", "BuffSearch", "KitValue", "Rates", "best_buffs", "hands_of", "rates_of", "reason_of", "value_kit"]
     assert BUFF_SEARCH_LIMIT == 6000
-    assert {name for name in itertools.chain(kitvalue.LEFT_REASONS)} == {"unknown", "slot", "class", "race", "deity", "hands", "lore"}
+    assert {name for name in itertools.chain(kitvalue.LEFT_REASONS)} == {"unknown", "held", "slot", "class", "race", "deity", "hands", "lore"}

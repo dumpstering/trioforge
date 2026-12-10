@@ -63,14 +63,22 @@ def test_the_hash_does_not_read_the_line_endings(tmp_path):
 
 
 def test_the_tables_the_engine_reads_are_the_tables_the_hash_covers(tmp_path):
-    """An engine given another root of tables has the hash of that root's rules and client tables."""
+    """An engine given another root of tables has the hash of that root's rules, client tables and quest table."""
     import shutil
 
     other = tmp_path / "tables"
     for folder in ("rules", "derived/client"):
         shutil.copytree(REPO / folder, other / folder)
+    shutil.copyfile(REPO / "derived" / "quests.json", other / "derived" / "quests.json")
     same = engine_module.compute_engine_hash(other)
     assert same == engine_module.compute_engine_hash()
     target = other / "rules" / "rules.json"
     target.write_bytes(target.read_bytes() + b"\n")
     assert engine_module.compute_engine_hash(other) != same
+    target.write_bytes(target.read_bytes()[:-1])
+    assert engine_module.compute_engine_hash(other) == same
+    quests = other / "derived" / "quests.json"
+    quests.write_bytes(quests.read_bytes() + b"\n")
+    assert engine_module.compute_engine_hash(other) != same, "the held list is read with the quest table: an answer that leaves out a held item depends on it"
+    quests.unlink()
+    assert engine_module.compute_engine_hash(other) != same, "a root with no quest table is another root"

@@ -209,7 +209,7 @@ def test_a_trios_own_buffs_at_level_55_with_a_learn_limit_of_50_are_the_level_50
         assert [buff.id for buff in known] == [buff.id for buff in at_50]  # (the spells of level 50)
         counts[name] = (len(at_50), len(known), len(full))
         assert len(full) > len(known)
-    assert counts == {"CLR-DRU-SHM": (98, 98, 116), "PAL-MNK-BER": (21, 21, 24), "SHD-CLR-SHM": (76, 76, 91)}
+    assert counts == {"CLR-DRU-SHM": (98, 98, 117), "PAL-MNK-BER": (21, 21, 24), "SHD-CLR-SHM": (76, 76, 92)}  # (the 35 spell records of level 55 that the client of 2026-12-09 changed bring one more own buff to each of these two trios)
 
 
 def test_the_level_50_spells_have_their_level_55_values_under_the_rule(known55, file50):

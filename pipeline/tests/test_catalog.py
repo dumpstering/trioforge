@@ -214,7 +214,7 @@ def test_the_provenance_names_every_input_with_its_hash_and_date(tmp_path, quest
     assert by_file["rules/held.json"]["hash_of"] == "zone ids, era tags, item keys and seals" and by_file["rules/held.json"]["date"] == read_json(held_file)["version"]
     assert all("hash_of" not in record for name, record in by_file.items() if name != "rules/held.json")
     assert by_file["derived/client/zones.json"]["sha256"] == hashlib.sha256((CLIENT / "zones.json").read_bytes()).hexdigest()
-    assert by_file["derived/client/zones.json"]["date"] == "2026-11-09"  # the date of ZoneNames.txt, the patch
+    assert by_file["derived/client/zones.json"]["date"] == "2026-12-01"  # the date of ZoneNames.txt (2026-11-09 until the client of 2026-12-09)
     assert by_file["rules/hand-lists.json"]["sha256"] == hashlib.sha256((RULES / "hand-lists.json").read_bytes()).hexdigest()
     assert by_file["derived/quests.json"]["date"] == "2026-10-11"
     assert by_file["https://eqlwiki.com/index.php?title=Category:Items"]["date"] == DATE
@@ -1530,6 +1530,7 @@ HIDDEN_CODES = {
     "removed-by-patch",
     "removed-by-research",
     "zone-unreleased",
+    "held-until-real",  # (the items of the expansion's zones, which the client flags since 2026-12-09 and the held list holds)
     "zones-unmapped",
     "zones-not-in-eql",
     "out-of-era",

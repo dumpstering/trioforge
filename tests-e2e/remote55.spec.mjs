@@ -246,7 +246,8 @@ async function elsewhere({ release, rules }) {
     document.version = rules;
     writeFileSync(rulesPath, JSON.stringify(document));
   }
-  const service = await startService({ root: ROOT, catalog: catalogPath, workers: 1, queue: 4, tablesRoot });
+  // (a copy of the checkout's rules over the invented catalog is the checkout's own rules over it, which the held list does not name: it holds nothing, as the world's service does; a copy of the frozen root keeps its own list)
+  const service = await startService({ root: ROOT, catalog: catalogPath, workers: 1, queue: 4, tablesRoot, held: world.tablesRoot === "" ? "none" : "list" });
   try {
     const server = await serveRemote({ dist: world.dist, service: service.origin });
     return { origin: server.origin, service, close: () => endElsewhere({ server, service, folder }) }; // (the service is stopped and the folder removed whatever closing the server does)

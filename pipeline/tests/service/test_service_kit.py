@@ -125,6 +125,56 @@ def test_the_service_keeps_nothing_of_a_kit(kit_engine):
     assert set(vars(kit_engine)) == before and kit_engine.loaded_trios() == trios
 
 
+# ---- the held list --------------------------------------------------------------------------------------------------------------
+
+HELD_WORDS = "An item of the kit is held until its numbers in the new expansion are known."
+HELD_KEY = "w90029"  # (a chest piece of the reference catalog)
+
+
+@pytest.fixture(scope="module")
+def held_engine(tmp_path_factory):
+    """The same engine, told that the chest piece is on the held list (a set that is given is not checked against the catalog's levels)."""
+    path = tmp_path_factory.mktemp("kit-service-held") / "catalog.json"
+    path.write_bytes(json.dumps(reference_catalog(), sort_keys=True, separators=(",", ":")).encode("utf-8"))
+    return Engine(Settings(catalog_path=str(path), tables_root=str(frozen.ROOT), max_trios=8, held_keys=(HELD_KEY,)))
+
+
+def test_a_shared_link_kit_that_holds_a_held_item_is_valued_without_it_and_says_so(kit_engine, held_engine):
+    """The kit of a shared link is a visitor's own, and may name any item of the page's table: a held item is left out of it, with the reason ``held``, and the value is that of the kit without it."""
+    document = {"want": "value", **VIEW, "kit": kit_of(p0="w90001@4", p13=f"{HELD_KEY}@4")}
+    without_it = {"want": "value", **VIEW, "kit": kit_of(p0="w90001@4")}
+    old = kit_engine.kit(document)
+    assert old["left"] == [] and old["counted"] == 2, "(an engine that holds nothing counts it, as the service did)"
+    answer = held_engine.kit(document)
+    assert [(left["index"], left["place"], left["reason"]) for left in answer["left"]] == [(13, "CHEST", "held")]
+    assert answer["counted"] == 1 and answer["F"] != old["F"]
+    plain = held_engine.kit(without_it)
+    assert plain["left"] == [] and answer["F"] == plain["F"] and answer["value"] == plain["value"] and answer["buffs"] == plain["buffs"] and answer["setup"] == plain["setup"]
+    assert answer["haste_assumed"] == plain["haste_assumed"] and answer["exact"] == plain["exact"]
+
+
+def test_a_kit_with_no_held_item_is_answered_as_it_was_by_an_engine_that_holds_a_list(kit_engine, held_engine):
+    values = [request_of(case) for case in CASES if case["ask"] == "value" and not any(name is not None and name.startswith(f"{HELD_KEY}@") for name in case["kit"])][:8]
+    assert len(values) == 8
+    for document in values:
+        assert {**held_engine.kit(document), "elapsed_ms": 0} == {**kit_engine.kit(document), "elapsed_ms": 0}
+
+
+@pytest.mark.parametrize("want", ["best_buffs", "rates"])
+def test_where_the_kit_is_taken_as_it_is_a_held_item_is_a_refusal_in_words_that_say_why(held_engine, want):
+    """The kits of the other endpoints are the ones the page shows (its best buffs, its rates, its order of motes), which are never built of a held item; one that holds one is refused, as an item the catalog lacks is."""
+    document = {"want": want, **VIEW, "setup": "dw", "kit": kit_of(p0="w90001@4", p13=f"{HELD_KEY}@4")}
+    error = refused(held_engine.kit, document, "bad-kit", "kit")
+    assert error.message == HELD_WORDS
+    held_engine.kit({**document, "kit": kit_of(p0="w90001@4")})  # (the same kit without it is answered)
+    assert refused(held_engine.motes, without(document, "want"), "bad-kit", "kit").message == HELD_WORDS
+
+
+def test_a_held_item_that_is_also_not_in_the_catalog_is_still_an_unknown_item(held_engine):
+    document = {"want": "rates", **VIEW, "setup": "dw", "kit": kit_of(p0="w99999@4", p13=f"{HELD_KEY}@4")}
+    refused(held_engine.kit, document, "unknown-item", "kit")
+
+
 # ---- what is refused ------------------------------------------------------------------------------------------------------------
 
 

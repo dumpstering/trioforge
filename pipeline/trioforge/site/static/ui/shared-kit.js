@@ -56,8 +56,11 @@ const SETUP_WORDS = new Map([
   ["stick", "stat stick"],
   ["ranged", "bow"],
 ]);
+/** The note for an item that the held list keeps out of every kit until its numbers in the new expansion are known (the reason "held" of a remote build's service: the default build's evaluator never says it). */
+const HELD = "held until its numbers in the new expansion are known";
 /** Why an item that is on the list is not worn where the link puts it (the reasons of valueOfKit). */
 const REASONS = new Map([
+  ["held", HELD],
   ["slot", "does not fit this place"],
   ["class", "none of this trio's classes can use it"],
   ["race", "this race cannot use it"],
@@ -221,8 +224,10 @@ export function createSharedKit({ doc, win, announce, words, trio, level, payloa
     // (a link that names the setup says it: the bow stands in the range place, which the hands do not show)
     line += ` Weapons: ${setup}, ${result.named === true ? "as the link says" : "read from the kit's hands"}${result.setup === "stick" ? "" : `, at ${result.hasteAssumed}% haste`}.`;
     if (unknownCount > 0) line += ` Excludes ${unknownCount} unknown ${plural(unknownCount, "item", "items")}.`;
-    const other = result.left.length;
+    const kept = result.left.filter((one) => one.reason === "held").length;
+    const other = result.left.length - kept;
     if (other > 0) line += ` ${other} ${plural(other, "item cannot", "items cannot")} be worn where the link puts ${plural(other, "it", "them")} and ${plural(other, "is", "are")} not counted.`;
+    if (kept > 0) line += ` ${kept} ${plural(kept, "item is", "items are")} held until ${plural(kept, "its", "their")} numbers in the new expansion are known and ${plural(kept, "is", "are")} not counted.`;
     if (!result.exact) line += ` ${NOT_EXACT}`;
     value.textContent = line;
     value.hidden = false;
