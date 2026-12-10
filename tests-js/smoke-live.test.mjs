@@ -45,6 +45,7 @@ import {
   releaseMatches,
   run as runCheck,
   sample,
+  serviceOfManifest,
   stampText,
   trioSlugs,
   weekSeed,
@@ -637,6 +638,106 @@ describe("the headers a response must carry", () => {
     });
   });
 
+  describe("of a site built with the server engine (its manifest names a service)", () => {
+    const SCRIPT_HOST = "https://static.cloudflareinsights.com";
+    const DATA_HOST = "https://cloudflareinsights.com";
+    const committed = readFileSync(HEADERS_FILE, "utf8");
+    const plain = expectedHeaders(committed);
+    const policyOf = (options) => expectedHeaders(committed, options)["content-security-policy"];
+    const withoutWasm = (policy) => policy.replace(" 'wasm-unsafe-eval'", "");
+    const live = (policy) => ({ ...RESPONSE, "content-security-policy": policy, "x-content-type-options": plain["x-content-type-options"], "referrer-policy": plain["referrer-policy"] });
+
+    it("takes the engine from the manifest the site serves: a service in it is the server engine, none is the browser's", () => {
+      expect(serviceOfManifest({ version: 2, trios: {} })).toBeNull();
+      expect(serviceOfManifest({ version: 1, highs: {}, worker: {}, wasm: {} })).toBeNull();
+      expect(serviceOfManifest({ version: 2, service: { address: "/v1" } })).toBe("/v1");
+      expect(serviceOfManifest({ service: { address: "https://service.example:8443/v1" } })).toBe("https://service.example:8443/v1");
+    });
+
+    it.each([
+      ["null", null],
+      ["a string", "/v1"],
+      ["a list", ["/v1"]],
+      ["an object with no address", {}],
+      ["an object with another key as well", { address: "/v1", extra: 1 }],
+      ["an address that is not a string", { address: 5 }],
+      ["an address with a trailing slash", { address: "/v1/" }],
+      ["an address with a way up", { address: "/../v1" }],
+      ["an address with a query", { address: "/v1?x=1" }],
+      ["an address of another scheme", { address: "ftp://service.example" }],
+      ["an address with no host", { address: "https://" }],
+    ])("fails, as a problem of the site, a manifest whose service is %s", (_, service) => {
+      expect(() => serviceOfManifest({ service })).toThrow(/the manifest names a service with an address that no build writes/);
+    });
+
+    it("expects the committed policy without 'wasm-unsafe-eval' and with nothing else changed, for a service that is a path of the site", () => {
+      const wanted = expectedHeaders(committed, { service: "/v1" });
+      expect(wanted["content-security-policy"]).toBe(withoutWasm(plain["content-security-policy"]));
+      expect(wanted["content-security-policy"]).toContain("script-src 'self'; connect-src 'self';");
+      expect(wanted["content-security-policy"]).not.toContain("wasm-unsafe-eval");
+      expect(wanted["x-content-type-options"]).toBe(plain["x-content-type-options"]);
+      expect(wanted["referrer-policy"]).toBe(plain["referrer-policy"]);
+      expect(expectedHeaders(committed, { service: null })).toEqual(plain);
+      expect(expectedHeaders(committed, { service: undefined })).toEqual(plain);
+    });
+
+    it("adds the two hosts of the counter to that policy under --analytics, and nothing else", () => {
+      const wanted = policyOf({ analytics: true, service: "/v1" });
+      expect(wanted).toBe(withoutWasm(policyOf({ analytics: true })));
+      expect(wanted).toContain(`script-src 'self' ${SCRIPT_HOST}; connect-src 'self' ${DATA_HOST};`);
+      expect(wanted).not.toContain("wasm-unsafe-eval");
+      expect([...wanted.matchAll(/https:\/\/[a-z.]+/g)].map((match) => match[0])).toEqual([SCRIPT_HOST, DATA_HOST]);
+    });
+
+    it("names the origin of a service on another site in connect-src, before the data host of the counter, as the build does", () => {
+      expect(policyOf({ service: "https://service.example:8443/v1" })).toBe(withoutWasm(plain["content-security-policy"]).replace("connect-src 'self';", "connect-src 'self' https://service.example:8443;"));
+      expect(policyOf({ analytics: true, service: "http://127.0.0.1:8790" })).toContain(`connect-src 'self' http://127.0.0.1:8790 ${DATA_HOST};`);
+      expect(policyOf({ service: "/api/v1" })).toBe(policyOf({ service: "/v1" })); // (a path of the site adds no host)
+    });
+
+    it("passes the policy of a server-engine site in its own mode, and fails it in the browser mode and the browser's in its mode", () => {
+      const remote = live(policyOf({ service: "/v1" }));
+      expect(checkHeaders(remote, expectedHeaders(committed, { service: "/v1" }), { indexable: false, service: "/v1" })).toEqual([]);
+      expect(checkHeaders(remote, plain, { indexable: false })).toEqual(["content-security-policy is not what site/_headers sets"]);
+      const browser = live(plain["content-security-policy"]);
+      expect(checkHeaders(browser, expectedHeaders(committed, { service: "/v1" }), { indexable: false, service: "/v1" })).toEqual([
+        "content-security-policy is not what site/_headers sets with 'wasm-unsafe-eval' left out of script-src (the server engine)",
+      ]);
+      expect(checkHeaders(browser, plain, { indexable: false })).toEqual([]);
+    });
+
+    it("says in its note what the policy was expected to be, for each mix of the engine, the counter and a service on another site", () => {
+      const message = (options) => checkHeaders(live("default-src 'none'"), expectedHeaders(committed, options), { indexable: false, ...options })[0];
+      expect(message({ analytics: true })).toBe("content-security-policy is not what site/_headers sets with the two hosts of the counter added to script-src and connect-src");
+      expect(message({ service: "/v1", analytics: true })).toBe(
+        "content-security-policy is not what site/_headers sets with 'wasm-unsafe-eval' left out of script-src (the server engine) and the two hosts of the counter added to script-src and connect-src",
+      );
+      expect(message({ service: "https://service.example" })).toBe(
+        "content-security-policy is not what site/_headers sets with 'wasm-unsafe-eval' left out of script-src (the server engine) and the origin of its service added to connect-src",
+      );
+    });
+
+    it.each([
+      ["'wasm-unsafe-eval' back in script-src", (policy) => policy.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")],
+      ["unsafe-eval", (policy) => policy.replace("script-src 'self'", "script-src 'self' 'unsafe-eval'")],
+      ["a host in connect-src", (policy) => policy.replace("connect-src 'self'", "connect-src 'self' https://service.example")],
+      ["the counter's hosts, when the check is not told of the counter", (policy) => policy.replace("script-src 'self'", `script-src 'self' ${SCRIPT_HOST}`).replace("connect-src 'self'", `connect-src 'self' ${DATA_HOST}`)],
+    ])("fails a live policy of a server-engine site with %s", (_, change) => {
+      const wanted = expectedHeaders(committed, { service: "/v1" });
+      const bad = change(wanted["content-security-policy"]);
+      expect(bad).not.toBe(wanted["content-security-policy"]);
+      expect(checkHeaders(live(bad), wanted, { indexable: false, service: "/v1" })).toHaveLength(1);
+    });
+
+    it("refuses, as a check that cannot run, a headers file whose policy has no 'wasm-unsafe-eval' to leave out, or has it twice", () => {
+      const without = committed.replace(" 'wasm-unsafe-eval'", "");
+      expect(() => expectedHeaders(without, { service: "/v1" })).toThrow(UsageError);
+      expect(() => expectedHeaders(without, { service: "/v1" })).toThrow(/'wasm-unsafe-eval'/);
+      expect(() => expectedHeaders(committed.replace("connect-src 'self'", "connect-src 'self' 'wasm-unsafe-eval'"), { service: "/v1" })).toThrow(UsageError);
+      expect(expectedHeaders(without)["content-security-policy"]).toBe(withoutWasm(plain["content-security-policy"])); // (the browser's mode has no use for one, and takes any file it takes today)
+    });
+  });
+
   it("reads the real site/_headers: it sets all three", () => {
     const wanted = expectedHeaders(readFileSync(HEADERS_FILE, "utf8"));
     expect(wanted["content-security-policy"]).toContain("default-src 'self'");
@@ -1202,6 +1303,115 @@ describe("main, before a browser is needed", () => {
     const browser = { newContext: async () => context, close: async () => {} };
     return { gotos, launch: async () => browser };
   }
+
+  describe("the engine of the site, which its manifest says and which decides the policy the pages must carry", () => {
+    const committed = readFileSync(HEADERS_FILE, "utf8");
+    const items = { items: [{ id: 1, evidence: { level: "strict" } }] };
+    const manifestOf = (extra) => ({ "/engine-manifest.json": { body: { trios: { "pal-mnk-ber": [55] }, items: { path: "/items.json" }, ...extra } }, "/items.json": { body: items } });
+    const REMOTE = { service: { address: "/v1" } };
+
+    /** A browser that loads nothing and sends every page, the 404 page too, with the headers it is given (the three the check asks for, the robots tag left out: the site is the real one). */
+    function browserSending(headers) {
+      const launched = [];
+      const makePage = () => {
+        let current = "";
+        return {
+          on() {},
+          async goto(url) {
+            current = url;
+            if (url === "about:blank") return null;
+            const status = url.includes("no-such-page") ? 404 : 200;
+            return { status: () => status, headers: () => ({ ...headers, "content-type": "text/html; charset=utf-8" }), text: async () => "<html><body></body></html>", request: () => ({ redirectedFrom: () => null }) };
+          },
+          locator: () => ({ waitFor: async () => {} }),
+          waitForLoadState: async () => {},
+          waitForTimeout: async () => {},
+          evaluate: async (fn) => {
+            if (fn.name === "readPageKind") return current.includes("/trio/") ? "trio" : current.includes("/item/") ? "item" : "notfound";
+            if (fn.name === "readPagePolicies") return { policies: [NOTFOUND_POLICY], first: true, notfound: true };
+            if (fn.name === "readCounterTraces") return { scripts: 0, resources: [] };
+            return null;
+          },
+          url: () => current.split("#")[0],
+          close: async () => {},
+        };
+      };
+      const context = { on() {}, newPage: async () => makePage(), route: async () => {}, close: async () => {} };
+      return { launched, launch: async () => (launched.push(true), { newContext: async () => context, close: async () => {} }) };
+    }
+
+    async function checkEngine(answers, headers, extra = []) {
+      const base = await site(answers);
+      const folder = scratch();
+      const browser = browserSending(headers);
+      const options = parseArgs(["--base", base, "--out", folder, "--indexable", "--trios", "1", "--items", "1", "--settle", "0", "--expect-data", "none", ...extra], new Date("2026-10-18T10:00:03Z"));
+      const result = await runCheck(options, { now: () => new Date("2026-10-18T10:00:03Z"), launch: browser.launch });
+      return { ...result, folder, browsed: browser.launched.length > 0 };
+    }
+    const problems = (result) => result.lines.filter((line) => line.startsWith("- "));
+    const stamped = (result) => existsSync(join(result.folder, "smoke-live.last-run"));
+
+    it.each([[[]], [["--analytics"]]])("passes a site whose manifest names a service when its pages carry the server engine's policy (options: %j)", async (extra) => {
+      const result = await checkEngine(manifestOf(REMOTE), expectedHeaders(committed, { analytics: extra.length > 0, service: "/v1" }), extra);
+      expect(result.lines.slice(0, 1).join()).toMatch(/^smoke-live: ok, 3 pages of /);
+      expect(result.code).toBe(0);
+      expect(stamped(result)).toBe(true);
+    });
+
+    it.each([[[]], [["--analytics"]]])("fails a site whose manifest names a service when its pages carry the browser engine's policy, on every page, and writes no stamp (options: %j)", async (extra) => {
+      const result = await checkEngine(manifestOf(REMOTE), expectedHeaders(committed, { analytics: extra.length > 0 }), extra);
+      expect(result.code).toBe(1);
+      expect(problems(result)).toEqual([
+        "- /trio/pal-mnk-ber/: content-security-policy is not what site/_headers sets with 'wasm-unsafe-eval' left out of script-src (the server engine)" + (extra.length > 0 ? " and the two hosts of the counter added to script-src and connect-src" : ""),
+        "- /item/w1/: content-security-policy is not what site/_headers sets with 'wasm-unsafe-eval' left out of script-src (the server engine)" + (extra.length > 0 ? " and the two hosts of the counter added to script-src and connect-src" : ""),
+        `- ${NOTFOUND_PATH}: content-security-policy is not what site/_headers sets with 'wasm-unsafe-eval' left out of script-src (the server engine)` + (extra.length > 0 ? " and the two hosts of the counter added to script-src and connect-src" : ""),
+      ]);
+      expect(stamped(result)).toBe(false);
+    });
+
+    it.each([[[]], [["--analytics"]]])("fails a site whose manifest names no service when its pages carry the policy of the server engine (options: %j)", async (extra) => {
+      const result = await checkEngine(manifestOf({}), expectedHeaders(committed, { analytics: extra.length > 0, service: "/v1" }), extra);
+      expect(result.code).toBe(1);
+      expect(problems(result)).toHaveLength(3);
+      for (const line of problems(result)) expect(line).toContain("content-security-policy is not what site/_headers sets");
+      expect(stamped(result)).toBe(false);
+    });
+
+    it.each([[[]], [["--analytics"]]])("still passes a site whose manifest names no service when its pages carry the browser engine's policy (options: %j)", async (extra) => {
+      const result = await checkEngine(manifestOf({ version: 1, highs: {}, worker: {}, wasm: {} }), expectedHeaders(committed, { analytics: extra.length > 0 }), extra);
+      expect(result.code).toBe(0);
+      expect(stamped(result)).toBe(true);
+    });
+
+    it("names the origin of a service on another site as the build does, and fails the policy that leaves it out", async () => {
+      const elsewhere = { service: { address: "https://service.example:8443/v1" } };
+      const passed = await checkEngine(manifestOf(elsewhere), expectedHeaders(committed, { service: "https://service.example:8443/v1" }));
+      expect(passed.code).toBe(0);
+      const failed = await checkEngine(manifestOf(elsewhere), expectedHeaders(committed, { service: "/v1" }));
+      expect(failed.code).toBe(1);
+      expect(problems(failed)[0]).toContain("and the origin of its service added to connect-src");
+    });
+
+    it("fails, before a browser is started and with no stamp, a manifest whose service is not an address that a build writes", async () => {
+      const result = await checkEngine(manifestOf({ service: { address: "/v1/" } }), expectedHeaders(committed, { service: "/v1" }));
+      expect(result.code).toBe(1);
+      expect(problems(result)).toEqual(["- the manifest names a service with an address that no build writes"]);
+      expect(result.browsed).toBe(false);
+      expect(stamped(result)).toBe(false);
+    });
+
+    it("cannot run, which is not a problem of the site and starts no browser, when the headers file has no 'wasm-unsafe-eval' to leave out of a server-engine site's policy", async () => {
+      const base = await site(manifestOf(REMOTE));
+      const folder = scratch();
+      writeFileSync(join(folder, "headers.txt"), committed.replace(" 'wasm-unsafe-eval'", ""), "utf8");
+      const browser = browserSending({});
+      const options = parseArgs(["--base", base, "--out", folder, "--headers-file", join(folder, "headers.txt"), "--trios", "1", "--items", "1", "--expect-data", "none"], new Date("2026-10-18T10:00:03Z"));
+      await expect(runCheck(options, { now: () => new Date("2026-10-18T10:00:03Z"), launch: browser.launch })).rejects.toThrow(/'wasm-unsafe-eval'/);
+      await expect(runCheck(options, { now: () => new Date("2026-10-18T10:00:03Z"), launch: browser.launch })).rejects.toBeInstanceOf(UsageError);
+      expect(browser.launched).toEqual([]);
+      expect(existsSync(join(folder, "smoke-live.last-run"))).toBe(false);
+    });
+  });
 
   describe("a counting tag in a page as the server sent it, and the kit link of a counting site (P1)", () => {
     /** A page's HTML as the server sent it (the body of the response to the navigation, which is all that is read of it), with a marker in it when given. */

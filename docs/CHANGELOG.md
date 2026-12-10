@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-10: Level 55
+
+- **Level 55.** The site is now at level 55, with the items of the game as of December 9 (catalog 2026-12-09, 11,467 items) and the game patch of 2026-12-08.
+- **Data release.** [data-2026-12-09](https://github.com/dumpstering/trioforge/releases/tag/data-2026-12-09) is live, and you can download it there.
+- **Kits worked out again.** Every kit is worked out again at level 55.
+- **Spells.** Kits know the spells learned at level 50 or below, with the numbers of a caster of level 55. Spells learned at levels 51 to 55 are not in kits yet.
+- **Changed spells.** In the game's data Yaulp IV is now a permanent cleric self-buff (attack 17, strength 40, armor class 50), and Regrowth and Cantata of Replenishment now also give endurance regeneration. All three are learned above level 50, so no kit counts them yet.
+- **The new expansion.** Its zones, its era tags and its items, the epic items among them, stay out of every kit until their numbers are known.
+- **Upgrade.** An item you own that is held this way is left out, with the note "held until its numbers in the new expansion are known".
+- **On the server.** Kits for your own settings and gear are now worked out on TrioForge's server, not in your browser: no large download, and the page still asks before the first one.
+- **What is sent.** The items and counts you enter are sent for the calculation and are not stored.
+
 ## 2026-12-03: Weapon damage bonus and best haste
 
 - **Best haste.** The kit of a build that swings a weapon (Tank, Melee damage, Archer) always wears the highest worn haste it can use, even when another kit would score higher.

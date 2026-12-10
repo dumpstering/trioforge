@@ -12,7 +12,9 @@
 //     deployed with; --headers-file names another, for a build whose policy was made for it), and X-Robots-Tag is the "noindex" of a preview unless --indexable
 //     says the site is the real one, when it must not be there. A site built with page counts (--analytics-token) has the two hosts of the counter in its policy, and is checked with --analytics:
 //     the policy must then be the committed one plus exactly those two hosts (the script host in script-src, the data host in connect-src), which needs no other file, so the weekly task can say it in
-//     its options (the build also writes that policy into its own _headers, but that folder is not kept);
+//     its options (the build also writes that policy into its own _headers, but that folder is not kept). A site built with the server engine (--engine remote: its /engine-manifest.json names a
+//     "service") loads no WebAssembly, so the policy it sends has no 'wasm-unsafe-eval' in script-src, and has the origin of its service in connect-src when that is another site's: the check reads the engine
+//     from the manifest the site serves, and expects exactly the policy the build writes for it (the committed one with that change, and with the two hosts of the counter under --analytics);
 //   * no counting tag in the page as the server sent it, in either mode: no page of this site has a script tag for the page counter (the page script adds it, to a page opened with no kit link), so a
 //     page whose HTML holds "cloudflareinsights", "data-cf-beacon" or "beacon.min" has had a tag put into it, which the switch of the Cloudflare dashboard for Web Analytics does at the edge (and a counting
 //     site's policy would let it load, on a kit page too). Only the body of the response to the navigation is read, and only when it says it is HTML: the page script's own bundle names the counter's
@@ -73,6 +75,13 @@ const IDLE_CAP_MS = 20_000; // the longest a page is waited for to have an idle 
 const RELEASE_TAG = /^data-\d{4}-\d{2}-\d{2}(-\d+)?$/;
 const POINTER_NAME = /^(data-(\d{4})-(\d{2})-(\d{2})(?:-(\d+))?)\.json$/;
 const SLUG = /^[a-z0-9-]{1,60}$/;
+/** What a site built with the server engine leaves out of script-src (it loads no WebAssembly). */
+const WASM_EVAL = " 'wasm-unsafe-eval'";
+// The addresses of the kit service that a manifest may name, as the build takes them (a path of the site, or the origin of another site with an optional path).
+const SERVICE_SEGMENT = String.raw`(?!\.+(?:/|$))[A-Za-z0-9._~-]+`;
+const SERVICE_HOST = String.raw`https?://[A-Za-z0-9.-]{1,100}(?::[0-9]{1,5})?`;
+const SERVICE_ADDRESS = new RegExp(`^(?:(?:/${SERVICE_SEGMENT})+|${SERVICE_HOST}(?:/${SERVICE_SEGMENT})*)$`);
+const SERVICE_ORIGIN = new RegExp(`^(${SERVICE_HOST})(?:/${SERVICE_SEGMENT})*$`);
 
 export const USAGE = `usage: node scripts/smoke_live.mjs [--base URL] [--indexable] [--expect-data TAG|newest|none] [--releases-dir DIR] [--seed N] [--out DIR]
                                   [--headers-file FILE] [--trios N] [--items N] [--wait SECONDS] [--settle SECONDS] [--pace SECONDS]
@@ -87,7 +96,7 @@ export const USAGE = `usage: node scripts/smoke_live.mjs [--base URL] [--indexab
   --seed N             the seed of the choice of pages (default: the number of the ISO week, such as 202642)
   --out DIR            where the stamp smoke-live.last-run is written when everything passes (default: the folder of the checks, outside every worktree:
                        $TRIOFORGE_CHECKS_DIR, else ~/.local/state/trioforge/checks)
-  --headers-file FILE  the headers the site must send (default: site/_headers)
+  --headers-file FILE  the headers the site must send (default: site/_headers; the policy of a site built with the server engine is that file's with 'wasm-unsafe-eval' left out, as its manifest says)
   --trios N, --items N the number of pages of each kind, 1 to 100 (default ${TRIO_COUNT} and ${ITEM_COUNT}); a check needs at least one of each
   --wait SECONDS       how long a page has to show the theme button (default ${DEFAULT_WAIT_SECONDS})
   --settle SECONDS     how long a page is watched for errors after its network went idle (default ${DEFAULT_SETTLE_SECONDS})
@@ -416,10 +425,46 @@ function withCounterHosts(policy) {
 }
 
 /**
- * The headers every page must carry: the three that site/_headers sets, as it sets them. With `analytics` (a site built with page counts) the policy is the file's plus exactly the two hosts of
- * the counter (:func:`withCounterHosts`), so the check needs no file but the committed one.
+ * The address of the kit service in the manifest of a site built with the server engine (`--engine remote`), or null for a manifest with none, which is the browser engine's. The addresses are the
+ * ones the build writes (a path of the site such as /v1, or the origin of another site with an optional path, no trailing slash and no query: check_service_address of the site build, which a test
+ * holds this reader to); anything else is a problem of the site, which no build wrote.
  */
-export function expectedHeaders(text, { analytics = false } = {}) {
+export function serviceOfManifest(manifest) {
+  if (manifest === null || typeof manifest !== "object" || !Object.hasOwn(manifest, "service")) return null;
+  const { service } = manifest;
+  const address = service !== null && typeof service === "object" && !Array.isArray(service) && Object.keys(service).join() === "address" ? service.address : null;
+  if (typeof address !== "string" || address.length > 100 || !SERVICE_ADDRESS.test(address)) throw new Problem("the manifest names a service with an address that no build writes");
+  return address;
+}
+
+/** The origin of a service address that is not a path of the site (the host the policy has to name), or null for a path. */
+function serviceOrigin(address) {
+  return SERVICE_ORIGIN.exec(address)?.[1] ?? null;
+}
+
+/**
+ * The policy of a site built with the server engine, from the policy of the site built with the browser engine (the committed one, with the two hosts of the counter when it has them): the origin of its
+ * service in connect-src when that is another site's, and no 'wasm-unsafe-eval' in script-src, since that build loads no WebAssembly (the build's _service_csp and _remote_csp, in that order; a test holds
+ * the two to the same policy). Raises UsageError when the policy is not one that can be changed so.
+ */
+function forServerEngine(policy, address) {
+  let wanted = policy;
+  const origin = serviceOrigin(address);
+  if (origin !== null) {
+    const connect = "connect-src 'self'";
+    if (wanted.split(connect).length !== 2) throw new UsageError("the headers file's policy has no connect-src 'self' once, to which the origin of the service can be added");
+    wanted = wanted.replace(connect, `${connect} ${origin}`);
+  }
+  if (wanted.split(WASM_EVAL).length !== 2) throw new UsageError("the headers file's policy has no 'wasm-unsafe-eval' once, which a site built with the server engine leaves out of script-src");
+  return wanted.replace(WASM_EVAL, "");
+}
+
+/**
+ * The headers every page must carry: the three that site/_headers sets, as it sets them. With `analytics` (a site built with page counts) the policy is the file's plus exactly the two hosts of
+ * the counter (:func:`withCounterHosts`), so the check needs no file but the committed one. With `service` (the address that the manifest of a site built with the server engine names: the site
+ * says which engine it was built with) the policy is the one that build writes (:func:`forServerEngine`); null is the browser engine's, which is the committed policy as it is.
+ */
+export function expectedHeaders(text, { analytics = false, service = null } = {}) {
   const block = parseHeaderBlock(text);
   const wanted = {};
   for (const name of ["content-security-policy", "x-content-type-options", "referrer-policy"]) {
@@ -427,7 +472,19 @@ export function expectedHeaders(text, { analytics = false } = {}) {
     wanted[name] = block.get(name);
   }
   if (analytics) wanted["content-security-policy"] = withCounterHosts(wanted["content-security-policy"]);
+  if (service !== null) wanted["content-security-policy"] = forServerEngine(wanted["content-security-policy"], service);
   return wanted;
+}
+
+/** What the policy of a site was expected to be made of, as a clause after "is not what site/_headers sets" (empty for the committed policy as it is). */
+function policyNote({ analytics = false, service = null }) {
+  const parts = [];
+  if (service !== null) {
+    parts.push("'wasm-unsafe-eval' left out of script-src (the server engine)");
+    if (serviceOrigin(service) !== null) parts.push("the origin of its service added to connect-src");
+  }
+  if (analytics) parts.push("the two hosts of the counter added to script-src and connect-src");
+  return parts.length === 0 ? "" : ` with ${parts.join(" and ")}`;
 }
 
 const squeeze = (text) => String(text).replace(/\s+/g, " ").trim();
@@ -436,13 +493,13 @@ const squeeze = (text) => String(text).replace(/\s+/g, " ").trim();
  * What is wrong with the headers of a response, as short sentences: the policy, nosniff and the referrer policy must be what the file says, and X-Robots-Tag must say noindex
  * when the site is a preview and must not when it is the real site (`indexable`). The headers are those of Playwright's `response.headers()`, with lower-case names.
  */
-export function checkHeaders(headers, expected, { indexable, analytics = false }) {
+export function checkHeaders(headers, expected, { indexable, analytics = false, service = null }) {
   const problems = [];
   for (const [name, wanted] of Object.entries(expected)) {
     const got = headers[name];
     if (got === undefined) problems.push(`no ${name} header`);
     else if (squeeze(got).toLowerCase() !== squeeze(wanted).toLowerCase()) {
-      problems.push(`${name} is not what site/_headers sets${analytics && name === "content-security-policy" ? " with the two hosts of the counter added to script-src and connect-src" : ""}`);
+      problems.push(`${name} is not what site/_headers sets${name === "content-security-policy" ? policyNote({ analytics, service }) : ""}`);
     }
   }
   const robots = (headers["x-robots-tag"] ?? "").toLowerCase();
@@ -792,22 +849,25 @@ function failure(options, problems) {
 
 /** The whole check. Returns `{ code, lines }`: 0 and one line when everything passes (the stamp is written), 1 and a short list when not, and raises UsageError when it cannot run. */
 export async function run(options, { now = () => new Date(), launch = launchBrowser } = {}) {
-  let expected;
+  let headersText;
   try {
-    expected = expectedHeaders(readFileSync(options.headersFile, "utf8"), { analytics: options.analytics });
+    headersText = readFileSync(options.headersFile, "utf8");
   } catch (error) {
-    if (error instanceof UsageError) throw error;
     throw new UsageError(`cannot read the headers file ${path.basename(options.headersFile)} (${error.code ?? error.name})`);
   }
+  expectedHeaders(headersText, { analytics: options.analytics }); // (the file is refused here, before anything is asked of the site: the engine of the site is not known yet)
   if (options.expectFrom === "newest") options = { ...options, expectData: newestRelease(options.releasesDir) };
   const pace = makePacer(options.paceSeconds);
   let found;
+  let service;
   try {
     found = await discover(options, pace);
+    service = serviceOfManifest(found.manifest); // (the site says which engine it was built with: the server engine's policy is not the browser engine's)
   } catch (error) {
     if (!(error instanceof Problem)) throw error;
     return { code: 1, lines: failure(options, [error.message]) };
   }
+  const expected = expectedHeaders(headersText, { analytics: options.analytics, service });
   const targets = [
     ...sample(found.trios, options.trios, options.seed).map((slug) => ({ kind: "trio", path: `/trio/${slug}/`, status: 200 })),
     ...sample(found.items, options.items, options.seed + 1).map((key) => ({ kind: "item", path: `/item/${key}/`, status: 200 })),
@@ -820,7 +880,7 @@ export async function run(options, { now = () => new Date(), launch = launchBrow
     const chose = `${plural(trioPages, "trio page", "trio pages")} and ${plural(itemPages, "item page", "item pages")}`;
     return { code: 1, lines: failure(options, [`the check chose ${chose}; it needs at least one of each, or its stamp would say that pages were checked when they were not`]) };
   }
-  options = { ...options, navigationMs: navigationMs(options.paceSeconds) };
+  options = { ...options, navigationMs: navigationMs(options.paceSeconds), service };
   const problems = [];
   if (options.expectData !== null && found.manifest.data_release !== options.expectData) {
     problems.push(`/engine-manifest.json names the data release ${firstLine(found.manifest.data_release ?? "none")}, not ${options.expectData}`);

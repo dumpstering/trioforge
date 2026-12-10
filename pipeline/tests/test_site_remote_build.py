@@ -229,7 +229,48 @@ def test_the_policy_of_a_remote_build_drops_wasm_unsafe_eval_and_the_default_bui
     assert "script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com;" in build.render_headers(text, noindex=False, analytics=True)
 
 
-LOOPBACK = ["http://127.0.0.1:8790", "http://127.0.0.1", "http://127.1.2.3:80/v1", "http://localhost", "http://localhost:8790/v1"]
+def _policy_of(headers: str) -> str:
+    lines = [line.strip() for line in headers.splitlines() if line.strip().startswith("Content-Security-Policy:")]
+    assert len(lines) == 1
+    return lines[0].partition(":")[2].strip()
+
+
+def test_the_smoke_check_expects_the_policy_the_build_writes_for_each_engine_and_reads_the_engine_as_the_build_writes_it(sites) -> None:
+    """scripts/smoke_live.mjs works out the policy of a site by its own transformation of the committed one; this holds it to the build's, for the browser engine and the remote one, with and without page counts and
+    for a service that is a path of the site and for services on another site, so that the two cannot drift."""
+    need_node()
+    text = (REPO / "site" / "_headers").read_text(encoding="utf-8")
+    cases = [(engine, counted, address) for engine in ("browser", "remote") for counted in (False, True) for address in (ACCEPTED if engine == "remote" else [None])]
+    wanted = [
+        _policy_of(build.render_headers(text, noindex=False, analytics=counted, service=address if engine == "remote" else None)) for engine, counted, address in cases
+    ]
+    script = (
+        "import { readFileSync } from 'node:fs';"
+        f"import {{ expectedHeaders, serviceOfManifest }} from {json.dumps((REPO / 'scripts' / 'smoke_live.mjs').as_uri())};"
+        f"const text = readFileSync({json.dumps(str(REPO / 'site' / '_headers'))}, 'utf8');"
+        f"const cases = {json.dumps(cases)};"
+        f"const refused = {json.dumps(REFUSED)};"
+        "const said = (manifest) => { try { return serviceOfManifest(manifest); } catch { return 'refused'; } };"
+        "console.log(JSON.stringify({"
+        "  policies: cases.map(([engine, counted, address]) => expectedHeaders(text, { analytics: counted, service: address })['content-security-policy']),"
+        "  read: cases.map(([engine, counted, address]) => said(address === null ? { version: 2 } : { service: { address } })),"
+        "  refused: refused.map((address) => said({ service: { address } })),"
+        "}));"
+    )
+    done = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True, check=False, cwd=REPO)
+    assert done.returncode == 0, done.stderr
+    found = json.loads(done.stdout)
+    assert found["policies"] == wanted
+    assert found["read"] == [address for _, _, address in cases], "the check reads the address of the service back as the manifest names it, and no service as the browser engine"
+    assert found["refused"] == ["refused"] * len(REFUSED), "the check refuses the addresses that the build refuses"
+    # the policy of the live engine really is what the build wrote into the _headers of a remote site, and the check's policy for it is that
+    assert wanted[cases.index(("remote", False, "/v1"))] == _policy_of((sites["remote"] / "_headers").read_text(encoding="utf-8"))
+    assert wanted[cases.index(("remote", True, "/v1"))] == _policy_of((sites["counted"] / "_headers").read_text(encoding="utf-8"))
+    assert wanted[cases.index(("browser", False, None))] == _policy_of((sites["browser"] / "_headers").read_text(encoding="utf-8"))
+    assert wanted[cases.index(("browser", True, None))] == _policy_of((sites["counted-browser"] / "_headers").read_text(encoding="utf-8"))
+
+
+LOOPBACK = ["http://127.0.0.1:8790","http://127.0.0.1", "http://127.1.2.3:80/v1", "http://localhost", "http://localhost:8790/v1"]
 PLAIN_HTTP = ["http://service.example", "http://service.example:8790/v1", "http://10.0.0.5:8790", "http://0.0.0.0:8790", "http://127.0.0.1.evil.example", "http://localhost.evil.example", "http://128.0.0.1", "http://127.1"]
 
 
