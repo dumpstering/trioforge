@@ -4,20 +4,25 @@ and the writer the release build calls."""
 import dataclasses
 import gzip
 import json
+import re
 import shutil
 from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
 
 import frozen
+import levels
 import pytest
 
+from trioforge import rules as rules_module
 from trioforge.classes import CLASS_CODES
 from trioforge.data import jsonio
 from trioforge.effects import derive, files, judgment, plan
 from trioforge.effects import spells as sp
+from trioforge.model.buffs import TICK_SECONDS
 from trioforge.model.roles import roles_for
 from trioforge.precompute import assemble, release
+from trioforge.sources import client_spells as cs
 from trioforge.sources import client_tables as ct
 
 REPO = Path(__file__).resolve().parents[2]
@@ -95,7 +100,7 @@ def test_the_derived_spells_are_the_class_spells_to_the_cap_and_the_spells_the_w
         spell_line(3, "Firestrike", {}, "1|0|-300|0|100|0"),  # no class gets it, but an item's effect is called this
         spell_line(4, "Nobody", {}, "1|0|-1|0|100|0"),
     )
-    rows = derive.read_rows(path, {"Firestrike"})
+    rows = derive.read_rows(path, {"Firestrike"}, learn_cap=50)
     assert [r["name"] for r in rows] == ["", "Firestrike"]  # only a spell that an item effect names keeps its name
     nuke = rows[0]
     assert nuke["lv"] == {"WIZ": 40} and nuke["fx"] == [[1, 0, -200, 0, 100, 0]] and (nuke["cast_ms"], nuke["mana"], nuke["tgt"], nuke["ben"]) == (2000, 10, 5, 1)
@@ -104,10 +109,10 @@ def test_the_derived_spells_are_the_class_spells_to_the_cap_and_the_spells_the_w
 def test_the_derived_reader_refuses_what_the_spell_reader_refuses(tmp_path, small_files):
     dup = write_spells(tmp_path / "a.txt", spell_line(1, "A", {"WIZ": 1}, "1|0|-1|0|100|0"), spell_line(1, "B", {"WIZ": 1}, "1|0|-1|0|100|0"))
     with pytest.raises(ValueError, match="repeated|twice|again|duplicate|already"):
-        derive.read_rows(dup, set())
+        derive.read_rows(dup, set(), learn_cap=50)
     short = write_spells(tmp_path / "b.txt", spell_line(1, "A", {"WIZ": 1}, "1|0|-1|0|100|0", width=100))
     with pytest.raises(ValueError, match="columns"):
-        derive.read_rows(short, set())
+        derive.read_rows(short, set(), learn_cap=50)
 
 
 def test_effect_names_come_from_wiki_items_only_and_apply_the_aliases():
@@ -128,11 +133,11 @@ def test_generate_writes_the_file_and_keeps_the_date_the_manifest_has_for_the_sa
     (out / "manifest.json").write_text(
         ct.render_json({"generated": "2026-10-14", "inputs": [{"file": "spells_us.txt", "sha256": digest, "date": "2026-10-13"}], "outputs": []}), encoding="utf-8"
     )
-    assert derive.generate(client, out, catalog, "2026-10-24") == "effect-spells.json: 1 spells"
+    assert derive.generate(client, out, catalog, "2026-10-24", frozen.RULES_FILE) == "effect-spells.json: 1 spells"
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["inputs"][0]["date"] == "2026-10-13"  # a copy of the file has a date of its own; the manifest keeps its
     assert [o["file"] for o in manifest["outputs"]] == ["effect-spells.json"]
-    book = sp.SpellBook.load(out / "effect-spells.json", learn_cap=derive.LEARN_CAP)
+    book = sp.SpellBook.load(out / "effect-spells.json", learn_cap=rules_module.learn_limit(frozen.rules()))  # (the learn limit of the frozen rules: the file is made for it)
     assert book.source_sha256 == digest and [r["id"] for r in book.rows] == [1] and book.by_name == {}
 
 
@@ -144,9 +149,180 @@ def test_generate_records_the_effect_names_of_the_catalog_it_was_derived_for(tmp
     items = [{"evidence": {"level": "wiki"}, "effects": [{"name": "Nuke"}, {"name": "Complete Healing"}]}, {"evidence": {"level": "hidden"}, "effects": [{"name": "Secret"}]}]
     catalog.write_text(json.dumps({"items": items}), encoding="utf-8")
     out.mkdir()
-    derive.generate(client, out, catalog, "2026-10-24")
+    derive.generate(client, out, catalog, "2026-10-24", frozen.RULES_FILE)
     assert json.loads((out / "effect-spells.json").read_text(encoding="utf-8"))["catalog_names"] == ["Complete Heal", "Nuke"]
-    assert sp.SpellBook.load(out / "effect-spells.json", learn_cap=derive.LEARN_CAP).derived_for == frozenset({"Complete Heal", "Nuke"})
+    assert sp.SpellBook.load(out / "effect-spells.json", learn_cap=rules_module.learn_limit(frozen.rules())).derived_for == frozenset({"Complete Heal", "Nuke"})
+
+
+def rules_with_learn_limit(folder, limit):
+    """A rules document of the live level (55) in ``folder`` whose learn limit (``level.spell_knowledge``) is ``limit``: the path of the file."""
+    data = levels.data_at_55()
+    next(rule for rule in data["rules"] if rule["id"] == "level.spell_knowledge")["value"] = limit
+    path = folder / f"rules-{limit}.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def test_the_derived_file_is_made_for_the_learn_limit_of_the_rules_it_is_given_and_not_for_a_number_of_its_own(tmp_path, small_files):
+    """The cap of the file and the class spells in it are the learn limit of a rules document (``rules.learn_limit``), whatever the number: the command holds no limit of its own that could be left behind when the rule moves."""
+    client = tmp_path / "client"
+    write_spells(
+        client / "spells_us.txt",
+        spell_line(1, "Early", {"WIZ": 40}, "1|0|-200|0|100|0"),
+        spell_line(2, "Middle", {"WIZ": 52}, "1|0|-200|0|100|0"),
+        spell_line(3, "Last", {"WIZ": 55}, "1|0|-200|0|100|0"),
+        spell_line(4, "Beyond", {"WIZ": 56}, "1|0|-200|0|100|0"),
+    )
+    catalog = tmp_path / "catalog.json"
+    catalog.write_text(json.dumps({"items": []}), encoding="utf-8")
+    assert not hasattr(derive, "LEARN_CAP")
+    for limit, kept in ((50, [1]), (52, [1, 2]), (55, [1, 2, 3])):
+        out = tmp_path / f"out-{limit}"
+        out.mkdir()
+        derive.generate(client, out, catalog, "2026-12-11", rules_with_learn_limit(tmp_path, limit))
+        document = json.loads((out / "effect-spells.json").read_text(encoding="utf-8"))
+        assert document["cap"] == limit and [row["id"] for row in document["spells"]] == kept
+        assert sp.SpellBook.load(out / "effect-spells.json", learn_cap=limit).learn_cap == limit
+        with pytest.raises(ValueError, match="learn"):
+            sp.SpellBook.load(out / "effect-spells.json", learn_cap=limit + 1)
+
+
+def test_the_derive_command_takes_the_rules_it_is_made_for_and_refuses_a_missing_one(tmp_path, small_files, capsys):
+    client, out = tmp_path / "client", tmp_path / "out"
+    write_spells(client / "spells_us.txt", spell_line(1, "Early", {"WIZ": 40}, "1|0|-200|0|100|0"), spell_line(2, "Late", {"WIZ": 54}, "1|0|-200|0|100|0"))
+    catalog = tmp_path / "catalog.json"
+    catalog.write_text(json.dumps({"items": []}), encoding="utf-8")
+    out.mkdir()
+    command = ["--client-dir", str(client), "--out", str(out), "--catalog", str(catalog), "--date", "2026-12-11"]
+    assert derive.main([*command, "--rules", str(rules_with_learn_limit(tmp_path, 53))]) == 0
+    assert json.loads((out / "effect-spells.json").read_text(encoding="utf-8"))["cap"] == 53
+    assert derive.main([*command, "--rules", str(tmp_path / "no-such-rules.json")]) == 2
+    assert "error" in capsys.readouterr().err
+    assert json.loads((out / "effect-spells.json").read_text(encoding="utf-8"))["cap"] == 53  # (a refused run writes nothing)
+
+
+def test_the_committed_spell_file_is_made_for_the_learn_limit_of_the_live_rules():
+    """The live rules say which spells a character knows, and the live effects file is made for that and no other (a run refuses a file of another cap; this is the same check without a run)."""
+    limit = rules_module.learn_limit(rules_module.load())
+    document = json.loads((REPO / "derived" / "client" / "effect-spells.json").read_text(encoding="utf-8"))
+    assert document["cap"] == limit == 55
+    assert sp.SpellBook.load(REPO / "derived" / "client" / "effect-spells.json", learn_cap=limit).learn_cap == limit
+    assert all(row["name"] or min(row["lv"].values()) <= limit for row in document["spells"])  # (a row kept only for its class is learned at the limit or below; the others are kept for the name an item effect calls them by)
+    assert any(51 <= min(row["lv"].values()) <= 55 and not row["name"] for row in document["spells"] if row["lv"])  # (and the spells learned at 51 to 55 are in it)
+
+
+#: the four developer test spells (names that start with BetaTestSpell) that a class learns at level 55 or below in the client text of 2026-12-08: Test Heal 20k, 3k, 10k and 8k, Cleric 51
+DEVELOPER_TEST_IDS = [4165, 4166, 4167, 4168]
+
+
+def test_a_developer_test_spell_is_no_class_spell_of_the_derived_file_whatever_its_level(tmp_path, small_files):
+    """The client's developers keep spells to try things out (the name starts with BetaTestSpell): no player learns one, and a Cleric heal of 20,000 among the class spells would be what the layer measures the late spells and the best heal by."""
+    path = write_spells(
+        tmp_path / "spells_us.txt",
+        spell_line(1, "Nuke", {"WIZ": 40}, "1|0|-200|0|100|0"),
+        spell_line(2, "BetaTestSpell01 Test Heal 20k Group 199990010 Subgroup 0", {"CLR": 51}, "1|0|20000|0|100|0"),
+        spell_line(3, "BetaTestSpell02 Test Heal 3k Group 199990010 Subgroup 1", {"CLR": 40}, "1|0|3000|0|100|0"),
+        spell_line(4, "Test Heal", {"CLR": 51}, "1|0|1000|0|100|0"),  # (a name with a test word in it is a spell: only the client's own prefix is the mark)
+    )
+    for learn_cap, kept in ((50, [1]), (55, [1, 4])):
+        assert [row["id"] for row in derive.read_rows(path, set(), learn_cap=learn_cap)] == kept, learn_cap
+    assert [row["id"] for row in derive.read_rows(path, {"BetaTestSpell01 Test Heal 20k Group 199990010 Subgroup 0"}, learn_cap=55)] == [1, 4]  # (not even by the name an item effect calls it)
+
+
+def test_the_committed_files_hold_no_developer_test_spell():
+    for name in ("effect-spells.json", "spells-l50.json", "spells-l55.json"):
+        document = json.loads((REPO / "derived" / "client" / name).read_text(encoding="utf-8"))
+        assert not {row["id"] for row in document["spells"]} & set(DEVELOPER_TEST_IDS), name
+
+
+CLIENT_DIR = ct.resolve_client_dir()
+
+
+@pytest.mark.client
+@pytest.mark.skipif(CLIENT_DIR is None or not (CLIENT_DIR / "spells_us.txt").is_file(), reason="EverQuest Legends client folder not found")
+def test_the_committed_spell_file_is_what_the_command_makes_from_the_client_text_under_the_live_rules(tmp_path):
+    """On a computer that has the client: the command, run on the spell text the manifest names and the live rules and catalog, writes the rows, the cap and the names the committed file has (a rule that moved without the file, or the other way, shows here)."""
+    live = REPO / "derived" / "client"
+    recorded = next(i["sha256"] for i in json.loads((live / "manifest.json").read_text(encoding="utf-8"))["inputs"] if i["file"] == "spells_us.txt")
+    if ct.input_record(CLIENT_DIR, "spells_us.txt")["sha256"] != recorded:
+        pytest.skip("the spell text of this client is not the one the committed file was made from")
+    out = tmp_path / "out"
+    shutil.copytree(live, out)
+    derive.generate(CLIENT_DIR, out, REPO / "derived" / "catalog.json", "2026-12-11", REPO / "rules" / "rules.json")
+    made = json.loads((out / "effect-spells.json").read_text(encoding="utf-8"))
+    committed = json.loads((live / "effect-spells.json").read_text(encoding="utf-8"))
+    assert made["cap"] == committed["cap"] == rules_module.learn_limit(rules_module.load())
+    assert made["spells"] == committed["spells"] and made["catalog_names"] == committed["catalog_names"]
+
+
+def client_text_rows():
+    """Every spell row of the client's spell text as ``(id, name, {class: level}, fields)``: a class level of 255 or more means the class does not get it (the reader of ``derive`` reads the same columns)."""
+    rows = []
+    for _, text in ct.read_lines(CLIENT_DIR / "spells_us.txt"):
+        fields = text.split("^")
+        if len(fields) < cs.MIN_FIELDS or not fields[0].isdigit():
+            continue
+        learned = {code: int(float(fields[cs.FIRST_CLASS_LEVEL + at] or 0)) for at, code in enumerate(CLASS_CODES)}
+        rows.append((int(fields[0]), fields[cs.NAME], {code: level for code, level in learned.items() if 0 < level < 255}, fields))
+    return rows
+
+
+def client_text_is_the_committed_one():
+    manifest = json.loads((REPO / "derived" / "client" / "manifest.json").read_text(encoding="utf-8"))
+    recorded = next(i["sha256"] for i in manifest["inputs"] if i["file"] == "spells_us.txt")
+    return ct.input_record(CLIENT_DIR, "spells_us.txt")["sha256"] == recorded
+
+
+@pytest.mark.client
+@pytest.mark.skipif(CLIENT_DIR is None or not (CLIENT_DIR / "spells_us.txt").is_file(), reason="EverQuest Legends client folder not found")
+def test_the_client_text_has_four_developer_test_spells_that_a_class_learns_by_level_55_and_the_rule_leaves_out_exactly_those():
+    """The whole spell text: the rows a class learns at 55 or below whose name starts with BetaTestSpell are the four heals (Cleric 51), and no other row learned by 55 has a name that says test or beta, so the one prefix
+    is the whole mark; none of the four is in a committed file."""
+    if not client_text_is_the_committed_one():
+        pytest.skip("the spell text of this client is not the one the committed files were made from")
+    rows = [row for row in client_text_rows() if row[2] and min(row[2].values()) <= 55]
+    marked = [(sid, learned) for sid, name, learned, _ in rows if name.startswith("BetaTestSpell")]
+    assert marked == [(sid, {"CLR": 51}) for sid in DEVELOPER_TEST_IDS]
+    looks_like_a_test = [sid for sid, name, _, _ in rows if re.search(r"^beta|test", name, re.IGNORECASE)]
+    assert looks_like_a_test == DEVELOPER_TEST_IDS
+    live = REPO / "derived" / "client"
+    for name in ("effect-spells.json", "spells-l50.json", "spells-l55.json"):
+        assert not {row["id"] for row in json.loads((live / name).read_text(encoding="utf-8"))["spells"]} & set(DEVELOPER_TEST_IDS)
+
+
+@pytest.mark.client
+@pytest.mark.skipif(CLIENT_DIR is None or not (CLIENT_DIR / "spells_us.txt").is_file(), reason="EverQuest Legends client folder not found")
+def test_what_warriors_monks_rogues_berserkers_and_bards_learn_at_levels_51_to_55_is_no_lasting_buff():
+    """The words of the changelog, held to the client text: these classes learn disciplines, harmful casts (a taunt, a snare, songs that hurt), instants (a summoned item, an aura whose effect is another spell) and songs or
+    effects that last seconds, and none lasts as long as ``buffs.min_duration_minutes`` while it helps the caster, so no kit counts one."""
+    if not client_text_is_the_committed_one():
+        pytest.skip("the spell text of this client is not the one the committed files were made from")
+    minutes = levels.rules_at_55().get("buffs.min_duration_minutes", 55)
+    found: dict[str, dict[str, int]] = {}
+    for _, name, learned, fields in client_text_rows():
+        for code in ("WAR", "MNK", "ROG", "BER", "BRD"):
+            if not 50 < learned.get(code, 0) <= 55:
+                continue
+            ticks, permanent = cs.duration_ticks(int(fields[cs.DURATION_FORMULA]), int(fields[cs.DURATION_CAP]), 55)
+            effects = [group[1] for group in cs._effect_groups(CLIENT_DIR, 0, fields[-1])] if fields[-1] else []
+            if "Discipline" in name:
+                kind = "discipline"
+            elif fields[cs.BENEFICIAL] == "0":
+                kind = "harmful"
+            elif not permanent and ticks == 0:
+                kind = "aura" if effects == [351] else "instant"
+            else:
+                kind = "short"
+                assert not permanent and ticks * TICK_SECONDS < minutes * 60, (code, name)
+            found.setdefault(code, {}).setdefault(kind, 0)
+            found[code][kind] += 1
+    assert found == {
+        "WAR": {"discipline": 4, "harmful": 1, "aura": 1},
+        "MNK": {"discipline": 4, "aura": 1},
+        "ROG": {"discipline": 3, "short": 1, "aura": 1},
+        "BER": {"discipline": 2, "harmful": 1, "instant": 1, "aura": 1},
+        "BRD": {"discipline": 3, "harmful": 6, "short": 7, "instant": 1, "aura": 1},
+    }
 
 
 def test_a_book_made_for_some_names_refuses_a_catalog_that_names_another(tmp_path):

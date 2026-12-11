@@ -114,6 +114,17 @@ def test_a_spell_for_level_51_is_in_the_level_55_file_only(tmp_path):
     assert late["classes"] == {"CLR": 51}
 
 
+def test_a_developer_test_spell_is_never_read_as_a_buff_but_a_spell_with_a_test_word_in_its_name_is(tmp_path):
+    """The client's developers keep spells to try things out (a name that starts with BetaTestSpell): no player learns one, so it is in no level's file, whatever its class level and duration."""
+    lines = [
+        spell_line(1004, "BetaTestSpell40 Test Buff Group 199990010 Subgroup 0", {"CLR": 40}, MAX_HP, target=51),
+        spell_line(1005, "BetaTestSpell41 Test Buff Group 199990010 Subgroup 1", {"CLR": 52}, MAX_HP, target=51),
+        spell_line(1006, "Test Boon", {"CLR": 40}, MAX_HP, target=51),
+    ]
+    assert [spell["id"] for spell in read(tmp_path, 50, *lines)["spells"]] == [1006]
+    assert [spell["id"] for spell in read(tmp_path, 55, *lines)["spells"]] == [1006]
+
+
 def test_classes_lists_only_the_classes_that_have_the_spell_by_that_level(tmp_path):
     line = spell_line(1003, "Shared Boon", {"CLR": 39, "SHM": 55, "BST": 58, "PAL": 255}, MAX_HP)
     assert read(tmp_path, 50, line)["spells"][0]["classes"] == {"CLR": 39}

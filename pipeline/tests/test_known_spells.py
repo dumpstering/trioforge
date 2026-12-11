@@ -99,8 +99,11 @@ def test_the_frozen_document_knows_the_spells_of_its_own_level_and_of_a_level_as
     assert cs.known_spells(frozen.CLIENT, rules, 55) == read(frozen.CLIENT / "spells-l55.json")
 
 
-def test_the_live_document_at_55_knows_the_spells_of_level_50_with_the_values_of_55(root55, file50, file55):
-    rules = levels.rules_at_55()
+def test_a_document_at_55_that_says_50_knows_the_spells_of_level_50_with_the_values_of_55(root55, file50, file55):
+    """What the live document said until the spells of levels 51 to 55 were counted: the limit is a rule, and a document that holds 50 still gives the old list."""
+    data = levels.data_at_55()
+    next(rule for rule in data["rules"] if rule["id"] == "level.spell_knowledge")["value"] = 50
+    rules = rules_module.Rules(data)
     known = cs.known_spells(root55 / "derived" / "client", rules)
     assert known == cs.known_at(file55, 50) and known["level"] == 55
     assert len(known["spells"]) == 334
@@ -230,6 +233,77 @@ def test_the_five_values_with_the_level_55_list_are_the_same_and_the_list_is_lon
     for name, spa, value_55 in (("Chloroplast", 0, 18), ("Skin like Rock", 69, 95), ("Daring", 69, 120), ("Spirit Quickening", 1, 67), ("Augmentation", 11, 128)):
         assert value(file55, name, spa) == value(known55, name, spa) == [value_55], name
     assert len(file55["spells"]) == 419 > len(known55["spells"]) == 334
+
+
+# ---- the spells learned at levels 51 to 55 -------------------------------------------------------------------------------------------------------------
+
+#: the own buffs that a class alone gains when the spells learned at levels 51 to 55 are known (a buff counted for a class that is also in the trio of another is one buff of the trio: these are per class)
+GAINED_OWN_BUFFS = {"WAR": 0, "CLR": 6, "PAL": 3, "RNG": 5, "SHD": 2, "DRU": 6, "MNK": 0, "BRD": 0, "ROG": 0, "SHM": 8, "NEC": 2, "WIZ": 5, "MAG": 5, "ENC": 4, "BST": 8, "BER": 0}
+
+
+def test_the_live_document_knows_every_spell_learned_at_level_55_or_below(root55, file55):
+    rules = levels.rules_at_55()
+    assert rules.get("level.spell_knowledge") == 55 and rules_module.learn_limit(rules) == 55
+    known = cs.known_spells(root55 / "derived" / "client", rules)
+    assert known == file55 and len(known["spells"]) == 419  # (nothing is left out: the whole level-55 file, with the numbers of a caster of 55)
+    assert any(learned > 50 for spell in known["spells"] for learned in spell["classes"].values())
+
+
+def test_the_spells_of_levels_51_to_55_add_own_buffs_to_eleven_classes_and_none_to_the_other_five(known55, file55):
+    rules = levels.rules_at_55()
+    for code, count in GAINED_OWN_BUFFS.items():
+        before = {buff.id for buff in own_buffs((code,), 55, known55, rules)}
+        after = {buff.id for buff in own_buffs((code,), 55, file55, rules)}
+        assert before <= after and len(after - before) == count, code
+    assert sum(GAINED_OWN_BUFFS.values()) == 54 and sum(1 for count in GAINED_OWN_BUFFS.values() if count == 0) == 5
+
+
+def test_what_five_classes_learn_at_levels_51_to_55_is_no_own_buff_and_the_reason_is_in_the_code(file55):
+    """What these five classes learn at 51 to 55 and the level-55 file holds (it drops the instants and the harmful casts) is disciplines and songs or effects of a few ticks, and ``exclusion_reason`` refuses each with the reason that says it. The
+    rest (an aura whose effect is another spell, a taunt, a snare, a summoned weapon) is not in the file; ``test_effects_files.py`` holds the whole table against the client text."""
+    from trioforge.model.buffs import exclusion_reason
+
+    minutes = levels.rules_at_55().get("buffs.min_duration_minutes", 55)
+    for code in ("WAR", "MNK", "ROG", "BER", "BRD"):
+        learned = [spell for spell in file55["spells"] if 50 < spell["classes"].get(code, 0) <= 55]
+        assert learned, code
+        reasons = {exclusion_reason(spell, (code,), 55, minutes) for spell in learned}
+        assert reasons <= {"discipline", "duration"}, (code, reasons)
+    cantata = next(spell for spell in file55["spells"] if spell["name"] == "Cantata of Replenishment")
+    assert cantata["classes"] == {"BRD": 55} and exclusion_reason(cantata, ("BRD",), 55, minutes) == "duration"  # (it gives endurance regeneration, and lasts 2 ticks)
+
+
+def test_the_enchanter_and_raid_presets_follow_the_learn_limit_through_the_known_spells(root55, known55):
+    """The "Enchanter in group" haste line and the "Full raid" set stand for casters of level 55, who know what the rules say they know, as they followed the limit when it was 50: under the live limit (55) the Enchanter line is the
+    haste learned at 53 and the raid set holds the buffs of levels 51 to 55; under a document that says 50 they are what they were. The 13 common group buffs are the same under both."""
+    from trioforge.model.buffs import enchanter_preset, group_preset, raid_preset
+
+    rules = levels.rules_at_55()
+    live = cs.known_spells(root55 / "derived" / "client", rules)
+    for spells, haste, raid in ((known55, ("Swift Like the Wind", 60), 113), (live, ("Aanya's Quickening", 64), 137)):
+        (line,) = enchanter_preset(spells, 55, rules=rules)
+        assert (line.name, line.haste) == haste
+        assert len(raid_preset(spells, 55, rules=rules)) == raid
+    assert [(buff.name, buff.vec) for buff in group_preset(known55, level=55)] == [(buff.name, buff.vec) for buff in group_preset(live, level=55)]
+    assert {buff.id for buff in raid_preset(known55, 55, rules=rules)} < {buff.id for buff in raid_preset(live, 55, rules=rules)}  # (the raid set at 55 holds every buff it held at 50, and 24 more)
+
+
+def own_buff_names(trio, root):
+    """The names of the buffs the precompute chooses a kit's own buffs among, for ``trio``: the context of a run on ``root`` (the live files at level 55), the set the kit is made with."""
+    from trioforge.precompute import grid
+
+    config = grid.load_inputs(trio, catalog_path=frozen.CATALOG, tables_root=root, procs=False)[0]
+    chosen = grid.Context(config, ("own",)).buffsets["own"]
+    return {buff.name for buff in (*chosen.always_on, *chosen.optional)}
+
+
+def test_a_clerics_own_buffs_hold_yaulp_iv_and_a_druids_and_a_shamans_hold_regrowth(root55, known55, file55):
+    rules = levels.rules_at_55()
+    for trio, name in ((("WAR", "CLR", "PAL"), "Yaulp IV"), (("DRU", "WAR", "MNK"), "Regrowth"), (("SHM", "WAR", "MNK"), "Regrowth")):
+        assert name not in {buff.name for buff in own_buffs(trio, 55, known55, rules)}  # (the spells of level 50 or below)
+        assert name in own_buff_names(trio, root55), trio  # (the spells of the live rules: Yaulp IV is learned at 53, Regrowth at 54 and 52)
+    yaulp = next(spell for spell in file55["spells"] if spell["name"] == "Yaulp IV")
+    assert yaulp["classes"] == {"CLR": 53} and yaulp["permanent"] is True
 
 
 # ---- one function: every reader of a level's spell file goes through it --------------------------------------------------------------------------------

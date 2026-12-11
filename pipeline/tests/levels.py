@@ -45,16 +45,20 @@ def at_level_55(data: dict) -> dict:
 def make_strict(data: dict) -> dict:
     """``data``, a document of the frozen world (not strict), as a strict document: it carries the strict field, holds the rules the frozen file lacks (:data:`FROZEN_LACKS`, copied from the
     live document: a strict document holds a rule for every row of the class table) and no alternative on a per-level rule (a strict document refuses one: it would have to say its level). The level and the values of the
-    document are not changed. This is the one helper that adds them."""
+    document are not changed, but for the learn limit, which is the live one or the document's level when that is lower. This is the one helper that adds them."""
     data = copy.deepcopy(data)
     data["strict_levels"] = True
     for rule in data["rules"]:
         if rules_module.load_classes().get(rule["id"]) == "per-level":
             rule.pop("alternatives", None)
     held = {rule["id"] for rule in data["rules"]}
+    level = next((rule["value"] for rule in data["rules"] if rule["id"] == "level.current"), LEVEL)
     for rule in live_data()["rules"]:
         if rule["id"] in FROZEN_LACKS and rule["id"] not in held:
-            data["rules"].append(copy.deepcopy(rule))
+            rule = copy.deepcopy(rule)
+            if rule["id"] == "level.spell_knowledge":
+                rule["value"] = min(rule["value"], level)  # (the learn limit is never above the level: a document of level 50 cannot hold the live limit once that is 55)
+            data["rules"].append(rule)
     return data
 
 

@@ -254,8 +254,8 @@ def test_the_mutations_leave_the_default_builder_alone():
 
 @pytest.fixture(scope="module")
 def live55(root55):
-    """The live tables at level 55 (``root55``), and for each trio of the menu the own buffs of the spells a character of level 55 knows under the live rules (``level.spell_knowledge``): those spells are the level-50 list, with
-    the numbers of a caster of level 55."""
+    """The live tables at level 55 (``root55``), and for each trio of the menu the own buffs of the spells a character of level 55 knows under the live rules (``level.spell_knowledge``): those spells are the level-55 list (every
+    spell learned at 55 or below), with the numbers of a caster of level 55."""
     from trioforge import rules as rules_module
     from trioforge.model import tables as tables_module
     from trioforge.model.buffs import own_buffs
@@ -263,8 +263,8 @@ def live55(root55):
 
     tables = tables_module.load(root55)
     spells = known_spells(root55 / "derived" / "client", tables.rules)
-    assert spells["level"] == 55 and rules_module.learn_limit(tables.rules) == 50
-    assert all(learned <= 50 for spell in spells["spells"] for learned in spell["classes"].values())  # (the knowledge rule: nothing learned above 50)
+    assert spells["level"] == 55 and rules_module.learn_limit(tables.rules) == 55
+    assert all(learned <= 55 for spell in spells["spells"] for learned in spell["classes"].values())  # (the knowledge rule: nothing learned above 55)
     buffs = {trio: own_buffs(trio, 55, spells, tables.rules) for _, trio in H.TRIO_MENU}
     return tables, buffs, [index for index, (_, trio) in enumerate(H.TRIO_MENU) if len(buffs[trio]) >= 2]  # (the trios that have two buffs at least to draw from)
 

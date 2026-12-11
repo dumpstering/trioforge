@@ -51,6 +51,7 @@ def strict(data, level=None):
     data = levels.make_strict(data)
     if level is not None:
         rule_of(data, "level.current")["value"] = level
+        rule_of(data, "level.spell_knowledge")["value"] = min(rule_of(live_data(), "level.spell_knowledge")["value"], level)  # (the live learn limit, or the level when that is lower: a limit above the level is refused)
     return data
 
 
@@ -161,6 +162,9 @@ def test_the_frozen_document_has_no_spell_knowledge_and_a_document_that_is_not_s
     assert rules_module.learn_limit(rules, 40) == 40
     held = frozen_data()
     held["rules"].append(copy.deepcopy(rule_of(live_data(), "level.spell_knowledge")))
+    with pytest.raises(RulesError, match="above the level 50"):
+        Rules(held)  # (the live limit is the live level, 55: a document of level 50 cannot hold it)
+    rule_of(held, "level.spell_knowledge")["value"] = 50
     assert rules_module.learn_limit(Rules(held)) == 50  # (a document that is not strict may hold it: the lesser of the rule and the level)
     rule_of(held, "level.spell_knowledge")["value"] = 40
     assert rules_module.learn_limit(Rules(held)) == 40
@@ -168,14 +172,14 @@ def test_the_frozen_document_has_no_spell_knowledge_and_a_document_that_is_not_s
 
 def test_a_strict_document_without_the_spell_knowledge_rule_is_refused_where_it_used_to_have_the_learn_limit_of_its_level():
     data = flipped(frozen_data())  # (strict, level 55, and holding the rule: the helper adds it)
-    assert rules_module.learn_limit(Rules(data)) == 50
+    assert rules_module.learn_limit(Rules(data)) == 55
     with pytest.raises(RulesError, match=r"level\.spell_knowledge"):
         Rules(without(data, "level.spell_knowledge"))  # (it used to load, and have the learn limit 55)
 
 
 def test_the_learn_limit_of_a_strict_document_never_falls_back_to_the_level():
     rules = Rules(live_data())
-    assert rules_module.learn_limit(rules) == 50
+    assert rules_module.learn_limit(rules) == 55
     del rules._by_id["level.spell_knowledge"]  # (a loaded strict document cannot lack it: this is what the answer would be if one did)
     with pytest.raises(KeyError):
         rules_module.learn_limit(rules)
@@ -348,7 +352,8 @@ def test_the_helper_that_makes_a_frozen_document_strict_adds_the_rules_the_froze
     assert {rule["id"] for rule in made["rules"][len(frozen_data()["rules"]) :]} == {"weapons.listed_bonus", "level.spell_knowledge", "haste.wear_best"}
     assert Rules(made).strict is True
     for rule in made["rules"][len(frozen_data()["rules"]) :]:
-        assert rule == rule_of(live_data(), rule["id"])
+        live = rule_of(live_data(), rule["id"])
+        assert rule == (live | {"value": 50} if rule["id"] == "level.spell_knowledge" else live)  # (the learn limit is the level of the document, 50, where the live one, 55, is above it)
 
 
 # ---- the live document ---------------------------------------------------------------------------------------------------------------------------------
@@ -368,9 +373,9 @@ def test_the_live_document_is_read_strictly_and_gives_each_per_level_rule_a_valu
 
 def test_the_live_document_holds_a_learn_limit_that_the_live_spell_file_was_made_for():
     rules = Rules(live_data())
-    assert rules.has("level.spell_knowledge") and rules.get("level.spell_knowledge") == 50
-    assert rules_module.learn_limit(rules) == 50
-    assert json.loads((REPO / "derived" / "client" / "effect-spells.json").read_text(encoding="utf-8"))["cap"] == 50
+    assert rules.has("level.spell_knowledge") and rules.get("level.spell_knowledge") == 55
+    assert rules_module.learn_limit(rules) == 55
+    assert json.loads((REPO / "derived" / "client" / "effect-spells.json").read_text(encoding="utf-8"))["cap"] == 55
 
 
 def test_the_learn_limit_is_never_above_the_level():

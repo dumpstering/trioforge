@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-12: Spells of levels 51 to 55
+
+- **Spells.** Kits now count the spells each class learns at levels 51 to 55, with the numbers of a caster of level 55. Until now they counted the spells learned at level 50 or below.
+- **Who gains.** Eleven classes gain own buffs, counted for each class: Cleric 6, Paladin 3, Ranger 5, Shadow Knight 2, Druid 6, Shaman 8, Necromancer 2, Wizard 5, Magician 5, Enchanter 4 and Beastlord 8.
+- **Examples.** Yaulp IV (Cleric) and Regrowth (Druid and Shaman) are now counted.
+- **Who does not.** Warriors, Monks, Rogues, Berserkers and Bards gain no buff that kits count. They learn disciplines, short songs, auras and one-shot or harmful casts, which kits do not read as buffs. Cantata of Replenishment is too short.
+- **Which kits.** 550 of the 560 trios have a class that gains an own buff, so their kits can change. The other 10 trios keep their own buffs. The 13 common group buffs are as before.
+- **Enchanter and raid.** The Enchanter in group and Full raid sets gain the new spells too, for every trio: Aanya's Quickening replaces Swift Like the Wind as the Enchanter's haste, and Full raid has 24 more buffs. Their kits can change.
+- **Exalt.** The Exalt lists can change, trios with a Cleric most of all: they now measure foci against the spells of levels 51 to 55 too.
+- **By the game's files.** Kits count every spell a class learns at these levels by the game's files, except the developers' own test spells.
+- **Not confirmed in the game.** About one in seven of these spells has no confirmed source in the game, so a kit may count a spell a player cannot get yet.
+- **Ranks.** A spell counts at the level its class learns it at. The earlier level at which a spell rank would let a character cast it is not used.
+- **Kits worked out again.** Every kit is worked out again with these spells.
+
 ## 2026-12-10: Level 55
 
 - **Level 55.** The site is now at level 55, with the items of the game as of December 9 (catalog 2026-12-09, 11,467 items) and the game patch of 2026-12-08.

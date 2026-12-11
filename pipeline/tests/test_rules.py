@@ -386,7 +386,7 @@ def raw():
 def test_real_rules_file_loads_and_validates():
     rules = load(RULES_PATH)
     assert isinstance(rules, Rules)
-    assert rules.version == "2026-12-08"  # (the label of the level-55 rules: results made under the rules before them are told from these by it)
+    assert rules.version == "2026-12-11"  # (the label of the rules that count the spells of levels 51 to 55: results made under the rules before them are told from these by it)
     assert rules.get("level.current") == 55 and rules.strict
 
 
@@ -1201,7 +1201,7 @@ def test_the_void_mote_rule_says_a_mote_raises_one_item_one_whole_tier_at_any_ti
     assert not any(ch.isnumeric() for ch in notes)
     for words in ("one whole tier", "any tier", "top tier", "no limit"):
         assert words in notes, words
-    assert raw["version"] == "2026-12-08"  # the rules file's version label was given a new value when the level moved to 55: results of the earlier rules are told by it
+    assert raw["version"] == "2026-12-11"  # the rules file's version label was given a new value when the level moved to 55 and again when the spells of levels 51 to 55 were counted: results of the earlier rules are told by it
     assert load().seal("tier.void_mote") == "measured"  # and the loader takes the file as it is
     ids = [r["id"] for r in raw["rules"]]
     assert ids.index("tier.void_mote") == ids.index("tier.exp_needed") + 1  # in the tier group, after the experience a tier needs
@@ -1753,8 +1753,8 @@ def test_the_rules_files_cite_no_private_planning_document():
 
 #: the version of the rules file and the SHA-256 of its content (the version field left out; keys sorted and whitespace dropped, so that neither the order of keys nor the layout matters).
 #: A rule edited under a version that was released changes the numbers under the same label: the version moves with the content, or, while nothing was released under it, this hash does
-PINNED_VERSION = "2026-12-08"
-PINNED_HASH = "cf55ee5aecaf1a39a6967427a155587adc701e603a94ccb8bed70d6f8142216c"
+PINNED_VERSION = "2026-12-11"
+PINNED_HASH = "d686f4dfe7af20c90c1588768239ce244ea1cab8a2b69d1afe3f3c96dc81acb2"
 
 
 def content_hash(document):
@@ -1794,7 +1794,7 @@ def test_the_unit_of_the_weapon_damage_weight_names_the_factor_of_the_build_and_
 #: An id on the list whose rule does not differ fails the test too, so the list cannot rot.
 LIVE_RULES_THAT_DIFFER_FROM_THE_FROZEN_ONES = {
     "level.current": "the level moved from 50 to 55",
-    "level.spell_knowledge": "added: the first level-55 release keeps the spell knowledge of level 50",
+    "level.spell_knowledge": "added: the learn limit of the spells a character knows, which is the level, 55 (the frozen document has none: its characters know the spells of their own level)",
     "weapons.listed_bonus": "added: a damage bonus an item page lists does not count",
     "haste.wear_best": "added: a kit for a build that swings a weapon wears the highest worn haste it can use",
     "monk.weight_curve": "per-level: the curve of level 55, and its level-50 alternative is not kept",

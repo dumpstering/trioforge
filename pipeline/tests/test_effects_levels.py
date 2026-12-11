@@ -1,8 +1,9 @@
 """The effects layer at a level that is not its spell file's: the level a spell is learned at and the level a character casts at are two things.
 
-The effects file (``derived/client/effect-spells.json``) holds the class spells learned at level 50 or below, and the first release at level 55 keeps that knowledge (``level.spell_knowledge``). So a character
-is level 55 for what it casts (the values of its spells, the level an item asks for, the level an item's own effect is cast at) and knows the spells of level 50. After this step no attribute or argument of
-``trioforge/effects`` is both: the judgment says ``level`` and ``learn_cap``, the spell book says its ``learn_cap`` and is asked for its class spells at a cast level.
+The effects file (``derived/client/effect-spells.json``) holds the class spells learned at the learn limit of the rules or below (``level.spell_knowledge``: 55 in the live rules since the spells of levels 51 to 55 are counted; the
+first release at level 55 held it at 50). A character is level 55 for what it casts (the values of its spells, the level an item asks for, the level an item's own effect is cast at) and knows the spells of the learn limit. No
+attribute or argument of ``trioforge/effects`` is both: the judgment says ``level`` and ``learn_cap``, the spell book says its ``learn_cap`` and is asked for its class spells at a cast level. The two numbers are the same in the live
+rules, so the tests that hold them apart read a document that says 50 (``j55_at_50`` and ``book_at_50``), as the live document did.
 """
 
 from __future__ import annotations
@@ -36,8 +37,16 @@ def effects_modules(directory=EFFECTS):
 
 @pytest.fixture(scope="module")
 def j55():
-    """The judgment of the live rules at level 55 with the spell knowledge of level 50."""
+    """The judgment of the live rules: level 55 with the spell knowledge of level 55."""
     return Judgment.from_rules(levels.rules_at_55())
+
+
+@pytest.fixture(scope="module")
+def j55_at_50():
+    """The judgment of the live rules at level 55 with the spell knowledge of level 50: the live document as it was before the spells of levels 51 to 55 were counted."""
+    document = levels.data_at_55()
+    next(rule for rule in document["rules"] if rule["id"] == "level.spell_knowledge")["value"] = 50
+    return Judgment.from_rules(rules_module.Rules(document))
 
 
 @pytest.fixture(scope="module")
@@ -47,8 +56,14 @@ def j50():
 
 @pytest.fixture(scope="module")
 def book():
-    """The class spells of the live file (learned at 50 or below), made for the learn limit the rules say."""
-    return sp.SpellBook.load(LIVE_SPELLS, learn_cap=50)
+    """The class spells of the live file (learned at 55 or below), made for the learn limit the rules say."""
+    return sp.SpellBook.load(LIVE_SPELLS, learn_cap=55)
+
+
+@pytest.fixture(scope="module")
+def book_at_50(book):
+    """The rows of the live file read for a learn limit of 50: the class spells a file made for 50 holds (the book keeps the spells learned at its limit or below, so the rest of the rows are not read)."""
+    return sp.SpellBook(book.rows, 50, book.source_sha256, book.derived_for)
 
 
 @pytest.fixture(scope="module")
@@ -59,10 +74,11 @@ def frozen_book():
 # ---- the judgment says the level and the learn limit apart ---------------------------------------------------------------------------------------------
 
 
-def test_the_judgment_has_a_level_and_a_learn_limit_and_the_spell_book_has_a_learn_limit(j55, j50, book):
-    assert (j55.level, j55.learn_cap) == (55, 50)  # (a character of level 55 that knows the spells of level 50)
+def test_the_judgment_has_a_level_and_a_learn_limit_and_the_spell_book_has_a_learn_limit(j55, j55_at_50, j50, book, book_at_50):
+    assert (j55.level, j55.learn_cap) == (55, 55)  # (a character of level 55 that knows the spells of level 55)
+    assert (j55_at_50.level, j55_at_50.learn_cap) == (55, 50)  # (and one of level 55 that knows the spells of level 50: the two are kept apart)
     assert (j50.level, j50.learn_cap) == (50, 50)
-    assert book.learn_cap == 50
+    assert book.learn_cap == 55 and book_at_50.learn_cap == 50
     assert not hasattr(j55, "cap") and not hasattr(book, "cap")
 
 
@@ -131,16 +147,16 @@ def test_a_spell_file_whose_cap_is_not_the_learn_limit_is_refused_at_load():
 
 
 def test_the_cap_of_the_file_is_checked_against_the_learn_limit_of_the_rules_by_a_run(tmp_path, root55):
-    """A live document that says 55 (``level.spell_knowledge``) is refused when a run reads its inputs, because the live spell file was made for 50; one that does not say is refused earlier, at the load of the rules (a strict document holds the rule: it no
+    """A live document that says 50 (``level.spell_knowledge``) is refused when a run reads its inputs, because the live spell file was made for 55; one that does not say is refused earlier, at the load of the rules (a strict document holds the rule: it no
     longer falls back to the level 55)."""
     data = levels.data_at_55()
-    says_55 = copy.deepcopy(data)
-    next(rule for rule in says_55["rules"] if rule["id"] == "level.spell_knowledge")["value"] = 55
+    says_50 = copy.deepcopy(data)
+    next(rule for rule in says_50["rules"] if rule["id"] == "level.spell_knowledge")["value"] = 50
     says_nothing = copy.deepcopy(data)
     says_nothing["rules"] = [rule for rule in says_nothing["rules"] if rule["id"] != "level.spell_knowledge"]
     good = grid.load_inputs(TRIO, catalog_path=frozen.CATALOG, tables_root=root55, procs=False)[0]
     assert good.level == 55
-    for number, (document, message) in enumerate(((says_55, "learn"), (says_nothing, r"level\.spell_knowledge"))):
+    for number, (document, message) in enumerate(((says_50, "learn"), (says_nothing, r"level\.spell_knowledge"))):
         root = levels.root_at_55(tmp_path / f"root{number}", rules=document)
         with pytest.raises(ValueError, match=message):
             grid.load_inputs(TRIO, catalog_path=frozen.CATALOG, tables_root=root, procs=False)
@@ -210,7 +226,12 @@ def magnitudes(spell_book, j, cast_level):
     return {number: sp.classify_spell(spells[number], j)["magnitude"] for number in PINNED[55]}
 
 
-def test_class_spells_are_valued_for_the_cast_level_55_with_a_learn_limit_of_50(book, j55):
+def test_class_spells_are_valued_for_the_cast_level_55_with_a_learn_limit_of_50(book_at_50, j55_at_50):
+    assert magnitudes(book_at_50, j55_at_50, j55_at_50.level) == hand(55) == PINNED[55]
+
+
+def test_class_spells_are_valued_for_the_cast_level_55_with_a_learn_limit_of_55(book, j55):
+    """The ten spells of level 50 or below keep the numbers of a caster of 55 when the spells of levels 51 to 55 are known too."""
     assert magnitudes(book, j55, j55.level) == hand(55) == PINNED[55]
 
 
@@ -218,7 +239,8 @@ def test_the_same_class_spells_on_the_frozen_root_are_valued_for_level_50(frozen
     assert magnitudes(frozen_book, j50, j50.level) == hand(50) == PINNED[50]
 
 
-def test_which_spells_a_class_has_follows_the_learn_limit_and_what_they_are_worth_follows_the_cast_level(book):
+def test_which_spells_a_class_has_follows_the_learn_limit_and_what_they_are_worth_follows_the_cast_level(book_at_50):
+    book = book_at_50
     at_50, at_55 = book.class_spells(50), book.class_spells(55)
     assert [spell["id"] for spell in at_50] == [spell["id"] for spell in at_55]  # (the spells: the learn limit's; the file holds nothing above it)
     assert all(min(spell["levels"].values()) <= 50 for spell in at_55)
@@ -226,24 +248,33 @@ def test_which_spells_a_class_has_follows_the_learn_limit_and_what_they_are_wort
     assert book.class_spells(55) is book.class_spells(55) and book.class_spells(50) is not book.class_spells(55)  # (one set for each cast level, kept)
 
 
+def test_with_a_learn_limit_of_55_a_class_has_the_spells_learned_at_levels_51_to_55_too_and_the_same_ones_at_any_cast_level(book, book_at_50):
+    at_50, at_55 = book.class_spells(50), book.class_spells(55)
+    assert [spell["id"] for spell in at_50] == [spell["id"] for spell in at_55]  # (the spells are the learn limit's: the cast level moves their numbers only)
+    assert all(min(spell["levels"].values()) <= 55 for spell in at_55)
+    above = [spell for spell in at_55 if min(spell["levels"].values()) > 50]
+    assert above and {spell["id"] for spell in above} == {spell["id"] for spell in at_55} - {spell["id"] for spell in book_at_50.class_spells(55)}
+
+
 def row(spell_id, name, levels_of):
     return {"id": spell_id, "name": name, "cast_ms": 3000, "mana": 100, "dur": [3, 400], "ben": 1, "res": 0, "tgt": 5, "sk": 0, "lv": levels_of, "fx": [[1, 69, 100, 0, 101, 0]]}
 
 
-def test_a_spell_learned_above_the_learn_limit_is_not_a_class_spell_of_the_judgment(j55):
+def test_a_spell_learned_above_the_learn_limit_is_not_a_class_spell_of_the_judgment(j55_at_50):
     """The spell book of a file made for 50 has no spell learned at 52; a book made for 55 has it, and then the judgment of a learn limit of 50 does not count it among the spells a class casts, a judgment of 55 does."""
     rows = [row(1, "Early", {"CLR": 40}), row(2, "Late", {"CLR": 52})]
     big = sp.SpellBook(rows, 55)
     small = sp.SpellBook(rows, 50)
     assert [spell["id"] for spell in small.class_spells(55)] == [1] and [spell["id"] for spell in big.class_spells(55)] == [1, 2]
     spells = big.class_spells(55)
-    counted = sp.class_profile(spells, "CLR", j55)
+    counted = sp.class_profile(spells, "CLR", j55_at_50)
     assert counted["total"] == 1  # (learn limit 50: the spell of 52 is not counted though the class level is 55)
     document = levels.data_at_55()
     next(rule for rule in document["rules"] if rule["id"] == "level.spell_knowledge")["value"] = 55
     wide = Judgment.from_rules(rules_module.Rules(document))
     assert (wide.level, wide.learn_cap) == (55, 55)
     assert sp.class_profile(spells, "CLR", wide)["total"] == 2
+    assert (wide.level, wide.learn_cap) == (levels.rules_at_55().get("level.current"), rules_module.learn_limit(levels.rules_at_55()))  # (a limit of 55 is the live one)
 
 
 # ---- the level an item asks for is the character's -----------------------------------------------------------------------------------------------------
@@ -257,8 +288,8 @@ def invented_item():
     }
 
 
-def test_an_item_that_asks_for_level_53_is_usable_at_level_55_with_a_learn_limit_of_50_and_refused_at_level_50(book, frozen_book, j55, j50):
-    for spell_book, j, usable in ((book, j55, True), (frozen_book, j50, False)):
+def test_an_item_that_asks_for_level_53_is_usable_at_level_55_with_a_learn_limit_of_50_or_55_and_refused_at_level_50(book, book_at_50, frozen_book, j55, j55_at_50, j50):
+    for spell_book, j, usable in ((book_at_50, j55_at_50, True), (book, j55, True), (frozen_book, j50, False)):
         effects, _ = donors.build_effects([invented_item()], spell_book, j)
         (effect,) = effects
         assert effect["items"][0]["req_level"] == 53
@@ -268,25 +299,28 @@ def test_an_item_that_asks_for_level_53_is_usable_at_level_55_with_a_learn_limit
         assert (table is not None and any(donor.key == "w99001" for donor in table.donors)) is usable
 
 
-def test_the_level_an_items_own_effect_is_cast_at_is_the_characters_and_untouched_by_the_learn_limit(book, j55):
-    """An effect with no cast level is cast at the level of the character (55), not at the learn limit (50): its spell is worked out for a caster of 55."""
-    item = invented_item()
-    item["effects"] = [{"kind": "click", "name": "Skin like Rock", "raw": "Effect: Skin like Rock (Must Equip, Casting Time: Instant)"}]
-    (effect,), _ = donors.build_effects([item], book, j55)
-    assert effect["magnitude"] == PINNED[55][263] and effect["cast_level"] is None
-    item["effects"][0]["raw"] = "Effect: Skin like Rock (Must Equip, Casting Time: Instant) at Level 30"
-    (effect,), _ = donors.build_effects([item], book, j55)
-    assert effect["magnitude"] == min(25, 16 + 30 // 2) + (40 + 30)  # (a cast level the item names stays what it is)
+def test_the_level_an_items_own_effect_is_cast_at_is_the_characters_and_untouched_by_the_learn_limit(book, book_at_50, j55, j55_at_50):
+    """An effect with no cast level is cast at the level of the character (55), not at the learn limit (50 or 55): its spell is worked out for a caster of 55."""
+    for spell_book, j in ((book_at_50, j55_at_50), (book, j55)):
+        item = invented_item()
+        item["effects"] = [{"kind": "click", "name": "Skin like Rock", "raw": "Effect: Skin like Rock (Must Equip, Casting Time: Instant)"}]
+        (effect,), _ = donors.build_effects([item], spell_book, j)
+        assert effect["magnitude"] == PINNED[55][263] and effect["cast_level"] is None
+        item["effects"][0]["raw"] = "Effect: Skin like Rock (Must Equip, Casting Time: Instant) at Level 30"
+        (effect,), _ = donors.build_effects([item], spell_book, j)
+        assert effect["magnitude"] == min(25, 16 + 30 // 2) + (40 + 30)  # (a cast level the item names stays what it is)
 
 
-def test_the_site_file_names_the_learn_limit_as_its_cap(book, j55):
+def test_the_site_file_names_the_learn_limit_as_its_cap(book, book_at_50, j55, j55_at_50):
     """The page reads the ``cap`` of ``effects.json`` as the highest level of a spell the lists were made for (the ceiling of a focus): the learn limit."""
     from trioforge.effects import files
 
-    built = files.build({"version": "x", "license": "l", "attribution": "a", "items": [dict(invented_item(), evidence={"level": "wiki"})]}, book, j55, "rules")
-    assert files.shared_document(built)["cap"] == 50
+    for spell_book, j, limit in ((book_at_50, j55_at_50, 50), (book, j55, 55)):
+        built = files.build({"version": "x", "license": "l", "attribution": "a", "items": [dict(invented_item(), evidence={"level": "wiki"})]}, spell_book, j, "rules")
+        assert files.shared_document(built)["cap"] == limit
 
 
 def test_the_derive_command_names_the_learn_limit_it_writes():
-    assert derive.LEARN_CAP == 50
-    assert json.loads(LIVE_SPELLS.read_text(encoding="utf-8"))["cap"] == derive.LEARN_CAP
+    assert not hasattr(derive, "LEARN_CAP")  # (the command holds no limit of its own: it reads the learn limit of the rules it is given, and the tests of test_effects_files.py hold that)
+    live = rules_module.learn_limit(levels.rules_at_55())
+    assert live == 55 and json.loads(LIVE_SPELLS.read_text(encoding="utf-8"))["cap"] == live

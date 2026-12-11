@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-08",
+  "version": "2026-12-11",
   "strict_levels": true,
   "rules": [
     {
@@ -17,15 +17,15 @@
     {
       "id": "level.spell_knowledge",
       "title": "Highest level a known spell is learned at",
-      "value": 50,
+      "value": 55,
       "unit": "level",
       "seal": "model",
       "source": [
         {"kind": "public-text", "ref": "TrioForge judgment"}
       ],
-      "date": "2026-12-02",
+      "date": "2026-12-11",
       "status": "active",
-      "notes": "A character of the level in level.current casts as a caster of that level and has its hit points, mana, endurance, caps, skills and damage bonus, but knows only the spells that are learned at this level or below. The first release at the new level keeps the spell knowledge of the old one, because about one in seven of the spells the client holds for the new levels has no confirmed source in the game yet. A document without this rule knows the spells of its own level."
+      "notes": "A character of the level in level.current casts as a caster of that level and has its hit points, mana, endurance, caps, skills and damage bonus, and knows the spells that are learned at this level or below. The limit is the level itself, 55, so a kit counts every spell a class learns at levels 51 to 55, by the game's files, with the numbers of a caster of level 55. The developers' own test spells in the client's text (names that start with BetaTestSpell) are left out. The first release at level 55 held the limit at 50, because about one in seven of the spells the client holds for the new levels has no confirmed source in the game. That is still true, so a kit may count a spell that a player cannot get yet. A spell counts at the level its class learns it at; the earlier level at which a rank of the player's own would let a character cast it is not used. A document without this rule knows the spells of its own level."
     },
     {
       "id": "naked.cap",

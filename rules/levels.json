@@ -1,7 +1,7 @@
 {
   "classes": [
     {"id": "level.current", "class": "free", "reason": "the level itself: it is read with no level on purpose, so it is exempt from the rule that a per-level value is read at a named level"},
-    {"id": "level.spell_knowledge", "class": "carried", "reason": "the learn limit of the spells a character knows, held at 50 on purpose for the first level-55 release; a later release raises it"},
+    {"id": "level.spell_knowledge", "class": "carried", "reason": "the learn limit of the spells a character knows: a judgment set to the level itself (55) for the release that counts the spells of levels 51 to 55; it is read with no level, and a release at a higher level raises it"},
     {"id": "naked.cap", "class": "display", "reason": "text that says the naked stats have no cap; no number is read"},
     {"id": "naked.rule", "class": "display", "reason": "text that describes the naked-stat formula, which lives in the code"},
     {"id": "hp.pools_counted", "class": "display", "reason": "repeats a constant of the code (two pools count); the engine does not read the rule"},

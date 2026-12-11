@@ -26,8 +26,8 @@ class Judgment:
     """The constants, as the rules give them. ``relevance`` and ``dispel_relevance`` are ``(tank, melee, caster)``.
 
     ``level`` is the level of the character (``level.current``): the level its spells are cast at, the level an item must not ask for more than, and the level an item's own effect is cast at. ``learn_cap`` is the
-    highest level a known spell is learned at (``level.spell_knowledge``, else the level): which class spells a class has. The two are different numbers from the first release at a level that keeps the spell
-    knowledge of the one before, and nothing in the layer is both."""
+    highest level a known spell is learned at (``level.spell_knowledge``, else the level): which class spells a class has. The two are different numbers in a document whose learn limit is below its level (the first release at level 55 was one: the live rules' limit is the level
+    since the spells of levels 51 to 55 are counted), and nothing in the layer is both."""
 
     level: int
     learn_cap: int

@@ -88,6 +88,7 @@ __all__ = [
     "duration_ticks",
     "formula_value",
     "generate",
+    "is_developer_test",
     "known_at",
     "known_spells",
     "main",
@@ -105,6 +106,15 @@ LARGEST_BENEFICIAL_FLAG = 2  # 0 detrimental, 1 beneficial, 2 beneficial for the
 LARGEST_CLASS_LEVEL = 255  # 255 means the class cannot use the spell
 
 STACKING_SPA = (148, 149)
+
+#: the prefix of the spells the client's developers keep to try things out ("BetaTestSpell01 Test Heal 20k Group ..."): no player can learn one, so no reader of the spell text counts one, whatever its class level
+#: (a spell with a test word elsewhere in its name is a spell; of the rows a class learns at level 55 or below in the text of 2026-12-08 exactly four carry the prefix, and no other has a name that says test or beta)
+DEVELOPER_TEST_PREFIX = "BetaTestSpell"
+
+
+def is_developer_test(name: str) -> bool:
+    """Whether a spell name is the client's mark of a developer test spell (:data:`DEVELOPER_TEST_PREFIX`). Both readers of the spell text, this module's and :mod:`trioforge.effects.derive`, leave such a row out."""
+    return name.startswith(DEVELOPER_TEST_PREFIX)
 
 # Effect ids (SPAs) of the stat-type effects the planner reads, and what they are called.
 STAT_SPA = {
@@ -345,7 +355,7 @@ def read_beneficial(path: str | os.PathLike[str], level: int) -> dict[str, Any]:
             if 0 < at <= level:
                 classes[code] = at
         beneficial = tables.whole(source, number, fields[BENEFICIAL], "beneficial flag", high=LARGEST_BENEFICIAL_FLAG)
-        if not classes or beneficial == 0:
+        if not classes or beneficial == 0 or is_developer_test(fields[NAME]):
             continue
         ticks, permanent = duration_ticks(
             tables.whole(source, number, fields[DURATION_FORMULA], "duration formula"),

@@ -42,7 +42,7 @@ def test_the_two_worlds_differ_where_they_should_and_have_every_entry(alone):
     for name in ("frozen", "live55"):
         assert sorted(alone[name]) == sorted(mixed_worlds.ENTRIES)
     assert alone["frozen"]["precompute-inputs"]["level"] == 50 and alone["live55"]["precompute-inputs"]["level"] == 55
-    assert alone["frozen"]["effects-judgment-and-plan"]["judgment"][:2] == [50, 50] and alone["live55"]["effects-judgment-and-plan"]["judgment"][:2] == [55, 50]
+    assert alone["frozen"]["effects-judgment-and-plan"]["judgment"][:2] == [50, 50] and alone["live55"]["effects-judgment-and-plan"]["judgment"][:2] == [55, 55]  # (the level 55 knows the spells of level 55: its learn limit is the level)
     assert alone["frozen"]["trio-page-tables"] != alone["live55"]["trio-page-tables"]  # (the caps of the trio are those of the level)
     assert alone["frozen"]["scenario-1"] != alone["live55"]["scenario-1"]
     # the rule haste.wear_best: the live files hold the weapon builds to it and the frozen root none, and what a run records follows

@@ -2,7 +2,7 @@
 
 ``<results>/effects.json`` (beside ``items.json``; one for the whole release)::
 
-    {"version": 1, "data_release", "rules_version", "license", "attribution", "spells_us": SHA-256 of the client spell text, "cap": 50 (the learn limit: the highest level a spell of the lists is learned at), "mass": {class: how much it fights by casting, 0 to 1},
+    {"version": 1, "data_release", "rules_version", "license", "attribution", "spells_us": SHA-256 of the client spell text, "cap": the learn limit, the highest level a spell of the lists is learned at (55 in the live rules, 50 in the frozen ones), "mass": {class: how much it fights by casting, 0 to 1},
      "effects": [{"id": "e131", "n": name, "k": kind, "c": category, "m": magnitude, "u": unit, "q": cast level, "r": proc rate percent,
                   "x": [why it is unverified], "d": [[donor item key, access cost], ...], "f": {focus}}]}
 
