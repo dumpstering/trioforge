@@ -46,7 +46,7 @@ export const TRIO_MANIFEST_DIR = "/engine-trios/";
 export const MANIFEST_VERSION = 2;
 export const TRIO_MANIFEST_VERSION = 1;
 /** The most a data file may be (the budgets of the build, site/build.py LIMITS engine_bundle and engine_items, which a test holds this to). */
-export const DATA_LIMITS = Object.freeze({ bundle: 64 * 1024, items: 4 * 1024 * 1024 });
+export const DATA_LIMITS = Object.freeze({ bundle: 96 * 1024, items: 4 * 1024 * 1024 });
 /** The counts the reader accepts: trios in the manifest, levels of a trio, and the highest level (site/build.py MANIFEST_MAX_*, which a test holds these to). */
 export const MANIFEST_LIMITS = Object.freeze({ trios: 5000, levels: 8, level: 100 });
 

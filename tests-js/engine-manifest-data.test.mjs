@@ -45,7 +45,7 @@ const copy = (change) => {
 describe("the main manifest, version 2", () => {
   it("is version 2, and the limits are the build's budgets", () => {
     expect(MANIFEST_VERSION).toBe(2);
-    expect(DATA_LIMITS).toEqual({ bundle: 64 * 1024, items: 4 * 1024 * 1024 });
+    expect(DATA_LIMITS).toEqual({ bundle: 96 * 1024, items: 4 * 1024 * 1024 });
     expect(MANIFEST_LIMITS).toEqual({ trios: 5000, levels: 8, level: 100 });
   });
 

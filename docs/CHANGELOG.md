@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-12: Spells of levels 51 to 55
+## 2026-12-11: Spells of levels 51 to 55
 
 - **Spells.** Kits now count the spells each class learns at levels 51 to 55, with the numbers of a caster of level 55. Until now they counted the spells learned at level 50 or below.
 - **Who gains.** Eleven classes gain own buffs, counted for each class: Cleric 6, Paladin 3, Ranger 5, Shadow Knight 2, Druid 6, Shaman 8, Necromancer 2, Wizard 5, Magician 5, Enchanter 4 and Beastlord 8.

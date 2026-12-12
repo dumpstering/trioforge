@@ -4216,20 +4216,20 @@ def data_budget(files: dict[str, bytes]) -> dict[str, int]:
 
 def test_the_data_files_of_the_engine_are_outside_the_page_budgets_and_have_their_own():
     noise = random.Random(13)
-    files = {DATA_ITEMS: noise.randbytes(400 * 1024), DATA_BUNDLE: b" " * (64 * 1024)}  # as big as they may be, the bundle to the byte
+    files = {DATA_ITEMS: noise.randbytes(400 * 1024), DATA_BUNDLE: b" " * (96 * 1024)}  # as big as they may be, the bundle to the byte
     sizes = data_budget(files)
     assert sizes["total_js"] == len(b"let a=1;")  # they are not JavaScript on a page
     assert sizes["engine_items"] == 400 * 1024 and sizes["engine_items_gzip"] == gz(files[DATA_ITEMS])
-    assert sizes["engine_bundle"] == 64 * 1024
-    assert (build.LIMITS["engine_bundle"], build.LIMITS["engine_items"], build.LIMITS["engine_items_gzip"]) == (64 * 1024, 4 * 1024 * 1024, 512 * 1024)
+    assert sizes["engine_bundle"] == 96 * 1024
+    assert (build.LIMITS["engine_bundle"], build.LIMITS["engine_items"], build.LIMITS["engine_items_gzip"]) == (96 * 1024, 4 * 1024 * 1024, 512 * 1024)
     assert data_budget({})["engine_items"] == 0  # a build without the files has nothing to measure (the build itself will not be without them)
 
 
-def test_a_bundle_over_64_kb_is_refused_and_the_error_names_the_file():
+def test_a_bundle_over_96_kb_is_refused_and_the_error_names_the_file():
     with pytest.raises(build.BudgetError) as caught:
-        data_budget({DATA_ITEMS: b"{}", DATA_BUNDLE: b" " * (64 * 1024 + 1)})
+        data_budget({DATA_ITEMS: b"{}", DATA_BUNDLE: b" " * (96 * 1024 + 1)})
     message = str(caught.value)
-    assert DATA_BUNDLE in message and "64 KB" in message and DATA_ITEMS not in message and "engine JS" not in message
+    assert DATA_BUNDLE in message and "96 KB" in message and DATA_ITEMS not in message and "engine JS" not in message
 
 
 def test_an_item_table_over_4_mb_raw_is_refused_though_it_gzips_small_and_the_error_names_the_file():

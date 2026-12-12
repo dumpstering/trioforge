@@ -531,8 +531,9 @@ LIMITS = {
     "engine_wasm": 4 * 1024 * 1024,
     # the worker of a build with a service origin (``_worker.js``: the server side of the site, which passes /v1 on to the kit service): not script of a page, and with a budget of its own
     "worker": 16 * 1024,
-    # what the optimizer's worker fetches when it works out an answer: the bundle of a trio, and the item table of the site
-    "engine_bundle": 64 * 1024,
+    # what the optimizer's worker fetches when it works out an answer: the bundle of a trio, and the item table of the site. A bundle is mostly the buffs of its trio: with the spells
+    # of levels 51 to 55 the largest grew from 56 KB to 66 KB (about 9 KB gzipped), so the limit is 96 KB; it is fetched on first use, never on a first view
+    "engine_bundle": 96 * 1024,
     "engine_items": 4 * 1024 * 1024,
     "engine_items_gzip": 512 * 1024,
     # the manifests the page and the worker read: the main one, and one for each trio. The browser refuses a larger one (protocol.js
