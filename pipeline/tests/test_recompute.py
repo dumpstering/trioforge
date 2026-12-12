@@ -148,7 +148,7 @@ def test_tiers_are_a_set_of_tiers_with_the_default_one_in_it_given_in_order():
     assert recompute.parse_tiers("4") == (4,)
 
 
-@pytest.mark.parametrize("text", ["0,10", "0,4,4", "4,11", "4,-1", "4,x", "0,,4", "4;id", "4,\n5", "0-4", "04", "٤", "4,10,", "$" + "{{ 4 }}"])
+@pytest.mark.parametrize("text", ["0,10", "0,4,4", "4,12", "4,-1", "4,x", "0,,4", "4;id", "4,\n5", "0-4", "04", "٤", "4,10,", "$" + "{{ 4 }}"])
 def test_tiers_that_are_not_a_set_of_tiers_with_the_default_one_are_refused(text):
     with pytest.raises(recompute.Refused):
         recompute.parse_tiers(text)

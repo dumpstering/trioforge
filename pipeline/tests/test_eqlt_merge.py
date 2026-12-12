@@ -102,6 +102,32 @@ def test_the_drop_list_is_the_tooltips_and_a_stat_the_tooltip_omits_is_gone():
     assert {"stats.WIS", "stats.INT", "sv.MAGIC", "effects", "drops"} <= fields
 
 
+TWO_ZONE_PAGE = (
+    '<html><body><main><aside class="tooltip-card"><p class="tooltip-title">Checkmate</p><p class="tooltip-flags">Attunable</p><ul class="tooltip-lines">'
+    "<li>Slot: EAR</li><li>AC: 6</li><li>Class: WAR MNK ROG BER</li>"
+    '<li>Drops From: <a class="source-zone-link" href="/zones/karnors-castle/">Karnor&#39;s Castle</a>: First Boss, Second Boss; '
+    '<a class="source-zone-link" href="/zones/veeshans-peak/">Veeshan&#39;s Peak</a>: Third Boss</li></ul>'
+    '<p id="itemUpgradeNote" class="tooltip-upgrade-note">Item stats shown at upgrade level 0.</p></aside></main></body></html>'
+)
+
+
+def test_a_two_zone_tooltip_gives_the_item_one_drop_for_each_zone_in_place_of_the_wiki_s_drops_and_the_report_lists_both():
+    wiki = wiki_item()
+    assert wiki["sources"]["drops"] == [{"zone": "Nektropos Castle", "npcs": ["The Game Master"]}]
+    (merged,), report = eqlt_merge.merge_eqlegendstools([wiki], [eqlt.parse_item_page(TWO_ZONE_PAGE, "checkmate")])
+    validate_item(merged)
+    assert merged["sources"]["drops"] == [{"zone": "Karnor's Castle", "npcs": ["First Boss", "Second Boss"]}, {"zone": "Veeshan's Peak", "npcs": ["Third Boss"]}]
+    (drops,) = [d for d in report["disagreements"] if d["field"] == "drops"]
+    assert drops["wiki"] == [["Nektropos Castle", ["The Game Master"]]]
+    assert drops["eqlt"] == [["Karnor's Castle", ["First Boss", "Second Boss"]], ["Veeshan's Peak", ["Third Boss"]]]
+
+
+def test_a_two_zone_tooltip_is_the_drops_of_an_added_item_too():
+    (added,), report = eqlt_merge.merge_eqlegendstools([], [eqlt.parse_item_page(TWO_ZONE_PAGE, "checkmate")])
+    assert added["key"] == "rlt-checkmate" and [d["zone"] for d in added["sources"]["drops"]] == ["Karnor's Castle", "Veeshan's Peak"]
+    assert report["added"] == [{"key": "rlt-checkmate", "name": "Checkmate", "slug": "checkmate", "slots": ["EAR"]}]
+
+
 def test_the_wiki_copy_given_is_not_changed():
     wiki = wiki_item()
     before = copy.deepcopy(wiki)

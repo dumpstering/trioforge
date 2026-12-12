@@ -160,6 +160,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+from trioforge import rules as rules_module
 from trioforge.data.jsonio import load_strict, render
 from trioforge.model import formulas as fm
 from trioforge.model import items as item_model
@@ -475,7 +476,7 @@ def _tier_rules(level: int, rules: Any) -> dict[str, Any]:
     floor = Fraction(str(rules.get("tier.weight_floor"))) * 10
     return _rationals(
         {
-            "max_tier": item_model.MAX_TIER,
+            "max_tier": rules_module.top_tier(rules),  # (the top tier of the world: 10 for the frozen level-50 one, so its bundles stay as they are)
             "stat_rule": rules.get("tier.stat_rule"),
             "stat_divisor": 10,  # the 10 of the rule text: base + max(n, floor(base * n / 10))
             "negatives_scale": rules.get("tier.negatives_scale"),

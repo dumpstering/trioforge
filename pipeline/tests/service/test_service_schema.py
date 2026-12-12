@@ -82,7 +82,7 @@ LIMITS = [
     ("race", 5), ("race", ""), ("race", "x" * 41), ("race", "../etc"), ("race", " OGR"), ("race", "OGR;"), ("race", None),
     ("role", "wizard"), ("role", 3), ("role", None), ("role", "TANK"), ("role", ""),
     ("setup", "bow"), ("setup", "best"), ("setup", "1h"), ("setup", 2), ("setup", None),
-    ("tier", -1), ("tier", 11), ("tier", 4.5), ("tier", "4"), ("tier", None), ("tier", float("nan")),
+    ("tier", -1), ("tier", 12), ("tier", 4.5), ("tier", "4"), ("tier", None), ("tier", float("nan")),
     ("evidence", "all"), ("evidence", "Wiki"), ("evidence", None), ("evidence", 1),
     ("buffs", "party"), ("buffs", "own+haste+haste"), ("buffs", "OWN"), ("buffs", "own "), ("buffs", ""), ("buffs", None), ("buffs", ["own"]),
     ("reincarnations", -1), ("reincarnations", 50), ("reincarnations", 1.5), ("reincarnations", True), ("reincarnations", "1"), ("reincarnations", None),

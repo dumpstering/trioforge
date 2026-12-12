@@ -2,10 +2,10 @@
 
 ::
 
-    python scripts/recompute_remote.py start  --trios war-clr-pal,war-clr-rng [--tiers 0,4,10] [--evidence wiki] [--per-job N] [--ref BRANCH]
+    python scripts/recompute_remote.py start  --trios war-clr-pal,war-clr-rng [--tiers 0,4,10,11] [--evidence wiki] [--per-job N] [--ref BRANCH]
     python scripts/recompute_remote.py wait   --run ID [--interval 30] [--timeout SECONDS]
     python scripts/recompute_remote.py fetch  --run ID --out build/results [--replace]
-    python scripts/recompute_remote.py verify --out build/results --trios war-clr-pal,war-clr-rng [--tiers 0,4,10] [--evidence wiki]
+    python scripts/recompute_remote.py verify --out build/results --trios war-clr-pal,war-clr-rng [--tiers 0,4,10,11] [--rules rules/rules.json] [--evidence wiki]
 
 The workflow is ``.github/workflows/recompute.yml`` (see the section "Recomputing on GitHub's runners" of CONTRIBUTING.md). Every call to GitHub goes through the ``gh`` command, which holds the
 sign-in; this script has none of its own, reads nothing from the environment and puts nothing but arguments into a command (a list, never a line for a shell). It uses the standard library only.
@@ -16,7 +16,8 @@ sign-in; this script has none of its own, reads nothing from the environment and
 * ``fetch`` downloads the ``results-*`` artifacts of a finished run (whatever its conclusion: a failed job leaves the artifacts of the trios it finished) and lays the folders out as a local run
   writes them: ``<out>/<trio>/`` for each trio, with its result files, ``runnerups/`` and ``chunks/``, and ``<out>/items.json`` (the item table, which every job made from the same inputs). It never
   overwrites a trio folder or a different ``items.json`` unless ``--replace`` is given, and it takes nothing from an artifact but folders named for a trio of the list and ``items.json``.
-* ``verify`` checks that every trio asked for is in ``--out`` with the files a finished run of that scope writes, that each file reads as JSON, and that the shards have the scope asked for.
+* ``verify`` checks that every trio asked for is in ``--out`` with the files a finished run of that scope writes, that each file reads as JSON, and that the shards have the scope asked for: ``--tiers``, or else the scope of the world of the
+  rules (``--rules``, the checkout's ``rules/rules.json`` by default): 0, 4 and 10 and the top tier of the world for a trio of the grid, every tier to the top for pal-mnk-ber.
   It names every problem; exit status 0 when there is none. It does not solve anything: the release build checks the results themselves.
 
 Exit status: 0 done, 1 the run or the results are not good (``wait``, ``verify``), 2 refused or failed (one line on standard error).
@@ -42,9 +43,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))  # (trioforge.recompute and trioforge.scope use the standard library only)
 
 from trioforge import recompute  # noqa: E402
-from trioforge.scope import default_tiers  # noqa: E402
+from trioforge.scope import DEFAULT_TOP, TIER_CEILING, default_tiers  # noqa: E402
 
 WORKFLOW_FILE = "recompute.yml"
+RULES_FILE = ROOT / "rules" / "rules.json"
 RESULTS_PATTERN = "results-*"
 ARTIFACT = re.compile(r"results-[0-9]{3}", re.ASCII)
 ITEMS = "items.json"
@@ -271,7 +273,22 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def check_trio(folder: Path, slug: str, tiers: tuple[int, ...] | None, evidence: str) -> list[str]:
+def world_top(rules_file: Path) -> int:
+    """The top tier of the world of a rules file: the value of its active rule ``tier.top`` (11 for the live world), and 10 for a file that holds none (the frozen level-50 world). The file is read as plain JSON,
+    since this script uses the standard library only; ``trioforge.rules.top_tier`` is the reader of the rules and a test holds the two to each other. :class:`DriverError` for a file that cannot be read or a top that is not a whole
+    number from 10 to the ceiling of the formats."""
+    try:
+        document = json.loads(rules_file.read_text(encoding="utf-8"))
+        rows = [rule for rule in document["rules"] if rule.get("id") == "tier.top" and rule.get("status", "active") == "active"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        raise DriverError(f"the rules {rules_file} cannot be read: {error}") from error
+    top = rows[0].get("value") if rows else DEFAULT_TOP
+    if type(top) is not int or not DEFAULT_TOP <= top <= TIER_CEILING:
+        raise DriverError(f"the top tier of the rules {rules_file} is not a whole number from {DEFAULT_TOP} to {TIER_CEILING}: {top!r}")
+    return top
+
+
+def check_trio(folder: Path, slug: str, tiers: tuple[int, ...] | None, evidence: str, top: int = DEFAULT_TOP) -> list[str]:
     """What is wrong with the folder of a trio, one line each; empty when it has the files a finished run of that scope writes.
 
     Each file must read as a JSON object that says it is of this trio; the shards must have the scope asked for and not be partial; the bundle is the one ``engine-l<level>.json``; every
@@ -279,7 +296,7 @@ def check_trio(folder: Path, slug: str, tiers: tuple[int, ...] | None, evidence:
     if not folder.is_dir():
         return ["the folder is not there"]
     problems: list[str] = []
-    scope = list(tiers if tiers is not None else default_tiers(slug))
+    scope = list(tiers if tiers is not None else default_tiers(slug, top))  # (the scope of the world: ``top`` is the top tier of its rules)
     codes = [code.upper() for code in slug.split("-")]
     docs: dict[str, Any] = {}
     bundles = sorted(path.name for path in folder.glob("engine-l*.json"))
@@ -328,13 +345,14 @@ def check_trio(folder: Path, slug: str, tiers: tuple[int, ...] | None, evidence:
 
 def verify(args: argparse.Namespace, say: Callable[[str], None]) -> int:
     trios, tiers, evidence = _asked(args)
+    top = world_top(args.rules) if tiers is None else DEFAULT_TOP  # (only the scope of a world needs its top: ``--tiers`` says the scope itself)
     out = Path(args.out)
     bad = 0
     if not (out / ITEMS).is_file() or not isinstance(_load(out / ITEMS), (dict, list)):
         say(f"{out / ITEMS} is missing or is not JSON")
         bad += 1
     for slug in trios:
-        problems = check_trio(out / slug, slug, tiers, evidence)
+        problems = check_trio(out / slug, slug, tiers, evidence, top)
         if problems:
             bad += 1
             say(f"{slug}: " + "; ".join(problems))
@@ -350,7 +368,7 @@ def verify(args: argparse.Namespace, say: Callable[[str], None]) -> int:
 
 def _inputs(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--trios", required=True, help="all, a slice of the list of 560 such as 0-255 (both ends in it), or slugs joined by commas such as war-clr-pal,war-clr-rng")
-    parser.add_argument("--tiers", help="the scope of the run, such as 0,4,10 (it must have 4); not given: the batch's own scope (0,4,10, and every tier for pal-mnk-ber)")
+    parser.add_argument("--tiers", help="the scope of the run, such as 0,4,10,11 (it must have 4); not given: the scope of the world of the rules (0, 4, 10 and the top tier for a trio of the grid, every tier for pal-mnk-ber)")
     parser.add_argument("--evidence", default="wiki", help="wiki (the default); strict is refused, it needs the private seen flags")
 
 
@@ -375,6 +393,7 @@ def main(
     verifying = steps.add_parser("verify", help="check that every trio asked for is there with the files a finished run writes")
     verifying.add_argument("--out", required=True, type=Path)
     _inputs(verifying)
+    verifying.add_argument("--rules", type=Path, default=RULES_FILE, help="the rules whose world the scope is taken from when --tiers is not given (rules/rules.json of this checkout by default: the world a run of it computes)")
     for sub in (starting, waiting, fetching):
         sub.add_argument("--repo", help="OWNER/NAME, when the current folder is not a clone of the repository")
     args = parser.parse_args(argv)

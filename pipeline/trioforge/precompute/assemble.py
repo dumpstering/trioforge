@@ -53,6 +53,7 @@ from trioforge.classes import CLASS_CODES
 from trioforge.community import CommunityError, check_entries, sorted_entries
 from trioforge.data.jsonio import JsonFileError, load_strict, render
 from trioforge.precompute import shards
+from trioforge.scope import TIER_CEILING
 from trioforge.site.data import ROLES
 from trioforge.sources.client_tables import commit_files
 
@@ -117,6 +118,7 @@ POINTER_KEYS = (
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _SNAPSHOT = re.compile(r"[0-9a-f]{32}")
+MAX_TIER = TIER_CEILING  # the highest tier a trio of a release may list: the top tier any world has (the scope of a trio is checked against its own world's top where the release is made)
 _PARITY_SAMPLE = re.compile(r"([0-9]{1,6})/([1-9][0-9]{0,5})")  # i/n: the chunks i, i+n, i+2n ... of the parity suite
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _ITEM_KEY = re.compile(r"[a-z0-9][a-z0-9-]{0,99}")
@@ -436,8 +438,8 @@ def check_release_document(doc: Mapping[str, Any]) -> None:
     trios = doc["trios"]
     _need(isinstance(trios, Mapping) and bool(trios) and all(is_trio_slug(slug) for slug in trios), "trios must map the folder of each trio (such as pal-mnk-ber) to its tiers")
     for slug, tiers in trios.items():
-        ok = isinstance(tiers, list) and bool(tiers) and all(type(t) is int and 0 <= t <= 10 for t in tiers) and tiers == sorted(set(tiers))
-        _need(ok, f"the tiers of {slug} must be a list of tiers, 0 to 10, ascending, each once")
+        ok = isinstance(tiers, list) and bool(tiers) and all(type(t) is int and 0 <= t <= MAX_TIER for t in tiers) and tiers == sorted(set(tiers))
+        _need(ok, f"the tiers of {slug} must be a list of tiers, 0 to {MAX_TIER}, ascending, each once")
     evidence = doc["evidence"]
     ok = isinstance(evidence, Mapping) and all(
         isinstance(key, str) and _ITEM_KEY.fullmatch(key) is not None and level in LEVELS for key, level in evidence.items()

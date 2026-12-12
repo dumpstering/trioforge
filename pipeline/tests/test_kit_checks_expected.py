@@ -154,6 +154,12 @@ def test_a_tier_is_four_unless_the_case_says_another(results):
     assert check_case(case(tier=0, any_of=["Vlorn Tunic"]), 1, results)["status"] == "na"
 
 
+def test_a_case_may_name_the_top_tier_of_the_live_world_and_is_not_applicable_where_the_results_have_no_kit_at_it(results):
+    """+11 is a tier of the live world: a case at it is a case (none of the fixture's kits is at +11, so nothing judges it), and +12 is no tier of any world."""
+    assert check_case(case(tier=11, any_of=["Vlorn Tunic"]), 1, results)["status"] == "na"
+    assert check_case(case(tier=12, any_of=["Vlorn Tunic"]), 1, results)["status"] == "invalid"
+
+
 def test_a_case_with_nothing_to_look_at_is_not_applicable_and_says_why(results):
     missing_trio = check_case({"trio": ["WAR", "CLR", "PAL"], "role": "tank", "slot": "CHEST", "any_of": ["Ombrel Vestment"]}, 1, results)
     assert missing_trio["status"] == "na" and "trio" in missing_trio["reason"]
@@ -185,7 +191,7 @@ def test_the_trio_may_be_a_string_in_any_order(results):
         {"trio": TRIO, "slot": "CHEST", "any_of": ["A"]},
         {"trio": TRIO, "role": "tank", "any_of": ["A"]},
         {"trio": TRIO, "role": "tank", "slot": "ELBOW", "any_of": ["A"]},
-        {"trio": TRIO, "role": "tank", "slot": "CHEST", "any_of": ["A"], "tier": 11},
+        {"trio": TRIO, "role": "tank", "slot": "CHEST", "any_of": ["A"], "tier": 12},
         {"trio": TRIO, "role": "tank", "slot": "CHEST", "any_of": ["A"], "tier": "4"},
         {"trio": TRIO, "role": "tank", "slot": "CHEST", "any_of": ["A"], "race": ""},
     ],

@@ -130,7 +130,7 @@ def test_the_release_does_not_claim_strict_below_wiki_for_a_build_its_shards_say
     folder = shipped(world, tmp_path)
     made_with_the_rule_off(folder)
     for buffs in ("own", "group"):  # (the strict shards of this world hold the naked-plus-buffs kits: bring them up to wiki's values, so that only this claim is tried)
-        for tier in (0, 4, 10):
+        for tier in (0, 4, 10, 11):
             set_value(folder, f"strict-{buffs}", "OGR", tier, value_of(folder, f"wiki-{buffs}", "OGR", tier))
     wiki = value_of(folder, "wiki-own", "OGR", 4)
     set_value(folder, "wiki-own", "OGR", 4, round(wiki - 0.05, 2))  # strict is worth 5 hundredths more than wiki

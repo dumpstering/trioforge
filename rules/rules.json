@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-11",
+  "version": "2026-12-12",
   "strict_levels": true,
   "rules": [
     {
@@ -663,7 +663,7 @@
       ],
       "date": "2026-11-10",
       "status": "active",
-      "notes": "A void-touched mote raises any one item by one whole tier, at any tier, up to the top tier, with no limit on the motes one item takes. Read in game. The order in which the site spends motes is greedy: each step is the mote, or the shortest run of motes on one item that gains anything, that adds the most kit value per mote to the kit as it stands."
+      "notes": "A void-touched mote raises any one item by one whole tier, at any tier, up to plus ten, with no limit on the motes one item takes. The step into the top tier of the world, where that is above plus ten, is no mote's: it needs one Void Fragment of the Beyond for each item (the rule tier.top). Read in game. The order in which the site spends motes is greedy: each step is the mote, or the shortest run of motes on one item that gains anything, that adds the most kit value per mote to the kit as it stands."
     },
     {
       "id": "tier.negatives_scale",
@@ -678,6 +678,33 @@
       "date": "2026-11-22",
       "status": "active",
       "notes": "A negative stat moves toward zero by the amount that a positive stat of the same size would grow, and never passes zero: a small negative stat is gone after a tier or two, and the resist or attribute of an item that is mostly a cost shrinks as the item is upgraded."
+    },
+    {
+      "id": "tier.top",
+      "title": "Highest tier of an item",
+      "value": 11,
+      "unit": "tier",
+      "seal": "developer",
+      "source": [
+        {"kind": "public-text", "ref": "patch notes 2026-12-08 (+11 gear)"},
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"}
+      ],
+      "date": "2026-12-08",
+      "status": "active",
+      "notes": "The top tier of an item moves from +10 to +11 with Rulers of Kunark: the client's tier table and its slot test reach 11. Void-touched motes reach +10; the step to the top needs one Void Fragment of the Beyond (a raid drop) for each item. A document without this rule tops out at +10."
+    },
+    {
+      "id": "tier.amplification",
+      "title": "The slot the top tier opens: the Amplification",
+      "value": {"tier": 11, "divisor": 5, "stats": ["STR", "STA", "AGI", "DEX", "WIS", "INT"], "haste": 0, "damage": 0},
+      "unit": "slot tier, divisor, stats, worn haste, weapon damage",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"}
+      ],
+      "date": "2026-12-11",
+      "status": "active",
+      "notes": "At the top tier an item's tenth content slot holds an Amplification exaltation, made from the item itself: it adds a fifth of each of its untiered stats (the divisor and the stats of the value; never charisma) as heroic stats. The client also adds 5 worn haste for an item that has haste, and a weapon damage term for a weapon; both stay 0 here until they have been read in the game, so today the Amplification adds neither. What the model counts. The item's heroic stats are its untiered stat divided by the divisor in whole numbers as the client divides (toward zero: 9 gives 1 and -9 gives -1), for each stat of the value, which are the six attributes. The client's getter adds a fifth of every field of the donor to the same field of the host, so if the donor the server makes holds armor class, hit points, mana, endurance, resists, charisma or the backstab damage, the host gains a fifth of those as plain stats: nobody has read that in the game, and the model counts only the six heroic stats. The model reads a stat as the client does, the total up to the cap with the heroic points on top (the cap is raised by them), in every term of the value that reads the stat: the stamina the hit-point pools read, the bands of the mana, the average of the endurance, the attack, the dexterity, the Evasion and the sheet armor class. Besides it adds the flat points the client adds: 10 hit points a point of heroic stamina; 10 mana a point of heroic wisdom or intelligence for every mana class of the trio; 10 endurance times the mean of the four heroic stats (the sum divided by 4 in whole numbers, toward zero: a sum of -3 is 0) for every class of the trio; and for heroic agility a tenth of a point of Evasion, which the Berserker stance drops, and the avoidance, a whole number that is never below 0 (3 of every 10 heroic points, up to 1000), which the stance leaves. The haste of the value is an amount of worn haste added to an item whose base haste is above zero, and its damage is a divisor, not an amount (the item's untiered damage divided by it, rounded half up, is added to the weapon's damage; the client's term for an item that is its own donor is a fifth of it); both are 0 until they are read. What the model leaves out: the other lines the client makes of heroic stats (accuracy, shielding, damage-shield mitigation, strikethrough), none of which any term of the value reads; the regeneration that heroic stats add and raise the cap of, a point or two of regeneration on a kit; the shield's cap term of heroic strength (a tenth of a point of the softcap while a shield is in the off hand); the mana the client may add for the classes of the trio that have no mana pool; a fifth of the backstab damage; another item chosen as the donor, or moving one; the Void resist; the whole-number form of the Evasion's tenth of a point; and the average of the four stats of the endurance, which the client truncates before the curve, and the agility of the sheet, which the client never reads below 0 (they read a total below zero as the negative number it is, as the model always did)."
     },
     {
       "id": "monk.weight_curve",
@@ -1130,15 +1157,15 @@
     {
       "id": "effects.raid_zones",
       "title": "Zones that need a raid or a hard group",
-      "value": ["Nagafen's Lair", "Permafrost", "Veeshan's Peak", "Dragon Necropolis", "Sleeper's Tomb", "Temple of Veeshan", "Kael Drakkel", "Skyshrine"],
+      "value": ["Nagafen's Lair", "Permafrost", "Veeshan's Peak", "Dragon Necropolis", "Sleeper's Tomb", "Temple of Veeshan", "Kael Drakkel", "Skyshrine", "Sebilis", "Ruins of Sebilis", "Old Sebilis", "Skyfire Mountains", "Timorous Deep", "Karnor's Castle", "Chardok"],
       "unit": "zone names",
       "seal": "model",
       "source": [
         {"kind": "public-text", "ref": "TrioForge judgment"}
       ],
-      "date": "2026-10-24",
+      "date": "2026-12-11",
       "status": "active",
-      "notes": "Level cap 50 content. A zone whose name starts with Plane of counts too."
+      "notes": "Level cap 50 content, and the raid zones of Rulers of Kunark that the client's achievements list (Sebilis, Skyfire Mountains, Timorous Deep, Karnor's Castle, Chardok; Veeshan's Peak was there already). A name is listed under each spelling a source gives it: the client says Ruins of Sebilis, the wiki Old Sebilis and EQ Legends Tools Sebilis, one zone. A zone whose name starts with Plane of counts too."
     },
     {
       "id": "effects.one_off_spas",

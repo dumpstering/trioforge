@@ -2,8 +2,10 @@
 
 The held list keeps an item out only while it has no open source, and the release check asks the same functions, so an item that is held by its zones alone and gains an old-world source (a vendor, a drop, a
 quest record) with no era is offered, and nothing fails. The tool lists every offered item of a catalog that touches the expansion and is not in the baseline (``fixtures/held-zones/entrants-2026-11-24.json``,
-the set on the committed catalog). These tests run it on the committed catalog (the baseline is exactly its set, and the tool exits 0), on copies of that catalog in which an entrant is planted (the evidence of the planted
-item is what the ladder gives it with the held zones counted as flagged, as the catalog of the day of a patch would have it), and on inputs that are missing or damaged (exit 2, one line).
+the set on the catalog of the base world). The expansion is the tool's own constants (its 27 zone ids and its tags), and not the held list, which holds none of them since 2026-12-12. These tests run it on the catalog of the
+base world (``held_helpers.py``: the committed catalog with the evidence that the held list of 2026-12-04 and the old era lists give it, which is the set that the baseline holds; the tool exits 0), on copies of that
+catalog in which an entrant is planted (the evidence of the planted item is what the ladder gives it with the held zones counted as flagged, as the catalog of the day of a patch would have it), on the live rules (no zone and no
+era held: the tool still sees the expansion), and on inputs that are missing or damaged (exit 2, one line).
 """
 
 from __future__ import annotations
@@ -17,9 +19,15 @@ from pathlib import Path
 
 import pytest
 from held_helpers import (
+    CHARDOK_ERAS,
+    EPIC_ERAS,
+    EXPANSION_ERAS,
+    EXPANSION_ZONES,
     REPO,
     WEARABLE,
-    catalog,  # noqa: F401 (the fixtures)
+    base_derived,  # noqa: F401 (the fixtures)
+    base_rules,  # noqa: F401
+    catalog,  # noqa: F401
     held,  # noqa: F401
     hand_with,
     ladder,  # noqa: F401
@@ -46,9 +54,35 @@ NEW_KEY = "w990000001"
 
 
 @pytest.fixture(scope="module")
-def world(catalog):  # noqa: F811
-    """The context of the catalog build, as the tool makes it from the checkout's own files: the held ids count as flagged (the day of the patch)."""
-    return er.world_of(catalog, REPO / "rules", REPO / "derived")
+def world(catalog, base_rules, base_derived):  # noqa: F811
+    """The context of the catalog build, as the tool makes it from the rules of the base world (the held list, the hand lists and the alias table of 2026-12-04, the quest table of the base): the zones of the expansion count as flagged (the day of the patch)."""
+    return er.world_of(catalog, base_rules, base_derived)
+
+
+#: the frozen rules and derived folders that ``run`` gives the tool unless a test names its own (set for the module by the fixture below)
+BASE_WORLD: dict = {}
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _the_tool_runs_in_the_base_world(base_rules, base_derived):  # noqa: F811
+    BASE_WORLD.update(rules=base_rules, derived=base_derived)
+    yield
+    BASE_WORLD.clear()
+
+
+def in_the_base_world(arguments) -> list[str]:
+    """The arguments as given, with the frozen ``--rules`` and ``--derived`` of the base world added unless the test names its own."""
+    given = [str(argument) for argument in arguments]
+    for flag, key in (("--rules", "rules"), ("--derived", "derived")):
+        if flag not in given:
+            given += [flag, str(BASE_WORLD[key])]
+    return given
+
+
+@pytest.fixture(scope="module")
+def committed(tmp_path_factory, catalog):  # noqa: F811
+    """The catalog of the base world as a file (the committed catalog's document with the items that the ladder gives the evidence of the base): the set that the baseline holds is exactly what the tool finds in it."""
+    return written(tmp_path_factory.mktemp("entrants"), catalog)
 
 
 def codes(evidence) -> set[str]:
@@ -95,7 +129,7 @@ def written(folder: Path, items, name: str = "catalog.json") -> Path:
 
 def run(capsys, *arguments) -> tuple[int, str, str]:
     """The tool in this process: ``(exit status, standard output, standard error)``."""
-    status = er.main([str(argument) for argument in arguments])
+    status = er.main(in_the_base_world(arguments))
     captured = capsys.readouterr()
     return status, captured.out, captured.err
 
@@ -108,8 +142,8 @@ def printed_keys(out: str) -> list[str]:
 # ---- the committed catalog is the baseline --------------------------------------------------------------------------------------------------------------
 
 
-def test_on_the_committed_catalog_the_tool_finds_exactly_the_baseline_and_exits_0(capsys, catalog, world):  # noqa: F811
-    status, out, err = run(capsys, "--catalog", REPO / "derived" / "catalog.json", "--baseline", BASELINE)
+def test_on_the_catalog_of_the_base_world_the_tool_finds_exactly_the_baseline_and_exits_0(capsys, catalog, world, committed):  # noqa: F811
+    status, out, err = run(capsys, "--catalog", committed, "--baseline", BASELINE)
     assert (status, err) == (0, "") and "no item that touches the expansion is new" in out and printed_keys(out) == []
     document = load_strict(BASELINE)
     found = [er.baseline_form(entry) for entry in er.entrants(catalog, world)]
@@ -140,6 +174,31 @@ def test_every_item_of_the_baseline_is_an_offered_item_of_the_committed_catalog(
     assert all(by_key[entry["key"]]["evidence"]["level"] in er.OFFERED and by_key[entry["key"]]["name"] == entry["name"] for entry in load_strict(BASELINE)["items"])
 
 
+# ---- the expansion is the tool's own list, not the held list -------------------------------------------------------------------------------------------------
+
+
+def test_the_constants_of_the_tool_are_the_zones_and_tags_that_the_held_list_of_the_expansion_held(held):
+    """The 27 zone ids and the tags that the list of 2026-12-04 held, and the two tags of the class epics: the tool no longer learns them from the held list, so they are pinned to what that list held."""
+    assert er.EXPANSION_ZONE_IDS == held.zone_ids == frozenset(EXPANSION_ZONES) and len(er.EXPANSION_ZONE_IDS) == 27
+    assert {ev.era_key(tag) for tag in er.EXPANSION_ERAS} == held.eras == {ev.era_key(tag) for tag in EXPANSION_ERAS + CHARDOK_ERAS}
+    assert tuple(er.EPIC_ERAS) == tuple(EPIC_ERAS)
+
+
+def test_with_the_live_rules_that_hold_no_zone_and_no_era_the_tool_still_knows_the_expansion(capsys, tmp_path, catalog):  # noqa: F811
+    """The live held list holds two keys and nothing else, and the live hand lists read the tags as in era: the world of the tool has the expansion's zones and tags all the same, and an offered item that
+    has a place in a zone of the expansion, or a tag of it, is reported (the planted items are classified in that world, where they are at the level wiki)."""
+    live = er.world_of(catalog, REPO / "rules", REPO / "derived")
+    assert live.context.held.zone_ids == frozenset() and not live.context.held.eras
+    assert live.zone_ids == er.EXPANSION_ZONE_IDS and live.eras == {ev.era_key(tag) for tag in (*er.EXPANSION_ERAS, *er.EPIC_ERAS)}
+    assert live.context.flagged >= er.EXPANSION_ZONE_IDS
+    in_a_zone = entrant(live, drops=["Karnor's Castle"], key="w990000005")
+    with_a_tag = entrant(live, drops=[OLD_ZONE], era_tags=["Kunark Era"], key="w990000006")
+    assert [in_a_zone["evidence"]["level"], with_a_tag["evidence"]["level"]] == ["wiki", "wiki"]
+    status, out, err = run(capsys, "--catalog", written(tmp_path, [*catalog, in_a_zone, with_a_tag]), "--baseline", BASELINE, "--rules", REPO / "rules", "--derived", REPO / "derived")
+    assert (status, err) == (1, "") and {"w990000005", "w990000006"} <= set(printed_keys(out))  # (the live files may name more than the two: it is the planted ones that must be named)
+    assert "touches: zone: Karnor's Castle\n" in out and "touches: era: Kunark Era\n" in out
+
+
 # ---- an entrant is reported -------------------------------------------------------------------------------------------------------------------------------
 
 
@@ -158,16 +217,16 @@ def test_a_held_zone_only_item_that_gains_an_old_world_vendor_with_no_era_is_rep
     assert "1 offered item(s) touch the expansion and are not in the baseline" in out
 
 
-def test_the_tool_run_as_a_command_exits_0_on_the_committed_catalog_and_1_on_a_planted_entrant(tmp_path, catalog, world):  # noqa: F811
+def test_the_tool_run_as_a_command_exits_0_on_the_catalog_of_the_base_world_and_1_on_a_planted_entrant(tmp_path, catalog, world, committed):  # noqa: F811
     item = held_zone_only(catalog, world)
     item["sources"]["sold_by"].append({"zone": OLD_ZONE, "npc": "a test vendor"})
     with_evidence(item, world)
     planted = written(tmp_path, [item if other["key"] == item["key"] else other for other in catalog])
 
     def command(path: Path) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(SCRIPT), "--catalog", str(path), "--baseline", str(BASELINE)], capture_output=True, text=True, encoding="utf-8", timeout=300, check=False)
+        return subprocess.run([sys.executable, str(SCRIPT), *in_the_base_world(["--catalog", path, "--baseline", BASELINE])], capture_output=True, text=True, encoding="utf-8", timeout=300, check=False)
 
-    clean = command(REPO / "derived" / "catalog.json")
+    clean = command(committed)
     assert (clean.returncode, clean.stderr) == (0, "") and clean.stdout.count("\n") == 1
     found = command(planted)
     assert (found.returncode, found.stderr) == (1, "") and item["key"] in found.stdout and item["name"] in found.stdout
@@ -194,31 +253,51 @@ def test_a_drop_in_a_held_zone_alone_stays_hidden_and_is_not_reported_whether_or
     assert "held-until-real" in codes(entrant(world, drops=[zone])["evidence"])
 
 
-def test_an_item_of_the_baseline_is_not_reported_and_the_same_item_is_when_it_is_not_in_the_baseline(capsys, tmp_path, catalog):  # noqa: F811
+def test_an_item_of_the_baseline_is_not_reported_and_the_same_item_is_when_it_is_not_in_the_baseline(capsys, tmp_path, catalog, committed):  # noqa: F811
     entry = next(entry for entry in load_strict(BASELINE)["items"] if entry["wearable"])
     document = load_strict(BASELINE)
     without = tmp_path / "without.json"
     without.write_text(json.dumps({**document, "items": [other for other in document["items"] if other["key"] != entry["key"]]}), encoding="utf-8")
-    status, out, err = run(capsys, "--catalog", REPO / "derived" / "catalog.json", "--baseline", BASELINE)
+    status, out, err = run(capsys, "--catalog", committed, "--baseline", BASELINE)
     assert (status, err, printed_keys(out)) == (0, "", [])
-    status, out, err = run(capsys, "--catalog", REPO / "derived" / "catalog.json", "--baseline", without)
+    status, out, err = run(capsys, "--catalog", committed, "--baseline", without)
     assert (status, err, printed_keys(out)) == (1, "", [entry["key"]])
     assert entry["name"] in out and entry["touches"][0] in out
 
 
-def test_with_no_baseline_every_item_found_is_new(capsys):
-    status, out, err = run(capsys, "--catalog", REPO / "derived" / "catalog.json")
+def test_with_no_baseline_every_item_found_is_new(capsys, committed):
+    status, out, err = run(capsys, "--catalog", committed)
     assert (status, err) == (1, "") and len(printed_keys(out)) == load_strict(BASELINE)["counts"]["items"]
 
 
-def test_json_prints_the_new_items_in_the_form_of_the_baseline(capsys, tmp_path, catalog, world, held):  # noqa: F811
+def test_json_prints_the_new_items_in_the_form_of_the_baseline(capsys, tmp_path, catalog, world, held, committed):  # noqa: F811
     zone = held.zones[min(held.zones)]
     item = entrant(world, drops=[zone, OLD_ZONE])
     status, out, err = run(capsys, "--catalog", written(tmp_path, [*catalog, item]), "--baseline", BASELINE, "--json")
     assert (status, err) == (1, "")
     assert json.loads(out) == [{"key": NEW_KEY, "name": "Test Entrant Ring", "wearable": True, "touches": [f"zone: {zone}"], "open_sources": [f"live-source:{OLD_ZONE}"]}]
-    status, out, _ = run(capsys, "--catalog", REPO / "derived" / "catalog.json", "--baseline", BASELINE, "--json")
+    status, out, _ = run(capsys, "--catalog", committed, "--baseline", BASELINE, "--json")
     assert (status, json.loads(out)) == (0, [])
+
+
+def test_the_output_of_the_documented_command_is_a_baseline_that_the_next_review_reads(capsys, tmp_path, committed):
+    """The command that makes a baseline, as CONTRIBUTING.md and the docstring give it: ``entrant_review.py --catalog <the release catalog> --json > <file>`` (it exits 1: it names items). The file is the list of
+    the items, and ``read_baseline`` reads it, so the next review against it names nothing; a list whose entries have no key is refused as an object without items is."""
+    command = subprocess.run([sys.executable, str(SCRIPT), *in_the_base_world(["--catalog", committed, "--json"])], capture_output=True, text=True, encoding="utf-8", timeout=300, check=False)
+    assert (command.returncode, command.stderr) == (1, "")
+    baseline = tmp_path / "entrants-release-day.json"
+    baseline.write_text(command.stdout, encoding="utf-8")
+    listed = json.loads(command.stdout)
+    assert isinstance(listed, list) and len(listed) == load_strict(BASELINE)["counts"]["items"]
+    assert er.read_baseline(baseline) == {entry["key"] for entry in listed}
+    status, out, err = run(capsys, "--catalog", committed, "--baseline", baseline)
+    assert (status, err, printed_keys(out)) == (0, "", []) and "no item that touches the expansion is new" in out
+    object_form = tmp_path / "entrants-object.json"
+    object_form.write_text(json.dumps({"note": "the same set", "items": listed}), encoding="utf-8")
+    assert er.read_baseline(object_form) == er.read_baseline(baseline)
+    keyless = tmp_path / "entrants-keyless.json"
+    keyless.write_text(json.dumps([{"name": "no key"}]), encoding="utf-8")
+    assert "the baseline is not a file" in refused(capsys, "--catalog", committed, "--baseline", keyless)
 
 
 # ---- what else touches the expansion ------------------------------------------------------------------------------------------------------------------
@@ -325,6 +404,7 @@ def test_contributing_tells_the_maintainer_to_run_the_tool_before_the_compute_an
     text = " ".join((REPO / "CONTRIBUTING.md").read_text(encoding="utf-8").split())
     assert "On patch day, before the compute starts" in text
     paragraph = text[text.index("On patch day, before the compute starts") :].split(" - **")[0]
-    assert "scripts/entrant_review.py --catalog" in paragraph and "fixtures/held-zones/entrants-2026-11-24.json" in paragraph and BASELINE.is_file()
+    assert "scripts/entrant_review.py --catalog" in paragraph and "the newest file of fixtures/held-zones/entrants-*.json" in paragraph and BASELINE.is_file()  # (the baseline is named by the pattern: the file of a release day replaces the earlier one)
+    assert "--json > fixtures/held-zones/entrants-<release day>.json" in paragraph  # (the command that makes it: the test above reads its output back)
     assert "held by key in `rules/held.json`, with a note" in paragraph and "added to the baseline with a `reason`" in paragraph
     assert "changes the content hash of the catalog" in paragraph and "before the first chunk is computed" in paragraph

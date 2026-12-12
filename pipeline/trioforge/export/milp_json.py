@@ -61,7 +61,7 @@ MATRIX_KEYS = ("start", "index", "value")
 SENSES = ("max", "min")
 TOLERANCE = 1e-12  # relative, with a floor of 1
 LIMIT = 100  # the most differences :func:`compare` lists; the rest are counted
-MAX_TIER = 10
+MAX_TIER = 10  # the highest tier of an item column that the browser's twin takes (``static/engine/protocol.js``; the shared cases hold a tier 11 invalid): :func:`validate` and :func:`loads` take the top of another world as ``top``
 #: The limits of what the browser takes (``LIMITS`` in static/engine/protocol.js; the fixtures carry them, so that a test holds the two together).
 MAX_COLUMNS = 50_000
 MAX_ROWS = 50_000
@@ -185,11 +185,11 @@ def _parse(text: str) -> Any:
         raise ValueError("the text is nested too deeply to be read") from error
 
 
-def loads(text: str) -> dict[str, Any]:
+def loads(text: str, top: int = MAX_TIER) -> dict[str, Any]:
     """The document of canonical (or any key order) model JSON text. Strict: refuses duplicate keys, ``NaN``, ``Infinity``,
-    a missing or unknown field and any fault :func:`validate` finds. Raises ``ValueError``."""
+    a missing or unknown field and any fault :func:`validate` finds (for the top tier ``top``). Raises ``ValueError``."""
     document = _parse(text)
-    problems = validate(document)
+    problems = validate(document, top)
     if problems:
         raise ValueError("not a model JSON v1 document: " + "; ".join(problems[:5]))
     return document
@@ -291,9 +291,10 @@ def _integer_bounds(document: Mapping[str, Any], cols: int, out: list[str]) -> N
                 out.append(f"integer column {names[at]!s} has {label} bound that is not a whole number")
 
 
-def validate(document: Any) -> list[str]:
+def validate(document: Any, top: int = MAX_TIER) -> list[str]:
     """The faults of a model JSON v1 document as texts (an empty list: it is one): the fields, the lengths, the names, the
-    bounds (and that an integer column's are whole numbers), the matrix in compressed row form and the item and buff columns."""
+    bounds (and that an integer column's are whole numbers), the matrix in compressed row form and the item and buff columns. The tier of an item column is a whole number from 0 to ``top``, the top tier of the world
+    the model is of (10 unless its rules say more: ``trioforge.rules.top_tier``)."""
     if not isinstance(document, Mapping):
         return ["the document is not an object"]
     missing, unknown = [k for k in KEYS if k not in document], [k for k in document if k not in KEYS]
@@ -348,7 +349,7 @@ def validate(document: Any) -> list[str]:
         items, buffs = document["item_cols"], document["buff_cols"]
         if not isinstance(items, list) or not all(
             isinstance(e, list) and len(e) == 4 and _is_int(e[0]) and 0 <= e[0] < cols and isinstance(e[1], str)
-            and isinstance(e[2], str) and _is_int(e[3]) and 0 <= e[3] <= MAX_TIER for e in items
+            and isinstance(e[2], str) and _is_int(e[3]) and 0 <= e[3] <= top for e in items
         ):
             out.append("item_cols is a list of [column, group, key, tier]")
         elif len({e[0] for e in items}) != len(items):

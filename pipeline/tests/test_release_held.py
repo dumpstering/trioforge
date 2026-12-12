@@ -22,14 +22,19 @@ from held_helpers import (
     PATCHED_TABLE,
     REPO,
     WEARABLE,
-    catalog,  # noqa: F401 (the fixtures)
+    base_derived,  # noqa: F401 (the fixtures)
+    base_rules,  # noqa: F401
+    catalog,  # noqa: F401
     classified,
     context_of,
     flagged_of,
+    hand_data_at_the_base,
     hand_data_with,
     hand_with,
     held,  # noqa: F401
     ladder,  # noqa: F401
+    live_catalog,  # noqa: F401
+    rules_at_the_base,
     table,  # noqa: F401
     wiki_wearables,
 )
@@ -44,6 +49,7 @@ from trioforge.data.jsonio import load_strict
 from trioforge.effects import files as effects_files
 from trioforge.precompute import assemble, release, shards
 from trioforge.precompute.assemble import ReleaseRefused
+from trioforge.sources import eqlegendstools
 
 SOURCE = [{"kind": "public-text", "ref": "a note of the developers"}]
 ENTRY = {"key": "w90", "name": "Held Ring", "note": "kept out by its key", "seal": "model", "source": SOURCE, "date": "2026-12-04"}
@@ -75,7 +81,7 @@ def rules_folder(tmp_path: Path, *, zones=({"id": 7, "name": "Blarg Marsh"},), i
     if aliases:
         (folder / "zone-aliases.json").write_text(json.dumps(ALIASES), encoding="utf-8")
     if hand:
-        shutil.copyfile(REPO / "rules" / "hand-lists.json", folder / "hand-lists.json")
+        (folder / "hand-lists.json").write_text(json.dumps(hand_data_at_the_base()), encoding="utf-8")  # (the live lists with the tags of the expansion out of era: these worlds were made with them)
     derived = tmp_path / "derived"
     derived.mkdir(exist_ok=True)
     if quests and not (derived / "quests.json").exists():
@@ -446,13 +452,23 @@ def test_a_catalog_with_an_item_that_has_no_evidence_level_is_refused_and_not_sk
         release.check_held_items_hidden({"items": [item("w90")]}, held)
 
 
-def test_the_committed_catalog_has_no_held_item_at_wiki_or_strict_level_with_the_committed_rules(catalog):
-    """The service image and the site are built from a commit, not from a release: the same assertion as the release's, on the committed files."""
-    document = {"items": catalog}
+def test_the_committed_catalog_has_no_held_item_at_wiki_or_strict_level_with_the_committed_rules(live_catalog):
+    """The service image and the site are built from a commit, not from a release: the same assertion as the release's, on the committed files. The live list holds two keys and no zone and no era."""
+    document = {"items": live_catalog}
     found = release.held_items(REPO / "rules", REPO / "derived", document)
+    assert found and release.check_held_items_hidden(document, found) == len(live_catalog)
+    assert [key for key in found if next(i for i in live_catalog if i["key"] == key)["evidence"]["level"] in ("strict", "wiki")] == []
+    # exactly these items are named, and by what (a fact about the live files: a catalog made again after a patch moves them, and the test says so)
+    assert found == {"w41": "on the held list of items", "w42": "on the held list of items"}
+
+
+def test_the_committed_catalog_has_no_held_item_at_wiki_or_strict_level_with_the_rules_of_the_base(catalog, base_rules, base_derived):
+    """The same assertion in the world of the first expansion (the committed copy of the list, the tags out of era, the evidence that the ladder gives there)."""
+    document = {"items": catalog}
+    found = release.held_items(base_rules, base_derived, document)
     assert found and release.check_held_items_hidden(document, found) == len(catalog)
     assert [key for key in found if next(i for i in catalog if i["key"] == key)["evidence"]["level"] in ("strict", "wiki")] == []
-    # exactly these items are named, and by what (a fact about the live files: a catalog made again after a patch moves them, and the test says so)
+    # exactly these items are named, and by what (a fact about the world of the base: a catalog made again after a patch moves them, and the test says so)
     how = {key: (why.startswith("held by its zones"), "by its era tag" in why, why.endswith("held list of items")) for key, why in found.items()}
     counts = {combination: sum(1 for value in how.values() if value == combination) for combination in sorted(set(how.values()))}
     assert len(found) == 1702
@@ -990,18 +1006,17 @@ def test_a_release_whose_kits_hold_none_of_the_list_is_built_and_says_how_many_k
 # ---- the real catalog ----------------------------------------------------------------------------------------------------------------------------
 
 
-def test_the_catalog_gives_the_same_items_to_the_release_check_as_to_the_ladder_in_both_directions(catalog, held, ladder, tmp_path):
+def test_the_catalog_gives_the_same_items_to_the_release_check_as_to_the_ladder_in_both_directions(catalog, held, ladder, base_rules, base_derived, tmp_path):
     """The release refuses a kit with an item that ``release.held_items`` names, read from the sources of the catalog with the ladder's own functions; the ladder judges the items one by one. With
     the patched table and the era tags read as in era (the checkout's hand lists, here a copy with the tags moved, are the era the release reads) they must agree. (a) Every wearable that is at wiki
     or strict level with the zones off the list and is not with the list on is named (with the keys off as well, the keys). (b) No item that is named is at wiki or strict level with the list on."""
     flagged = flagged_of(PATCHED_TABLE)
-    live = release.held_items(REPO / "rules", REPO / "derived", {"items": catalog})  # (the checkout as it is: the tags out of era, and the client table of today)
+    live = release.held_items(base_rules, base_derived, {"items": catalog})  # (the rules of the base: the tags out of era, and the client table of today)
     assert live and not [key for key in live if next(i for i in catalog if i["key"] == key)["evidence"]["level"] in ("strict", "wiki")]  # (b, the committed catalog)
     for name, eras in (("K", EXPANSION_ERAS), ("K+E", EXPANSION_ERAS + EPIC_ERAS), ("K+E+C", EXPANSION_ERAS + EPIC_ERAS + CHARDOK_ERAS)):
-        rules = tmp_path / name / "rules"
-        shutil.copytree(REPO / "rules", rules)
+        rules = rules_at_the_base(tmp_path / name / "rules")
         (rules / "hand-lists.json").write_text(json.dumps(hand_data_with(ladder, era_in=eras)), encoding="utf-8")
-        named = release.held_items(rules, REPO / "derived", {"items": catalog})
+        named = release.held_items(rules, base_derived, {"items": catalog})
         by_zones = {key for key, why in named.items() if why.startswith("held by its zones")}
         by_era = {key for key, why in named.items() if "by its era tag" in why}
         assert by_zones and by_era and set(named) - by_zones - by_era <= set(held.items)
@@ -1029,13 +1044,12 @@ PINNED_LIFTS = {"K": (1683, 74, 74), "K+E": (1647, 96, 96), "K+E+C": (1647, 96, 
     ("name", "eras"),
     [("K", EXPANSION_ERAS), ("K+E", EXPANSION_ERAS + EPIC_ERAS), ("K+E+C", EXPANSION_ERAS + EPIC_ERAS + CHARDOK_ERAS)],
 )
-def test_a_report_a_seen_key_and_a_listing_on_every_item_the_release_names_leave_none_out_of_hidden_and_a_lift_raises_only_an_item_with_an_open_source(catalog, ladder, held, tmp_path, name, eras):
+def test_a_report_a_seen_key_and_a_listing_on_every_item_the_release_names_leave_none_out_of_hidden_and_a_lift_raises_only_an_item_with_an_open_source(catalog, ladder, held, base_derived, tmp_path, name, eras):
     """The release names the items that no kit may hold; the ladder must keep each of them hidden under every kind of lift, in each era set. The items that carry a tag of the list's eras and are
     not named are the ones with an open source: a lift may raise those, and only those."""
-    rules = tmp_path / "rules"
-    shutil.copytree(REPO / "rules", rules)
+    rules = rules_at_the_base(tmp_path / "rules")
     (rules / "hand-lists.json").write_text(json.dumps(hand_data_with(ladder, era_in=eras)), encoding="utf-8")
-    named = release.held_items(rules, REPO / "derived", {"items": catalog})
+    named = release.held_items(rules, base_derived, {"items": catalog})
     hand, flagged, everything = hand_with(ladder, era_in=eras), flagged_of(PATCHED_TABLE), {item["key"] for item in catalog}
     listed = {ev.era_key(tag) for tag in LISTED_ERAS}
     tagged = [item for item in catalog if listed & {ev.era_key(tag) for tag in item["era_tags"]} and item["key"] not in named]
@@ -1055,7 +1069,9 @@ def test_the_readers_of_the_catalogs_provenance_take_the_record_of_the_held_list
     The record of the held list is none of those: it holds the hash of what the list holds, a note of what that is and the list's version, and every reader accepts it. A guard: the readers never read it."""
     document = load_strict(REPO / "derived" / "catalog.json")
     record = {"file": "rules/held.json", "sha256": held_content_sha256(held), "hash_of": HELD_HASH_OF, "date": "2026-12-04"}
-    inputs = sorted([*document["provenance"]["inputs"], record], key=lambda each: each["file"])
+    named = {each["file"] for each in document["provenance"]["inputs"]}
+    pages = [{"file": eqlegendstools.zone_url(zone), "sha256": "00" * 32, "date": "2026-12-11"} for zone in eqlegendstools.ZONES if eqlegendstools.zone_url(zone) not in named]  # (the zone pages that the committed catalog does not name yet: the check wants every one)
+    inputs = sorted([*document["provenance"]["inputs"], record, *pages], key=lambda each: each["file"])
     with_the_record = {**document, "provenance": {**document["provenance"], "inputs": inputs}}
     rules = tmp_path / "rules"
     shutil.copytree(REPO / "rules", rules)

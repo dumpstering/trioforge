@@ -3725,7 +3725,7 @@ def test_decisions_records_the_two_budgets_of_the_script_the_build_enforces():
 
 
 def test_the_rules_loader_still_accepts_the_repository_rules():
-    assert rules_module.load().version == "2026-12-11"
+    assert rules_module.load().version == "2026-12-12"
 
 
 # ---- the optimizer's files: client, worker, WebAssembly and the manifest ----------------------------------------------------------------
@@ -4661,9 +4661,9 @@ def test_the_check_is_part_of_the_build_and_runs_on_the_files_it_publishes(tmp_p
     seen = []
     real = build.check_engine_data
 
-    def spy(items, trios):
+    def spy(items, trios, top=10):
         seen.append((items.raw, [trio.bundle.raw for trio in trios]))
-        return real(items, trios)
+        return real(items, trios, top)
 
     monkeypatch.setattr(build, "check_engine_data", spy)
     out = tmp_path / "dist"

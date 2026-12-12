@@ -5,7 +5,7 @@
 import { vi } from "vitest";
 import { createUpgradeAnswer } from "../pipeline/trioforge/site/static/ui/upgrade-answer.js";
 import { createGearInput } from "../pipeline/trioforge/site/static/ui/upgrade-input.js";
-import { EMPTY_NAME, arrivalText, displayInt, fmtInt, fmtSigned, reachText, tierLabel } from "../pipeline/trioforge/site/static/format.js";
+import { EMPTY_NAME, arrivalText, displayInt, fmtInt, fmtSigned, reachWords, tierLabel } from "../pipeline/trioforge/site/static/format.js";
 import { $, mountPage, press, record, tableOf, type, wake } from "./upgrade-helpers.mjs";
 
 export const TRIO = ["PAL", "MNK", "BER"];
@@ -18,7 +18,7 @@ export const UPDATED_TEXT = "The optimizer was updated. Reload the page to use i
 export const words = () => ({
   tierLabel,
   arrivalText,
-  reachText,
+  reachWords,
   fmtInt,
   fmtSigned,
   displayInt,
@@ -219,7 +219,7 @@ export const lostStep = (index) => ({
 export const ended = (stopped, steps) => ({ kind: "scenario", mode: "farm-path", stopped, steps, hasteAssumed: 30, elapsedMs: 5 });
 
 /** What the cost of an item that reaches a tier from the tier it arrives at (or an owned copy is brought from) is, as a step carries it. */
-export const costOf = (from, to, arrival = from) => ({ exp: 2 ** to - 2 ** from, copiesAtArrival: Math.ceil((2 ** to - 2 ** from) / 2 ** arrival), potentials: to - from });
+export const costOf = (from, to, arrival = from) => ({ exp: 2 ** to - 2 ** from, copiesAtArrival: Math.ceil((2 ** to - 2 ** from - (from < 11 && to >= 11 ? 1 : 0)) / 2 ** arrival), potentials: to - from }); // (the step into +11 holds its last point in a Void Fragment: the copies are the rest, as the model's cost_to_reach counts)
 
 // ---- the section ---------------------------------------------------------------------------------------------------------------------------------
 
@@ -228,13 +228,13 @@ export const costOf = (from, to, arrival = from) => ({ exp: 2 ** to - 2 ** from,
  * optimizer. `view` is the view of the page, which a test may change with `setView` (the page code tells the section that it changed). The answer speaks through `spoken`, the gear
  * input through `said`. `pauseMs` is the answer's pause before it sends (the default is the section's own).
  */
-export function mountAnswer({ items = table(), engine = fakeEngine(), pauseMs, onUpdated = vi.fn(), reload = vi.fn(), level = 50, announce = true, onGear } = {}) {
+export function mountAnswer({ items = table(), engine = fakeEngine(), pauseMs, onUpdated = vi.fn(), reload = vi.fn(), level = 50, announce = true, onGear, top } = {}) {
   const root = mountPage('<p id="announce" class="sr-only" role="status" aria-live="polite"></p>');
   wake(root);
   root.dataset.level = String(level);
   const said = [];
   const spoken = [];
-  const gear = createGearInput(root, { items, trio: TRIO, doc: document, win: window, announce: (text) => said.push(text) });
+  const gear = createGearInput(root, { items, trio: TRIO, doc: document, win: window, announce: (text) => said.push(text), ...(top === undefined ? {} : { top }) });
   let view = { ...VIEW };
   const watchers = new Set();
   const answer = createUpgradeAnswer(root, {
@@ -252,6 +252,7 @@ export function mountAnswer({ items = table(), engine = fakeEngine(), pauseMs, o
     loadEngine: engine.loadEngine,
     ...(announce ? { announce: (text) => spoken.push(text) } : {}),
     ...(onGear === undefined ? {} : { onGear }),
+    ...(top === undefined ? {} : { top }), // (the highest tier of the world: the manifest's `topTier`, which the section gives; none is 10)
     onUpdated,
     reload,
     doc: document,

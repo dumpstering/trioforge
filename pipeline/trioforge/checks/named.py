@@ -28,7 +28,7 @@ CASES: tuple[tuple[str, tuple[str, ...], tuple[str, ...] | None], ...] = (
     ("RNG/SHM/CLR", ("RNG", "SHM", "CLR"), None),
     ("a Ranger and two melee: WAR/RNG/ROG", ("WAR", "RNG", "ROG"), None),
 )
-TIERS = (4, 10)
+TIERS = (4, 10, 11)  # (+4, and the other tiers a trio of the grid has in the live world: a folder of a world of ten tiers has no kit at +11, and its case says nothing there)
 NA_REASON = "results made with other rules"  # why K9 and K10 are not applicable for a folder whose rules version is not the checkout's
 CHECK_LINES = ("K1.attr", "K1.pool", "K2", "K3", "K3.robe", "K3.robe_worn", "K5.bow", "K5.windstriker", "K6", "K7", "K8", "K11", "K12")
 
@@ -63,7 +63,7 @@ def _entry(label: str, kit: Kit, context: kits_module.Context, exchange: Exchang
 
 
 def named_cases(results: Results, context: kits_module.Context) -> list[dict[str, Any]]:
-    """The kits of the named cases at +4 and +10, with the result of every check and the exchange rates; a case whose trio the folder lacks has none."""
+    """The kits of the named cases at +4, +10 and +11, with the result of every check and the exchange rates; a case whose trio the folder lacks has none."""
     exchange = ExchangeRates(context)
     found = []
     for label, trio, roles in CASES:

@@ -21,10 +21,33 @@ export function tierLabel(tier) {
   return "+" + tier;
 }
 
-/** What reaching `tier` costs for an item that arrives at `arrival`: a duplicate at +k gives 2^k of the 2^N needed.
- * A summoned item (arrival null) is made at its spell rank, so there is nothing to count. */
+/** The tier whose step needs a Void Fragment of the Beyond, one for each item, besides the copies (the step past the highest tier a mote reaches). view.py says it as `FRAGMENT_TIER`; a test holds the two to each other. */
+export const FRAGMENT_TIER = 11;
+
+/**
+ * The words of a count of copies that reach `tier`: "16 copies to reach +4", "1 copy to reach +4", and for the step into +11, which also needs a Void Fragment of the Beyond for each item (a raid drop that no copy
+ * and no mote replaces), "128 copies and one Void Fragment of the Beyond to reach +11". The generator says the same (view.py: `reach_text`; a test runs this file against it for every arrival and tier), and so
+ * does the Upgrade answer, which counts the copies of an upgrade itself (so the singular is here, though a count of a power of two above one never needs it).
+ */
+export function reachWords(copies, tier) {
+  if (tier >= FRAGMENT_TIER) return fmtInt(copies) + (copies === 1 ? " copy" : " copies") + " and one Void Fragment of the Beyond to reach " + tierLabel(tier);
+  return fmtInt(copies) + (copies === 1 ? " copy to reach " : " copies to reach ") + tierLabel(tier);
+}
+
+/**
+ * The copies that bring an item that arrives at `arrival` to `tier`: the item itself and the copies that arrive at that tier and supply the rest, which is 1 plus `copies_at_arrival` of the model's `cost_to_reach`
+ * (engine/tiers.js `costToReach` counts it too, and view.py `copies_to_reach` is this one: tests hold the three to each other for every arrival and tier). A copy that arrives at +k gives 2^k; tier N needs 2^N - 1
+ * experience in all and an item at +M holds 2^M - 1, so the step needs 2^N - 2^M, and the step into +11 holds its last point in a Void Fragment of the Beyond, which no copy gives: an item that arrives at +0 is
+ * 2,047 copies there, not 2,048.
+ */
+export function copiesToReach(arrival, tier) {
+  const need = 2 ** tier - 2 ** arrival - (arrival < FRAGMENT_TIER && tier >= FRAGMENT_TIER ? 1 : 0);
+  return 1 + Math.ceil(need / 2 ** arrival);
+}
+
+/** What reaching `tier` costs for an item that arrives at `arrival`: the copies of `copiesToReach` (a duplicate at +k gives 2^k of the 2^N needed). A summoned item (arrival null) is made at its spell rank, so there is nothing to count. */
 export function reachText(arrival, tier) {
-  return arrival === null || tier <= arrival ? "" : fmtInt(2 ** (tier - arrival)) + " copies to reach " + tierLabel(tier);
+  return arrival === null || tier <= arrival ? "" : reachWords(copiesToReach(arrival, tier), tier);
 }
 
 export const SPELL_RANK = "spell rank";

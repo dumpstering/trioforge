@@ -42,7 +42,7 @@ from trioforge.model.buffs import COMPONENTS, Buff, BuffSet, Dropped, buffsets
 from trioforge.model.items import SLOT_INSTANCES, ItemVec, at_tier
 from trioforge.model.profile import Profile, make_profile, with_weights
 from trioforge.model.tables import load as load_tables
-from trioforge.model.tiers import arrival_tier, cost_to_reach
+from trioforge.model.tiers import MAX_TIER, arrival_tier, cost_to_reach
 from trioforge.precompute import grid
 from trioforge.solver.haste import HasteSolve, solve_scenario
 from trioforge.solver.model import BuildOptions, build_milp, eval_buff_totals, ident
@@ -870,7 +870,7 @@ def _cost(record: Mapping[str, Any], step: upgrade.Step, session: Session) -> di
     start = step.source_tier if step.kind == "upgrade" else arrival_tier(record, D)
     if start > step.item.tier:
         return None
-    return {"from": start, "to": step.item.tier, "D": D, **cost_to_reach(record, start, step.item.tier, D)}
+    return {"from": start, "to": step.item.tier, "D": D, **cost_to_reach(record, start, step.item.tier, D, top=max(MAX_TIER, step.item.tier))}  # (the item is at a tier its world holds)
 
 
 def _every_slot(session: Session, equip: Solution, options: BuildOptions) -> list[dict[str, Any]]:

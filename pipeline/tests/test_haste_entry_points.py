@@ -1,8 +1,8 @@
 """The entry points of the rule ``haste.wear_best``: for each one that answers "which kit is best", a scenario of the sample where the rule changes the kit, asked through that entry point, wears the bar; for each that values a GIVEN kit, a kit below the bar
 valued without complaint; and the three kinds that need care: a path whose end is worth less than its start (Upgrade), a check that claims no better kit exists (the swaps of the runner-ups), and the pruning.
 
-The scenario is the Human of the Shadow Knight, Cleric and Shaman trio, Tank, two-hander, +10, wiki items, own buffs, on the live files (level 55, the rule on). Without the rule its kit wears a cloak of 46 haste and a belt with better stats; with it the kit wears
-the belt of 51 (the highest worn haste of the pool: the rule costs 0.33 percent of the value). The same entry point on a root whose rules say ``haste.wear_best`` false is the rule off.
+The scenario is the Human of the Warrior, Shaman and Rogue trio, Tank, two-hander, +10, wiki items, own buffs, on the live files (level 55, the rule on). Without the rule its kit wears Ragebringer, a weapon of 50 haste, and a girdle with better stats; with it the kit
+wears the Belt of the Four Winds of 51 (the highest worn haste of the pool: the rule costs 0.009 percent of the value). The same entry point on a root whose rules say ``haste.wear_best`` false is the rule off.
 
 The entry points, each on or off and why (every one is asked below):
 
@@ -48,8 +48,8 @@ from trioforge.solver.model import best_worn_haste, held_to_best_haste, ident
 REPO = Path(__file__).resolve().parents[2]
 PACKAGE = REPO / "pipeline" / "trioforge"
 CATALOG = REPO / "derived" / "catalog.json"
-TRIO = ("SHD", "CLR", "SHM")
-SLUG = grid.trio_slug(grid.parse_trio("shd-clr-shm"))
+TRIO = ("WAR", "SHM", "ROG")
+SLUG = grid.trio_slug(grid.parse_trio("war-shm-rog"))
 RACE, ROLE, SETUP, TIER, EVIDENCE, BUFFS = "HUM", "tank", "2h", 10, "wiki", "own"
 KEY = grid.ChunkKey(EVIDENCE, BUFFS, ROLE, SETUP, TIER)
 BOW = grid.ChunkKey(EVIDENCE, BUFFS, ROLE, "ranged", TIER)  # (the Tank with the Bow setup: a view where a single swap of the waist beats the kit of the rule, so the runner-ups must know it)
@@ -100,9 +100,9 @@ def worn_haste(kit):
 def test_the_scenario_is_one_where_the_rule_changes_the_kit_and_it_costs_what_the_note_says(world):
     on, off = world.row("on"), world.row("off")
     assert held_to_best_haste(world.on_ctx.profile(RACE, ROLE, BUFFS, EVIDENCE), world.on_ctx.options) and not world.off_ctx.options.wear_best_haste
-    assert (on["haste"], off["haste"]) == (51, 46) and on["kit"] != off["kit"]
-    assert 0 < (off["F"] - on["F"]) / off["F"] < 0.01  # the loss, 0.33 percent
-    assert worn_haste(world.kit("on")) == 51 and worn_haste(world.kit("off")) == 46
+    assert (on["haste"], off["haste"]) == (51, 50) and on["kit"] != off["kit"]
+    assert 0 < (off["F"] - on["F"]) / off["F"] < 0.01  # the loss, 0.009 percent
+    assert worn_haste(world.kit("on")) == 51 and worn_haste(world.kit("off")) == 50
 
 
 # ---- on: the precompute, the audit, the seals, the service -----------------------------------------------------------------------------------------------
@@ -115,7 +115,7 @@ def test_the_chunk_of_the_precompute_wears_the_highest_haste_of_its_pool_and_the
     usable = upgrade.usable_by(profile)
     # the highest haste of an item that this Human, in this trio, with the two-hander, can put on: its class, race and deity admit it and a place of its own takes it under the setup and the Any rule (the places the builder's columns offer, written once more in upgrade.py)
     top = max(item.haste for item in pool if usable(item) and any(upgrade._fits_place(item, place, SETUP, world.on_ctx.options.any_rule) for place in item.slots))
-    assert top > worn_haste(world.kit("off")) and row["haste"] == worn_haste(world.kit("on")) == top  # (the kit wears the highest haste the pool offers, and the rule-off kit of 46 does not)
+    assert top > worn_haste(world.kit("off")) and row["haste"] == worn_haste(world.kit("on")) == top  # (the kit wears the highest haste the pool offers, and the rule-off kit of 50 does not)
     assert world.chunk("on")["audit"]["race"] == RACE and world.chunk("on")["pruned"] < world.chunk("on")["pool"]
 
 
@@ -129,7 +129,7 @@ def test_the_row_of_the_precompute_is_checked_against_the_evaluators_own_count_o
         return dataclasses.replace(found, bar=51)
 
     monkeypatch.setattr(grid, "solve_scenario", cheat)
-    with pytest.raises(grid.ScenarioError, match=r"worn haste of 46%, below the bar of min\(51, 85\)"):
+    with pytest.raises(grid.ScenarioError, match=r"worn haste of 50%, below the bar of min\(51, 85\)"):
         grid._solve_one(world.on_ctx, KEY, RACE, pruned)
 
 
@@ -171,7 +171,7 @@ def test_the_seals_of_the_robustness_solves_are_made_of_kits_that_wear_the_bar(w
 def test_every_variant_of_the_robustness_solves_counts_the_best_worn_haste_its_room_leaves(world):
     """``seal_hook`` solves the scenario and each of its variants (``robustness_report``, canonically and with no time limit) under the options of the run. The variants change the weights, a rule of the profile or the weapon rate, never what a kit may wear,
     so each solve is held to the bar of the same pool: its kit counts, by the evaluator's own count, at least min(H*, room), H* being worked out here from the pool before any pruning under the variant's own profile and items, and ``room`` what the spell haste of
-    the kit's own buffs leaves under the cap. (The scenario is one where the rule changes the kit: without it the base kit wears 46.)"""
+    the kit's own buffs leaves under the cap. (The scenario is one where the rule changes the kit: without it the base kit wears 50.)"""
     from trioforge.solver import robust
 
     scenario = grid.robust_scenario(world.on_ctx, RACE, ROLE, TIER, SETUP, world.row("on"))
@@ -185,7 +185,7 @@ def test_every_variant_of_the_robustness_solves_counts_the_best_worn_haste_its_r
         counted = fm.evaluate_truthful(profile.eval_profile, list(solution.kit), totals, setup=SETUP, procs=made.options.procs).totals["haste"]
         room = max(0, fm.fr(profile.eval_profile.haste_cap) - fm.fr(counted["spell"]))
         assert hstar == 51 and counted["worn_counted"] >= min(hstar, room), (label, hstar, counted["worn_counted"], room)
-    assert report.base.breakdown.totals["haste"]["worn_counted"] == 51  # (the kit of the rule, not the rule-off kit of 46)
+    assert report.base.breakdown.totals["haste"]["worn_counted"] == 51  # (the kit of the rule, not the rule-off kit of 50)
 
 
 def test_the_service_answers_the_best_kit_with_the_bar_on_the_live_files_and_the_old_kit_on_the_files_that_say_false(world):
@@ -216,7 +216,7 @@ def test_with_a_haste_spell_counted_the_service_asks_only_for_the_room_under_the
     hstar = best_worn_haste(profile, pool, SETUP, ctx.buffsets["own+haste"], ctx.options)
     room = max(0, fm.fr(profile.eval_profile.haste_cap) - fm.fr(counted["spell"]))
     assert counted["spell"] > 0 and counted["worn_counted"] >= min(hstar, room) and hstar == 51  # (the kit does take a haste spell, so the room it leaves is what the rule asks for)
-    # The other side: the kit asks for no more than the room. The spell counts 40, which leaves 85 - 40 = 45, and the kit wears the cloak of 46, which counts 45: exactly the room, and below the 51 that the pool has. A solver that asked for the full 51 under that spell would
+    # The other side: the kit asks for no more than the room. The spell counts 40, which leaves 85 - 40 = 45, and the kit wears Ragebringer of 50, which counts 45: exactly the room, and below the 51 that the pool has. A solver that asked for the full 51 under that spell would
     # give another kit (the belt of 51, with the spell or without it) worth less, so the kit must be the rule-off kit, which already counts min(H*, room), at the same value.
     assert (counted["spell"], room, counted["worn_counted"]) == (40, 45, 45) and counted["worn_counted"] == min(hstar, room)
     off_kit = [None if name is None else vecs[name.rpartition("@")[0]] for name in off["kit"]]
@@ -227,14 +227,17 @@ def test_with_a_haste_spell_counted_the_service_asks_only_for_the_room_under_the
     assert on["kit"] == off["kit"] and on["buffs"] == off["buffs"] and on["value"] == off["value"]
 
 
-@pytest.mark.parametrize("custom", [{"HASTE": 0}, {"ATK": 0}, {"HASTE": 0, "ATK": 0}], ids=["haste", "damage", "both"])
-def test_a_request_that_gives_haste_or_damage_a_weight_of_zero_is_held_to_the_rule_all_the_same(world, custom):
+@pytest.mark.parametrize(("custom", "rule_matters"), [({"HASTE": 0}, True), ({"ATK": 0}, False), ({"HASTE": 0, "ATK": 0}, True)], ids=["haste", "damage", "both"])
+def test_a_request_that_gives_haste_or_damage_a_weight_of_zero_is_held_to_the_rule_all_the_same(world, custom, rule_matters):
     """The rule is the build's, not the visitor's weights: a weight of zero on haste (so the weapons alone pay for it), on attack (so the damage weight, which follows it, is zero too) or on both gives a kit that wears the 51."""
     request = {"trio": SLUG, "level": 55, "race": RACE, "role": ROLE, "setup": SETUP, "tier": TIER, "evidence": EVIDENCE, "buffs": BUFFS, "weights": {"custom": custom}}
     on = Engine(Settings(tables_root=str(REPO), catalog_path=str(CATALOG))).best_kit(request)
     off = Engine(Settings(tables_root=str(world.off_root), catalog_path=str(CATALOG))).best_kit(request)
     assert on["status"] == "optimal" and on["totals"]["haste"] == 51
-    assert off["totals"]["haste"] < 51 and on["value"] < off["value"]  # (the same request on the files that say false wears less haste and is worth more)
+    if rule_matters:
+        assert off["totals"]["haste"] < 51 and on["value"] < off["value"]  # (the same request on the files that say false wears less haste and is worth more)
+    else:  # (a weight of zero on attack alone: the weapon of 50 haste is not paid for either, so the kit of this build wears the 51 with or without the rule)
+        assert off["totals"]["haste"] == 51 and on["value"] == off["value"] and on["kit"] == off["kit"]
 
 
 def test_the_spot_check_of_the_release_solves_the_unpruned_pool_under_the_options_of_the_run(world, monkeypatch, tmp_path):
@@ -305,9 +308,9 @@ def candidates_of(world):
 
 
 def test_upgrade_from_the_gear_that_holds_the_kit_the_rule_replaced_shows_the_loss_as_a_loss_and_ends_below_where_it_started(world):
-    """The visitor owns the kit of the rule off (cloak of 46, the stat belt). Equip now is that kit: it is the best of what is owned and wears the best owned haste (46), so it is the kit it was. The program of step 1 may add the belt of 51, so its H* is
-    51 and its best kit wears the belt: it is worth LESS than Equip now (a loss, -145.1). Before this step the path ended there (``gain <= 0``) or, in a set, gave Equip now's kit as the answer; now the step is a step with a negative gain, the path goes on
-    from the value it has (the next two steps gain 34.1 and 26.2, which are gains), and it ends at the kit of the rule, which is worth less than the start."""
+    """The visitor owns the kit of the rule off (Ragebringer of 50, the stat girdle). Equip now is that kit: it is the best of what is owned and wears the best owned haste (50), so it is the kit it was. The program of step 1 may add the belt of 51, so its H* is
+    51 and its best kit wears the belt: it is worth LESS than Equip now (a loss, -53.7). Before this step the path ended there (``gain <= 0``) or, in a set, gave Equip now's kit as the answer; now the step is a step with a negative gain, the path goes on
+    from the value it has (the next step gains 20.8, which is a gain), and it ends at the best kit of the owned items and the two it adds, which is worth less than the start."""
     profile = world.on_ctx.profile(RACE, ROLE, BUFFS, EVIDENCE)
     buffset = world.on_ctx.buffsets[BUFFS]
     owned = owned_of(world, "off")
@@ -315,14 +318,19 @@ def test_upgrade_from_the_gear_that_holds_the_kit_the_rule_replaced_shows_the_lo
     candidates = candidates_of(world)
     start = upgrade.equip_now(profile, owned, SETUP, buffset, options, canonical=False)
     assert start.breakdown.F == upgrade.equip_now(profile, owned, SETUP, buffset, world.off_ctx.options, canonical=False).breakdown.F  # (what is owned is the best kit of what is owned, held or not)
-    assert start.breakdown.totals["haste"]["counted"] == 46
+    assert start.breakdown.totals["haste"]["counted"] == 50
     steps = list(upgrade.farm_steps(profile, owned, candidates, SETUP, buffset, 3, options, canonical=False, baseline=start))
     gains = [step.gain for step in steps]
-    assert len(steps) == 3 and gains[0] < 0 < gains[1] and gains[2] > 0  # a loss is a negative gain, never a gain, and never dropped
+    assert len(steps) == 2 and gains[0] < 0 < gains[1]  # a loss is a negative gain, never a gain, and never dropped (the path has two steps: no third addition gains)
     assert steps[0].haste_assumed == 51 and all(step.haste_assumed == 51 for step in steps)
     assert steps[0].F - start.breakdown.F == gains[0]  # (the gain is the exact difference of the values)
-    assert steps[-1].F == F(world.row("on")["F"]).limit_denominator(10**9) or abs(float(steps[-1].F) - world.row("on")["F"]) < 1e-6  # (the end is the kit of the rule)
-    assert steps[-1].F < start.breakdown.F  # the end is worth less than the start: 25925.9 against 26010.6
+    assert steps[-1].F == upgrade.best_sets(profile, owned, candidates, 2, SETUP, buffset, options, canonical=False).F  # (the end is the best kit of the owned items and the two it adds)
+    assert steps[-1].F < start.breakdown.F  # the end is worth less than the start: 29836.2 against 29869.1
+    # the link from Upgrade to the optimum the precompute shipped: with the items of the kit of the rule among the owned ones, Equip now is that kit, at the value of the row
+    both = dict(owned)
+    for item, count in owned_of(world, "on").items():
+        both[item] = max(both.get(item, 0), count)
+    assert abs(float(upgrade.equip_now(profile, both, SETUP, buffset, options, canonical=False).breakdown.F) - world.row("on")["F"]) < 1e-6
     # with the rule off the same path has no step (the owned kit is the best kit there is: no addition improves it)
     assert list(upgrade.farm_steps(profile, owned, candidates, SETUP, buffset, 3, world.off_ctx.options, canonical=False)) == []
     # the best set of one addition is the loss, not Equip now's kit (which does not meet its bar); of none that improves, with the rule off, Equip now's
@@ -335,15 +343,15 @@ def test_upgrade_from_the_gear_that_holds_the_kit_the_rule_replaced_shows_the_lo
 
 @pytest.mark.parametrize("canonical", [False, True], ids=["plain", "canonical"])
 def test_the_real_path_and_sets_from_the_gear_of_the_kit_the_rule_replaced_are_the_same_items_and_gains_on_both_paths(world, canonical):
-    """The visitor owns the kit of the rule off. The steps are the belt of the rule at a loss (w16329, -145.1029), then two gains (w42634, +34.1388; w72914, +26.2103), and the sets of one and two additions are -145.1029 and -110.9642 (gains to four decimals,
+    """The visitor owns the kit of the rule off. The steps are the belt of the rule at a loss (w16338, -53.7), then a gain (w34607, +20.7944), and the sets of one and two additions are -53.7 and -32.9056 (gains to four decimals,
     as the service gives them). A step is shown when no kit of its program that adds nothing is worth as much as the best kit: here every kit of the owned items lacks the bar of the step, so the question has no kit and each step is shown."""
     profile = world.on_ctx.profile(RACE, ROLE, BUFFS, EVIDENCE)
     buffset = world.on_ctx.buffsets[BUFFS]
     owned, options, candidates = owned_of(world, "off"), world.on_ctx.options, candidates_of(world)
     steps = list(upgrade.farm_steps(profile, owned, candidates, SETUP, buffset, 3, options, canonical=canonical))
-    assert [(step.item.key, round(float(step.gain), 4)) for step in steps] == [("w16329", -145.1029), ("w42634", 34.1388), ("w72914", 26.2103)]
+    assert [(step.item.key, round(float(step.gain), 4)) for step in steps] == [("w16338", -53.7), ("w34607", 20.7944)]
     sets = [upgrade.best_sets(profile, owned, candidates, k, SETUP, buffset, options, canonical=canonical) for k in (1, 2)]
-    assert [round(float(best.gain), 4) for best in sets] == [-145.1029, -110.9642] and sets[0].acquisitions[0].item.key == "w16329" and len(sets[1].acquisitions) == 2
+    assert [round(float(best.gain), 4) for best in sets] == [-53.7, -32.9056] and sets[0].acquisitions[0].item.key == "w16338" and len(sets[1].acquisitions) == 2
 
 
 def test_the_service_streams_the_loss_with_its_sign_and_the_steps_that_follow(world):
@@ -351,10 +359,10 @@ def test_the_service_streams_the_loss_with_its_sign_and_the_steps_that_follow(wo
     document = {"mode": "farm-path", "trio": SLUG, "level": 55, "scenario": {"race": RACE, "buffs": BUFFS, "evidence": EVIDENCE, "role": ROLE, "setup": SETUP}, "owned": owned, "tier_mode": {"mode": "fixed", "N": TIER}, "steps": 3}
     parts = list(Engine(Settings(tables_root=str(REPO), catalog_path=str(CATALOG))).upgrade(document))
     steps = [part for part in parts if part["type"] == "step"]
-    assert [part["index"] for part in steps] == [0, 1, 2, 3] and steps[1]["found"] is True
-    assert steps[1]["gain"].startswith("-") and steps[1]["gain_value"] < 0 and steps[2]["gain_value"] > 0 and steps[3]["gain_value"] > 0
-    assert parts[-1]["type"] == "done" and parts[-1]["stopped"] == "limit"
-    assert steps[3]["value"] < steps[0]["value"]
+    assert [part["index"] for part in steps] == [0, 1, 2] and steps[1]["found"] is True
+    assert steps[1]["gain"].startswith("-") and steps[1]["gain_value"] < 0 and steps[2]["gain_value"] > 0
+    assert parts[-1]["type"] == "done" and parts[-1]["stopped"] == "no-gain"  # (the path of three steps ends after two: no third addition gains)
+    assert steps[2]["value"] < steps[0]["value"]
 
 
 def test_upgrade_from_gear_that_holds_a_haste_item_equip_now_wears_it(world):
@@ -368,7 +376,7 @@ def test_upgrade_from_gear_that_holds_a_haste_item_equip_now_wears_it(world):
     held = upgrade.equip_now(profile, owned, SETUP, buffset, world.on_ctx.options, canonical=False)
     free = upgrade.equip_now(profile, owned, SETUP, buffset, world.off_ctx.options, canonical=False)
     assert held.breakdown.totals["haste"]["counted"] == 51 and held.breakdown.F <= free.breakdown.F
-    assert free.breakdown.totals["haste"]["counted"] == 46 or held.breakdown.F == free.breakdown.F
+    assert free.breakdown.totals["haste"]["counted"] == 50 or held.breakdown.F == free.breakdown.F
     del vecs
 
 
@@ -376,30 +384,30 @@ def test_upgrade_from_gear_that_holds_a_haste_item_equip_now_wears_it(world):
 
 
 def test_a_given_kit_below_the_bar_is_valued_without_complaint(world):
-    """The kit of the rule off wears 46 where the rule asks 51. It is valued as it is by the evaluator, by the service's value of a kit and by every_slot (its swaps), and none of them says a word about the bar."""
+    """The kit of the rule off wears 50 where the rule asks 51. It is valued as it is by the evaluator, by the service's value of a kit and by every_slot (its swaps), and none of them says a word about the bar."""
     request = {"trio": SLUG, "level": 55, "race": RACE, "role": ROLE, "evidence": EVIDENCE, "buffs": BUFFS, "want": "value", "kit": [None if k is None else ident(k, TIER) for k in world.row("off")["kit"]]}
     kit = world.kit("off")
     profile = world.on_ctx.profile(RACE, ROLE, BUFFS, EVIDENCE)
     totals = grid.eval_buff_totals(world.on_ctx.buffsets[BUFFS].totals(tuple(world.row("off")["buffs"])))
     value = float(fm.evaluate_truthful(profile.eval_profile, kit, totals, setup=SETUP, procs=world.on_ctx.options.procs).F)
-    assert value == pytest.approx(world.row("off")["F"], rel=1e-9)  # (valued as it is, 26010.62: the value the rule-off solve gave it)
+    assert value == pytest.approx(world.row("off")["F"], rel=1e-9)  # (valued as it is, 29869.14: the value the rule-off solve gave it)
     answer = Engine(Settings(tables_root=str(REPO), catalog_path=str(CATALOG))).kit(request)
     assert "error" not in answer and answer["value"] == pytest.approx(value, rel=1e-9)
     candidates = upgrade.mode_candidates(world.on_ctx.config.items, world.on_ctx.config.levels, EVIDENCE, {"mode": "fixed", "N": TIER}, world.on_ctx.rules)
     rows = upgrade.every_slot(profile, kit, candidates, SETUP, world.on_ctx.buffsets[BUFFS], world.on_ctx.options, buffs=tuple(world.row("off")["buffs"]), limit=3)
     assert len(rows) == 22 and [row.current for row in rows] == kit and any(row.swaps for row in rows)  # (the swaps of the kit as it is are valued: the kit is the best there is without the rule, so none gains, and none is refused for the bar)
     assert all(swap.delta <= 0 for row in rows for swap in row.swaps)
-    # The given kit wears the cloak of 46. The belt of 51 that the kit of the rule wears is a swap of the waist like any other: it is listed (the sixth best of the waist, past the three of the call above, so the list is asked for ten), at the change of value that
-    # the evaluator gives the swapped kit (the loss of 145.1 that the first step of Upgrade shows for the same belt), with no word about the bar that the swapped kit now meets and the given kit does not.
+    # The given kit wears Ragebringer of 50. The belt of 51 that the kit of the rule wears is a swap of the waist like any other: it is listed (the best of the waist, as it is in the call above, which asks for three; ten are asked for here), at the change of value that
+    # the evaluator gives the swapped kit (the loss of 53.7 that the first step of Upgrade shows for the same belt), with no word about the bar that the swapped kit now meets and the given kit does not.
     belt = next(item for item in world.kit("on") if item is not None and item.haste == 51)
     ten = upgrade.every_slot(profile, kit, candidates, SETUP, world.on_ctx.buffsets[BUFFS], world.on_ctx.options, buffs=tuple(world.row("off")["buffs"]), limit=10)
     waist = next(row for row in ten if row.place == "WAIST")
     listed = {swap.item.key: swap.delta for swap in waist.swaps}
-    assert belt.key in listed and worn_haste(kit) == 46 and belt.haste == 51
+    assert belt.key in listed and worn_haste(kit) == 50 and belt.haste == 51
     swapped = list(kit)
     swapped[waist.index] = belt
     assert listed[belt.key] == fm.evaluate_truthful(profile.eval_profile, swapped, totals, setup=SETUP, procs=world.on_ctx.options.procs).F - fm.evaluate_truthful(profile.eval_profile, kit, totals, setup=SETUP, procs=world.on_ctx.options.procs).F
-    assert round(float(listed[belt.key]), 4) == -145.1029
+    assert round(float(listed[belt.key]), 4) == -53.7
 
 
 SOLVERS = {"solve_scenario", "build_milp", "LevelPrograms", "solve_canonical", "solve_milp", "prune"}

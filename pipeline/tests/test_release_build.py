@@ -30,7 +30,7 @@ from types import SimpleNamespace
 import frozen
 import pytest
 from release_helpers import FakeGit, ShardFile, change_sources, edit, load
-from test_precompute import TOOLS_INPUT, small_world, write_catalog
+from test_precompute import TOOLS_INPUTS, small_world, write_catalog
 from test_privacy_helpers import commit, gitenv, make_repo, privacy_files, write_key_file  # noqa: F401 (gitenv is a fixture)
 from test_privacy_helpers import git as run_git
 from test_release_assemble import make_junction
@@ -42,6 +42,7 @@ from trioforge.effects import files as effects_files
 from trioforge.precompute import assemble, release, shards
 from trioforge.precompute import service_parity as sp
 from trioforge.precompute.assemble import ReleaseRefused
+from trioforge.sources import eqlegendstools
 
 REPO = Path(__file__).resolve().parents[2]
 PIPELINE = REPO / "pipeline"
@@ -49,7 +50,8 @@ PIPELINE = REPO / "pipeline"
 LEVEL = rules_module.load().get("level.current")
 OTHER = 50 if LEVEL != 50 else 55
 TRIOS = ("brd-bst-ber", "brd-rog-ber")  # the Melee damage build alone
-CHUNKS = 24  # the chunks of each: strict (2 setups: 2h and dw) and wiki (2 setups: the Melee damage build never takes a shield) x buff sets (2) x tiers (3)
+FROZEN_CHUNKS = 24  # the same, in the frozen world (``frozen_world``: the rules of the level-50 fixtures have no top tier, so its scope is +0, +4 and +10: three tiers)
+CHUNKS = 32  # the chunks of each: strict (2 setups: 2h and dw) and wiki (2 setups: the Melee damage build never takes a shield) x buff sets (2) x tiers (4: +0, +4, +10 and the top tier, +11, of the live rules)
 TAG = "data-2026-10-17"
 ASSETS = tuple(f"assets/part-{n:08X}.js" for n in range(14))
 
@@ -252,7 +254,7 @@ def test_a_result_file_that_was_changed_after_the_trio_finished_is_made_again_fr
 def test_a_scope_other_than_the_one_the_marker_was_made_for_is_not_resumed_but_its_chunks_are_kept(world, tmp_path):
     copy = clone(world, tmp_path)
     outcome = release.run_trio(spec_for(copy, TRIOS[0], tiers=(0, 4)))
-    assert outcome.status == "done" and outcome.chunks == CHUNKS * 2 // 3 and outcome.reused == CHUNKS * 2 // 3 and outcome.solved == 0  # (a chunk is one view: the scope is not part of it)
+    assert outcome.status == "done" and outcome.chunks == CHUNKS // 2 and outcome.reused == CHUNKS // 2 and outcome.solved == 0  # (a chunk is one view: the scope is not part of it)
     marker = json.loads((copy.results / TRIOS[0] / "chunks" / release.MARKER).read_text(encoding="utf-8"))
     assert marker["tiers"] == [0, 4]
 
@@ -291,7 +293,7 @@ def test_every_trio_of_the_grid_present_complete_and_at_its_scope_passes(world, 
     facts = release.check_grid(shipped(world, tmp_path), TRIOS, tables_root=world.root)
     assert [f.slug for f in facts] == list(TRIOS)
     for fact in facts:
-        assert fact.tiers == (0, 4, 10) and fact.roles == ("melee",) and fact.levels == (LEVEL,) and fact.data_tag == "data-2030-01-02" and fact.level == LEVEL
+        assert fact.tiers == (0, 4, 10, 11) and fact.roles == ("melee",) and fact.levels == (LEVEL,) and fact.data_tag == "data-2030-01-02" and fact.level == LEVEL
         assert fact.chunks == CHUNKS  # the views the parity suite draws its sample from
 
 
@@ -340,7 +342,7 @@ def test_a_trio_at_another_scope_than_a_full_run_of_it_is_refused(world, tmp_pat
 
 def test_the_scope_of_a_trio_can_be_named_for_a_sample(world, tmp_path):
     folder = shipped(world, tmp_path)
-    release.check_grid(folder, TRIOS, tables_root=world.root, scopes={TRIOS[0]: (0, 4, 10)})
+    release.check_grid(folder, TRIOS, tables_root=world.root, scopes={TRIOS[0]: (0, 4, 10, 11)})
     with pytest.raises(ReleaseRefused, match=TRIOS[0]):
         release.check_grid(folder, TRIOS, tables_root=world.root, scopes={TRIOS[0]: (0, 4)})
 
@@ -458,7 +460,7 @@ def test_a_rounding_unit_of_a_shard_is_no_violation_and_more_than_one_is(world, 
     folder = shipped(world, tmp_path)
     made_with_the_rule_off(folder)
     for buffs in ("own", "group"):  # (the strict shards of a release hold the naked-plus-buffs kits: bring them up to wiki's values, so that only the rounding is tried)
-        for tier in (0, 4, 10):
+        for tier in (0, 4, 10, 11):
             set_value(folder, f"strict-{buffs}", "OGR", tier, value_of(folder, f"wiki-{buffs}", "OGR", tier))
     wiki = value_of(folder, "wiki-own", "OGR", 4)
     set_value(folder, "strict-own", "OGR", 4, wiki)  # equal ...
@@ -558,6 +560,8 @@ def test_a_release_is_not_built_from_a_catalog_with_a_strict_item_and_the_refusa
 # ---- the source of the items of a hand-listed zone (p7nekfix) -----------------------------------------------------------------------------------
 
 ZONE_PAGE = "https://eqlegendstools.com/zones/nektropos-castle/"
+OTHER_ZONE_PAGES = [eqlegendstools.zone_url(zone) for zone in eqlegendstools.ZONES if zone != "nektropos-castle"]  # (the zone pages of the expansion: a catalog built from the fetch of every zone names them as well)
+EVERY_ZONE_PAGE = [ZONE_PAGE, *OTHER_ZONE_PAGES]
 
 
 def hand_lists_file(rules: Path, source: str | None = ZONE_PAGE) -> None:
@@ -576,7 +580,7 @@ def provenance_of(*files: str) -> dict:
 def test_a_hand_listed_zone_of_eql_legends_tools_needs_that_source_in_the_catalog(tmp_path):
     rules = tmp_path / "rules"
     hand_lists_file(rules)
-    release.check_eqlegendstools_source(rules, provenance_of("derived/client/zones.json", ZONE_PAGE))  # built with the source: passes
+    release.check_eqlegendstools_source(rules, provenance_of("derived/client/zones.json", *EVERY_ZONE_PAGE))  # built with the source: passes
     for document in (provenance_of("derived/client/zones.json"), provenance_of(), {"version": "x"}):  # built without it: stops, and says why
         with pytest.raises(ReleaseRefused, match=r"Nektropos Castle.*eqlegendstools.*--eqlegendstools.*build the catalog again"):
             release.check_eqlegendstools_source(rules, document)
@@ -595,7 +599,7 @@ def test_the_source_of_a_hand_listed_zone_is_compared_in_one_form_on_both_sides(
         (ZONE_PAGE, "https://EQLEGENDSTOOLS.com/zones/nektropos-castle"),
     ):
         hand_lists_file(rules, source=written)
-        release.check_eqlegendstools_source(rules, provenance_of("derived/client/zones.json", recorded))
+        release.check_eqlegendstools_source(rules, provenance_of("derived/client/zones.json", recorded, *OTHER_ZONE_PAGES))
     for written in ("http://eqlegendstools.com/zones/nektropos-castle", "https://www.EQLegendsTools.com/zones/nektropos-castle/",
                     "https://eqlegendstools.com:8443/zones/nektropos-castle", "https://eqlegendstools.com./zones/nektropos-castle"):
         hand_lists_file(rules, source=written)  # (an equivalent form of the site's address still asks for the site's page in the catalog)
@@ -612,7 +616,7 @@ def test_a_catalog_that_names_no_page_of_eql_legends_tools_is_refused_whatever_t
     with a hand-listed zone of the site or without one (the hand list used to be the only thing that asked)."""
     nothing_named = (provenance_of(), provenance_of("derived/client/zones.json", "https://eqlwiki.com/index.php?title=Category:Items"), {"version": "x"}, {"provenance": {"inputs": "none"}},
                      provenance_of("https://eqlegendstools.com.example.invalid/zones/nektropos-castle/", "https://eqlwiki.com/zones/nektropos-castle/"))  # fmt: skip
-    release.check_eqlegendstools_source(tmp_path / "no-hand-lists", provenance_of("derived/client/zones.json", ZONE_PAGE))  # (a catalog that names a page of the site is as it was)
+    release.check_eqlegendstools_source(tmp_path / "no-hand-lists", provenance_of("derived/client/zones.json", *EVERY_ZONE_PAGE))  # (a catalog that names every zone page of the site is as it was)
     for document in nothing_named:
         with pytest.raises(ReleaseRefused, match=r"names no EQ Legends Tools page.*--eqlegendstools.*build the catalog again"):
             release.check_eqlegendstools_source(tmp_path / "no-hand-lists", document)  # no hand-lists file at all
@@ -625,10 +629,44 @@ def test_a_catalog_that_names_no_page_of_eql_legends_tools_is_refused_whatever_t
 
 
 def test_no_hand_listed_zone_of_that_source_asks_nothing_more_of_a_catalog_that_names_the_site(tmp_path):
-    named = provenance_of("derived/client/zones.json", ZONE_PAGE)  # (a catalog that names no page of the site is refused whatever the hand lists say: the test before this one)
+    named = provenance_of("derived/client/zones.json", *EVERY_ZONE_PAGE)  # (a catalog that names no page of the site is refused whatever the hand lists say: the test before this one)
     release.check_eqlegendstools_source(tmp_path / "rules", named)  # no hand-lists file at all
     hand_lists_file(tmp_path / "rules", source=None)  # only a zone of the developers' notes
     release.check_eqlegendstools_source(tmp_path / "rules", named)
+
+
+def test_a_catalog_has_to_name_every_zone_page_of_the_source_and_the_refusal_names_the_ones_it_lacks(tmp_path):
+    """A catalog built from the fetch of Nektropos Castle alone (the one before the expansion's zones were read) has the wiki's copy of the items of the other zone pages."""
+    rules = tmp_path / "rules"
+    release.check_eqlegendstools_source(rules, provenance_of("derived/client/zones.json", *EVERY_ZONE_PAGE))
+    with pytest.raises(ReleaseRefused, match=r"zone pages? of .*sebilis.*veeshans-peak.*warsliks-woods.*build the catalog again.*--eqlegendstools") as old_fetch:
+        release.check_eqlegendstools_source(rules, provenance_of("derived/client/zones.json", ZONE_PAGE))  # (the old fetch: one page)
+    assert [zone for zone in eqlegendstools.ZONES if zone in str(old_fetch.value)] == list(eqlegendstools.KUNARK_ZONES)  # (it names the 25 it lacks, and not the one it has)
+    with pytest.raises(ReleaseRefused, match=r"zone pages? of nektropos-castle among its inputs"):
+        release.check_eqlegendstools_source(rules, provenance_of(*OTHER_ZONE_PAGES))
+    for zone in eqlegendstools.ZONES:
+        lacking = [page for page in EVERY_ZONE_PAGE if page != eqlegendstools.zone_url(zone)]
+        with pytest.raises(ReleaseRefused, match=rf"zone pages? of {zone} among its inputs") as one:
+            release.check_eqlegendstools_source(rules, provenance_of("derived/client/zones.json", *lacking))
+        assert [other for other in eqlegendstools.ZONES if other in str(one.value)] == [zone]  # (only the zone it lacks is named)
+
+
+def test_a_zone_page_is_found_in_the_catalog_in_every_form_of_its_address_and_a_zone_the_fetch_does_not_read_asks_nothing(tmp_path):
+    rules = tmp_path / "rules"
+    for zone in ("sebilis", "veeshans-peak", "the-field-of-bone"):
+        page = eqlegendstools.zone_url(zone)
+        others = [other for other in EVERY_ZONE_PAGE if other != page]
+        for recorded in (page.rstrip("/"), page.replace("https://", "http://"), page.replace("eqlegendstools", "EQLegendsTools"), page.replace("://", "://www.")):
+            release.check_eqlegendstools_source(rules, provenance_of(recorded, *others))
+        for other in (page.replace("eqlegendstools.com", "eqlegendstools.com.example.invalid"), page.replace("/zones/", "/items/"), page.replace(zone, "other-zone")):
+            with pytest.raises(ReleaseRefused, match=rf"zone pages? of {zone} among its inputs"):
+                release.check_eqlegendstools_source(rules, provenance_of(other, *others))
+    release.check_eqlegendstools_source(rules, provenance_of(*EVERY_ZONE_PAGE, eqlegendstools.zone_url("a-zone-the-fetch-does-not-read")))  # (a record of one more page is no fault)
+
+
+def test_the_provenance_of_the_test_worlds_catalogs_names_every_zone_page_of_the_source():
+    names = {record["file"] for record in TOOLS_INPUTS}
+    assert names == {eqlegendstools.zone_url(zone) for zone in eqlegendstools.ZONES}
 
 
 def without_the_tools_page(copy) -> None:
@@ -636,6 +674,18 @@ def without_the_tools_page(copy) -> None:
     document = json.loads(copy.catalog.read_text(encoding="utf-8"))
     document["provenance"] = {"inputs": [record for record in document["provenance"]["inputs"] if "eqlegendstools" not in record["file"]]}
     copy.catalog.write_text(json.dumps(document), encoding="utf-8")
+
+
+def test_a_catalog_built_from_the_nektropos_fetch_alone_is_refused_before_any_hour_is_spent(world, tmp_path):
+    copy = clone(world, tmp_path)
+    document = json.loads(copy.catalog.read_text(encoding="utf-8"))
+    document["provenance"]["inputs"] = [record for record in document["provenance"]["inputs"] if "eqlegendstools" not in record["file"] or record["file"] == ZONE_PAGE]
+    copy.catalog.write_text(json.dumps(document), encoding="utf-8")  # (the world's catalog names every zone page: this one the page of Nektropos Castle alone)
+    calls: list[str] = []
+    with pytest.raises(ReleaseRefused, match=r"zone pages? of .*sebilis.*among its inputs"):
+        build(world, tmp_path, runner=lambda spec: calls.append(spec.slug))
+    assert calls == []
+    nothing_left(copy.root)
 
 
 def test_a_catalog_built_without_the_eql_legends_tools_source_is_refused_before_any_hour_is_spent(world, tmp_path):
@@ -779,7 +829,7 @@ def community_file(rules: Path, **document) -> str:
 def catalog_built_from(digest: str | None) -> dict:
     """The part of a public catalog that says what it was built from: the record of the list of reports, if there was one."""
     inputs = [{"file": "rules/community-seen.json", "sha256": digest, "date": "2026-10-15"}] if digest else []
-    return {"version": "2030-01-02", "provenance": {"inputs": [*inputs, TOOLS_INPUT]}}  # (and the page of EQ Legends Tools that every release catalog names)
+    return {"version": "2030-01-02", "provenance": {"inputs": [*inputs, *TOOLS_INPUTS]}}  # (and the zone pages of EQ Legends Tools that every release catalog names)
 
 
 def test_with_no_file_and_a_catalog_that_was_built_with_none_the_release_has_no_entries(tmp_path):
@@ -914,7 +964,7 @@ def test_what_the_asset_holds(world, tmp_path):
     assert names == sorted(names) and "release.json" in names and "items.json" in names
     assert all(assemble.is_release_file(name) for name in names)
     assert not [n for n in names if "chunk" in n or "seen" in n or "catalog" in n or n.endswith(".tmp")]
-    assert inside["trios"] == {slug: [0, 4, 10] for slug in sorted(TRIOS)} and inside["trial"] is False and inside["release"] == TAG
+    assert inside["trios"] == {slug: [0, 4, 10, 11] for slug in sorted(TRIOS)} and inside["trial"] is False and inside["release"] == TAG
     assert inside["catalog_date"] == "2030-01-02" and inside["catalog_sha256"] == hashlib.sha256(copy.catalog.read_bytes()).hexdigest()
     assert inside["code_hash"] == assemble.code_hash() and inside["level"] == LEVEL and inside["rules_version"]
     assert inside["evidence"]["w9014"] == "wiki" and inside["evidence"]["w9004"] == "wiki" and inside["rules"]["level.current"]["value"] == LEVEL
@@ -1379,7 +1429,7 @@ def test_the_parity_sample_is_drawn_from_the_snapshot_id_bounded_and_recorded_in
     copy, result, lines = build(frozen_world, tmp_path, parity_runner=recording)
     with tarfile.open(result.asset, "r:gz") as archive:
         document = json.loads(archive.extractfile("release.json").read())
-    limit = CHUNKS // release.PARITY_MIN_CHUNKS  # (the trios of the frozen_world have CHUNKS chunks each)
+    limit = FROZEN_CHUNKS // release.PARITY_MIN_CHUNKS  # (the trios of the frozen_world have FROZEN_CHUNKS chunks each)
     assert seen == [document["parity_sample"]] == [release.parity_sample(document["snapshot_id"], limit)]
     assert document["parity_sample"].endswith(f"/{limit}")
     assert any("parity" in line and document["parity_sample"] in line for line in lines)

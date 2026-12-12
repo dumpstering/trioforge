@@ -2,7 +2,7 @@
 
 The rules of the live document do not count a damage bonus that an item page lists (``weapons.listed_bonus``, false): the bonus of a main hand is the formula of the level, the weapon's damage at its tier and its
 delay. The scan of ``test_listed_bonus.py`` reads the package for the places that name the number; this test goes the other way and does not read the code at all. It takes a copy of the live catalog in which the
-listed bonus of EVERY weapon is :data:`POISON` (an absurd number), the 64 weapons that list one and the 1,615 that list none alike, and asks each entry point the same question of the clean catalog and of the poisoned one.
+listed bonus of EVERY weapon is :data:`POISON` (an absurd number), the 70 weapons that list one and the 1,629 that list none alike, and asks each entry point the same question of the clean catalog and of the poisoned one.
 Under the live rules the two answers must be the same; under the frozen rules (a document in which a listed bonus counts) the same poison must change the answer at every entry point, which shows that the poison
 reaches the code and that a test that finds nothing is not a test that looks at nothing.
 
@@ -72,20 +72,24 @@ NOT_COVERED_FILES = {
 
 @pytest.fixture(scope="module")
 def catalogs(tmp_path_factory):
-    """The live catalog and a copy of it in which every weapon lists a bonus of :data:`POISON`, as documents and as files."""
+    """The live catalog and a copy of it in which every weapon lists a bonus of :data:`POISON`, as documents and as files; and the same two of the frozen world's catalog (``frozen-clean``, ``frozen-poison``), which the frozen
+    world is asked with: the live catalog names effects that the frozen world's spell file was not derived for."""
     folder = tmp_path_factory.mktemp("poison")
-    clean = load_strict(frozen.REPO / "derived" / "catalog.json")
-    poison = copy.deepcopy(clean)
-    for item in poison["items"]:
-        if item.get("weapon"):
-            item["weapon"]["bonus"] = POISON
     made = {}
-    for name, document in (("clean", clean), ("poison", poison)):
-        path = folder / f"{name}.json"
-        path.write_text(json.dumps(document), encoding="utf-8")
-        made[name] = SimpleNamespace(document=document, path=path, weapons=[item for item in document["items"] if item.get("weapon")])
-    assert len(made["clean"].weapons) == 1679 and sum(1 for item in made["clean"].weapons if item["weapon"].get("bonus")) == 64  # (the real catalog: 64 list a bonus, the rest list none)
+    for prefix, source in (("", frozen.REPO / "derived" / "catalog.json"), ("frozen-", frozen.CATALOG)):
+        clean = load_strict(source)
+        poison = copy.deepcopy(clean)
+        for item in poison["items"]:
+            if item.get("weapon"):
+                item["weapon"]["bonus"] = POISON
+        for name, document in (("clean", clean), ("poison", poison)):
+            path = folder / f"{prefix}{name}.json"
+            path.write_text(json.dumps(document), encoding="utf-8")
+            made[prefix + name] = SimpleNamespace(document=document, path=path, weapons=[item for item in document["items"] if item.get("weapon")])
+    assert len(made["clean"].weapons) == 1699 and sum(1 for item in made["clean"].weapons if item["weapon"].get("bonus")) == 70  # (the real catalog: 70 list a bonus, the rest list none)
     assert all(item["weapon"]["bonus"] == POISON for item in made["poison"].weapons)
+    assert len(made["frozen-clean"].weapons) == 1673 and sum(1 for item in made["frozen-clean"].weapons if item["weapon"].get("bonus")) == 61  # (the frozen catalog: 61 list a bonus)
+    assert all(item["weapon"]["bonus"] == POISON for item in made["frozen-poison"].weapons)
     return made
 
 
@@ -109,8 +113,12 @@ class Net:
     def ask(self, entry, world, which):
         key = (entry, world, which)
         if key not in self.kept:
-            self.kept[key] = getattr(self, "entry_" + entry)(self.worlds[world], self.catalogs[which])
+            self.kept[key] = getattr(self, "entry_" + entry)(self.worlds[world], self.of(world, which))
         return self.kept[key]
+
+    def of(self, world, which):
+        """The catalog a world is asked with: the live one for the live world, the frozen world's own for the frozen one."""
+        return self.catalogs[which if world == "live" else f"frozen-{which}"]
 
     # -- the item vectors ------------------------------------------------------------------------------------------------------------------------------
 
@@ -143,7 +151,7 @@ class Net:
 
     def entry_evaluators(self, world, catalog):
         """The kits the clean catalog's chunks chose, valued by the exact evaluator and by the solver's coefficient of each hand, with the items made from this catalog."""
-        config, ctx = self.context(world, self.catalogs["clean"])
+        config, ctx = self.context(world, self.of(world.name, "clean"))
         index = {item["key"]: item for item in catalog.document["items"]}
         found = []
         for document in self.ask("chunks", world.name, "clean"):
@@ -183,7 +191,7 @@ class Net:
         """An Upgrade session with a short gear list: six of the items of the clean best kit, a farm path of two steps."""
         worn = [name for name in self.ask("service_best", world.name, "clean")["kit"] if name is not None][:6]
         document = {
-            "mode": "farm-path", "trio": SLUG, "level": world.level, "scenario": {**VIEW, "role": "tank", "setup": "dw"}, "owned": [[name, 1] for name in worn],
+            "mode": "farm-path", "trio": SLUG, "level": world.level, "scenario": {**VIEW, "role": "tank", "setup": "dw"}, "owned": [[name, worn.count(name)] for name in dict.fromkeys(worn)],  # (a kit may wear one item in two places: an ident is listed once, with its count)
             "tier_mode": {"mode": "ready4"}, "steps": 2,
         }
         return [{name: value for name, value in part.items() if name not in ("versions", "elapsed_ms")} for part in self.engine(world, catalog).upgrade(document)]

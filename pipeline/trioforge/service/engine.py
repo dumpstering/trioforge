@@ -309,6 +309,30 @@ def solve_view(
     return Outcome(solution.status, proven, label, Fraction(breakdown.F), tuple(solution.kit), tuple(solution.buffs), found.milp.haste_assumed, breakdown)
 
 
+def _tier_of(ident: str) -> int:
+    """The tier of an ident (``key@tier``), which the syntax of a request has already held to a whole number from 0 to the ceiling."""
+    return int(ident.rpartition("@")[2])
+
+
+def check_tiers(asked: BestKitRequest | UpgradeRequest | KitRequest, top: int) -> None:
+    """Refuse a request that names a tier above ``top``, the top tier of the world the service answers for (:meth:`Engine.top_tier`): the syntax of a request takes a tier to the ceiling of the format, which is more than
+    a world of ten tiers holds. The refusal is the one of the field that names the tier (``bad-tier`` for the tier of a best-kit request, ``bad-tier-mode`` for the ``N`` of a fixed tier mode, ``bad-owned`` for an
+    owned item, ``bad-kit`` for a place of a kit) with the sentence that says the top of the world (:func:`trioforge.service.schema.tier_words`)."""
+    words = schema.tier_words(top)
+    if isinstance(asked, BestKitRequest):
+        if asked.tier > top:
+            raise RequestError("bad-tier", "tier", words["bad-tier"])
+        return
+    if isinstance(asked, UpgradeRequest):
+        if asked.tier_mode.get("mode") == "fixed" and asked.tier_mode["N"] > top:
+            raise RequestError("bad-tier-mode", "tier_mode", words["bad-tier-mode"])
+        if any(_tier_of(ident) > top for ident, _ in asked.owned):
+            raise RequestError("bad-owned", "owned", words["bad-owned"])
+    kit = asked.kit
+    if kit is not None and any(place is not None and _tier_of(place) > top for place in kit):
+        raise RequestError("bad-kit", "kit", words["bad-kit"] if isinstance(asked, KitRequest) else None)  # (the kit endpoints have a sentence of their own for a bad kit, the Upgrade answers another)
+
+
 def _refusal_of(error: ValueError) -> RequestError:
     """The refusal that a ``ValueError`` of the building of a view is. Where it was raised says what it is (:class:`~trioforge.precompute.grid.ViewError`): the role, the setup or the weights have their own codes;
     anything else that the building of the view refuses (a deity, a count, a pool, the pruning ...) is ``bad-view``. It is never a fault: the building of a view is made of the visitor's choices."""
@@ -323,7 +347,11 @@ def _number(value: Any) -> int | float:
 
 def stats_of(breakdown: Any, reincarnations: int) -> dict[str, Any]:
     """What the answer for a player who has reincarnated says of the attributes (``statsBody`` of ``engine/scenario.js``): ``cap``, the cap of every attribute, and for each attribute in the evaluator's order
-    (:data:`trioforge.model.formulas.ATTRIBUTES`) its ``totals`` and what it ``counts`` as (the whole number the game counts: the cap, and the whole of a fifth of what is past it)."""
+    (:data:`trioforge.model.formulas.ATTRIBUTES`) its ``totals`` and what it ``counts`` as (the whole number the game counts: the cap, and the whole of a fifth of what is past it).
+
+    The three are the ones the game's window prints for the comparison with the cap: the total without the heroic points of the worn items (its "current" label is the total minus them), the cap without them (the cap label is
+    the cap minus them) and what the total counts as under that cap, so ``counts`` is never above the cap but by the fifth of what the total is past it, and the line of the page ("Past it: STR 525 counts as 521") stays
+    true. The heroic points are not in this line: they count in full on top of the cap (``cap = base + heroic``), which the rows of the kit and the totals of the page say."""
     totals = [breakdown.totals["attributes"][name] for name in fm.ATTRIBUTES]
     return {"cap": fm.stat_cap_at(reincarnations), "totals": [_number(total) for total in totals], "counted": [fm.effective_stat(total, reincarnations) for total in totals]}
 
@@ -368,7 +396,7 @@ def _equip_body(solution: Any) -> dict[str, Any]:
 
 def _cost_of(records: Mapping[str, Mapping[str, Any]], item: ItemVec, kind: str, source_tier: int | None, tier_mode: Mapping[str, Any] | None) -> dict[str, int] | None:
     """What it takes to bring an acquired item to its tier (``costOf`` of ``engine/scenario.js``): from the owned copy it is made from (an upgrade), else from the tier it arrives at, with the difficulty of the tier
-    mode ``arrives`` (4 for the others); null when the tier mode scores the item below the tier it arrives at, and when there is no tier mode. ``{exp, copies_at_arrival, potentials}``."""
+    mode ``arrives`` (4 for the others); null when the tier mode scores the item below the tier it arrives at, and when there is no tier mode. ``{exp, copies_at_arrival, potentials}``, and ``fragments`` for a step that ends at +11."""
     if tier_mode is None:
         return None
     record = records[item.key]
@@ -376,7 +404,7 @@ def _cost_of(records: Mapping[str, Mapping[str, Any]], item: ItemVec, kind: str,
     start = source_tier if kind == "upgrade" else tiers.arrival_tier(record, difficulty)
     if start > item.tier:
         return None
-    return tiers.cost_to_reach(record, start, item.tier, difficulty)
+    return tiers.cost_to_reach(record, start, item.tier, difficulty, top=max(tiers.MAX_TIER, item.tier))  # (the item is at a tier its world holds: it is made by at_tier, which refuses a tier above the top)
 
 
 def _step_part(step: upgrade.Step, records: Mapping[str, Mapping[str, Any]], tier_mode: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -574,7 +602,7 @@ class Engine:
             "buffs": list(ALL_BUFF_SETS),
             "places": list(SLOT_INSTANCES), "wants": list(schema.KIT_WANTS),
             "limits": {
-                "tier": schema.MAX_TIER, "reincarnations": schema.MOST_REINCARNATIONS, "budget_ms": schema.MAX_BUDGET_MS, "weight_entries": schema.MAX_WEIGHT_ENTRIES, "body_bytes": schema.MAX_BODY_BYTES,
+                "tier": rules_module.top_tier(data.tables.rules), "reincarnations": schema.MOST_REINCARNATIONS, "budget_ms": schema.MAX_BUDGET_MS, "weight_entries": schema.MAX_WEIGHT_ENTRIES, "body_bytes": schema.MAX_BODY_BYTES,
                 "kit_places": schema.KIT_PLACES, "motes": schema.MAX_MOTES,
             },
         }  # fmt: skip
@@ -583,6 +611,10 @@ class Engine:
         """The slugs of the trios in memory, the least recently used first."""
         with self._lock:
             return list(self._contexts)
+
+    def top_tier(self) -> int:
+        """The top tier of an item in the world the service answers for: the rule ``tier.top`` of its rules (:func:`trioforge.rules.top_tier`), the highest tier a request may name."""
+        return rules_module.top_tier(self._data().tables.rules)
 
     def _trio(self, request: BestKitRequest | UpgradeRequest) -> tuple[str, ...]:
         """The class codes of the request's trio; a refusal for a trio or a level the data does not have (nothing is loaded)."""
@@ -620,6 +652,7 @@ class Engine:
         refusal otherwise. Nothing of a trio is loaded, so this is cheap enough for the service to ask before it takes a place in the pool of workers for the request."""
         asked = self._either(request)
         self.check_release(asked)
+        check_tiers(asked, self.top_tier())
         codes = self._trio(asked)
         if asked.race not in self._races():
             raise RequestError("bad-race")

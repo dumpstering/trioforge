@@ -876,3 +876,18 @@ describe("a kit that carries a setup other than the Bow marker", () => {
     }
   });
 });
+
+describe("a kit with an item at +11", () => {
+  const slots = KIT_SLOTS.map(([slotIndex, id, tier], at) => (at === 0 ? [slotIndex, id, 11] : [slotIndex, id, tier]));
+
+  it("opens: the link is read and the 22 places are drawn with the item at +11; the engine of this site works to +10, so it says that the value could not be worked out here (a world of +11 asks the server, which the remote tests hold)", async () => {
+    const { app } = open(fromLink(link({ slots })));
+    await settled(app);
+    expect(rows()).toHaveLength(22);
+    expect(rows()[0][1]).toBe(`${NAMES.get(90001)} +11`);
+    expect(rows()[1][1]).toBe(`${NAMES.get(90006)} +4`);
+    expect(text("#shared-kit-state")).toMatch(/^The value could not be worked out here\./);
+    expect($("#shared-kit-value")).not.toBeNull();
+    expect(numberShown()).toBeNull();
+  });
+});

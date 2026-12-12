@@ -6,7 +6,7 @@ The grid
 A scenario is ``(race, role, tier, evidence, buffs, setup)`` for one trio at the current level. :func:`scenarios` lists
 them in a fixed order: evidence (``strict``, ``wiki``), buffs (``own``, ``group``), the roles the trio is offered
 (:func:`trioforge.model.roles.roles_for`), each role's weapon setups
-(:func:`trioforge.model.weapons.setups_for`), tiers 0 to 10 and the playable races. A combination a role does not play
+(:func:`trioforge.model.weapons.setups_for`), tiers 0 to the top tier of the world (:func:`tiers_of`: 10, or 11 where the rules say so) and the playable races. A combination a role does not play
 (Melee with a shield, say) is never in the list, so it can never be offered.
 
 The weapon setups follow the solve pool of each evidence level: the shield setup is in the grid of a level only when the
@@ -16,7 +16,7 @@ but the bow setup, is in the grid of a level where the pool has a bow and has no
 a bow: the roles are the same at every level, and a level with no bow has no rows of it); with no pool to read a shield is assumed and a bow is not. The strict pool is a part of the
 wiki pool, so the wiki level can have the setup where the strict level has not (a strict pool that is empty, or holds no
 shield, as it does until such a shield has been seen in game), and a strict view is never solved with an empty off hand.
-For PAL/MNK/BER with a shield in both pools that is 16 races x 5 build-setup pairs (Tank 1h-shield, 2h and dw; Melee damage 2h and dw) x 11 tiers x 2 evidence x 2 buffs = 3,520
+For PAL/MNK/BER with a shield in both pools that is 16 races x 5 build-setup pairs (Tank 1h-shield, 2h and dw; Melee damage 2h and dw) x 11 tiers (a world of ten tiers; 12 where the top is +11) x 2 evidence x 2 buffs = 3,520
 scenarios; with no shield in the strict pool the strict level has 4 pairs, not 5, and the grid 3,168.
 
 A **chunk** is the work of one view: all the races of one ``(evidence, buffs, role, setup, tier)``. The pool and the weapon
@@ -160,6 +160,7 @@ __all__ = [
     "shield_pool",
     "solve_chunk",
     "solver_info",
+    "tiers_of",
     "totals_vector",
     "trio_slug",
 ]
@@ -168,7 +169,7 @@ EVIDENCE = ("strict", "wiki")
 BUFFS = ("own", "group")
 #: the eight buff sets a view can name: the four of :data:`trioforge.model.buffs.BUFF_SETS` and the twin of each that keeps the haste of the spells (the precompute makes :data:`BUFFS` alone)
 ALL_BUFFS = ALL_BUFF_SETS
-TIERS = tuple(range(11))
+TIERS = tuple(range(11))  # the tiers of a world whose rules do not say (the frozen level-50 one): the grid of a world takes its own, :func:`tiers_of`
 CODE_VERSION = 1  # bump when the format of a chunk changes: every finished chunk is then redone
 #: the source whose content decides what a chunk holds (the model, the solver, this module and what they read: the buff engine
 #: reads ``LIMIT_SPA`` from the client spells, the tables the race table): a change in any of it redoes the chunks, so a fixed
@@ -249,6 +250,11 @@ def chunk_key(scenario: Scenario) -> ChunkKey:
     return ChunkKey(scenario.evidence, scenario.buffs, scenario.role, scenario.setup, scenario.tier)
 
 
+def tiers_of(rules: Any) -> tuple[int, ...]:
+    """Every tier of the world of ``rules``: 0 to its top tier (:func:`trioforge.rules.top_tier`)."""
+    return tuple(range(rules_module.top_tier(rules) + 1))
+
+
 def _pick(name: str, wanted: Iterable[Any] | None, allowed: Sequence[Any]) -> list[Any]:
     """The members of ``allowed`` named in ``wanted``, in the order of ``allowed``; ``ValueError`` for an unknown one."""
     if wanted is None:
@@ -279,7 +285,7 @@ def scenarios(
     level = rules.get("level.current")
     all_races = [entry["code"] for entry in tables.races["races"] if entry["active"]]
     chosen_races = _pick("race", races, all_races)
-    chosen_tiers = _pick("tier", tiers, TIERS)
+    chosen_tiers = _pick("tier", tiers, tiers_of(rules))
     chosen_evidence = _pick("evidence level", evidence, EVIDENCE)
     chosen_buffs = _pick("buff set", buffs, BUFFS)
     given = items if items is None or isinstance(items, Mapping) else list(items)  # a list is made once: items may be a generator
@@ -500,7 +506,7 @@ class Config:
 
 @dataclass(frozen=True)
 class Meta:
-    """What the parent keeps for the files: the data release, the game patch date, the rules version, pool sizes."""
+    """What the parent keeps for the files: the data release, the game patch date, the rules version, pool sizes, and the top tier of the world of the rules (:func:`trioforge.rules.top_tier`)."""
 
     data_release: str
     game_patch: str
@@ -508,6 +514,7 @@ class Meta:
     pool_sizes: dict[str, int]
     unknown_seen: int
     seen_count: int
+    top_tier: int = rules_module.DEFAULT_TOP_TIER
 
 
 def code_files() -> list[Path]:
@@ -615,7 +622,7 @@ def load_inputs(
     meta = Meta(
         data_release=f"data-{document['version']}", game_patch=max(dates, default=""), rules_version=rules.version,
         pool_sizes={kind: len(pool_dicts(selection, kind)) for kind in EVIDENCE}, unknown_seen=selection.unknown_seen,
-        seen_count=len(seen),
+        seen_count=len(seen), top_tier=rules_module.top_tier(rules),
     )
     return config, meta
 
@@ -690,11 +697,11 @@ def totals_vector(
     breakdown: fm.Breakdown, nd_pct: Any = 0,
 ) -> list[int]:
     """The totals of a kit as whole numbers, in the order of :data:`trioforge.precompute.shards.TOTALS_KEYS`: sheet AC, then HP, mana and END as the game's stat
-    window prints them (:func:`trioforge.model.formulas.stat_window`), then the haste counted, ATK, the five resists and the
+    window prints them (:func:`trioforge.model.formulas.stat_window`; the heroic points of the worn items are in them, ``breakdown.totals["heroic"]``), then the haste counted, ATK, the five resists and the
     three regens as the objective counts them, each with its fraction dropped. ``nd_pct`` is the profile's Natural Durability percent: the window's HP has it on the HP that comes from STA."""
     gear = {key: sum(item.stats.get(key, 0) for item in kit if item is not None) for key in ("HP", "MANA", "END")}
     buff = {key: buff_totals.get(key, 0) for key in ("HP", "MANA", "END")}
-    window = fm.stat_window(trio, level, breakdown.totals["attributes"], gear, buff, tables, bands, nd_pct=nd_pct)
+    window = fm.stat_window(trio, level, breakdown.totals["attributes"], gear, buff, tables, bands, nd_pct=nd_pct, heroic=breakdown.totals.get("heroic"))
     t = breakdown.totals
     values = [
         t["sheet"]["total"], window["HP"], window["MANA"], window["END"], t["haste"]["counted"], t["atk"],

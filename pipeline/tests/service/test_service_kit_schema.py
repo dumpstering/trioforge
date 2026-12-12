@@ -103,7 +103,7 @@ def test_the_body_is_one_json_object_inside_the_limit():
 
 BAD_KITS = [
     ("not a list", "w1@0"), ("not a list", {"0": "w1@0"}), ("a list of 21", [None] * 21), ("a list of 23", [None] * 23), ("an empty list", []),
-    ("an ident that is no text", [5, *([None] * 21)]), ("a bool", [True, *([None] * 21)]), ("no tier", ["w1", *([None] * 21)]), ("a tier above 10", ["w1@11", *([None] * 21)]),
+    ("an ident that is no text", [5, *([None] * 21)]), ("a bool", [True, *([None] * 21)]), ("no tier", ["w1", *([None] * 21)]), ("a tier above 11", ["w1@12", *([None] * 21)]),
     ("a tier below 0", ["w1@-1", *([None] * 21)]), ("a tier with a zero in front", ["w1@04", *([None] * 21)]), ("a key with a zero in front", ["w01@0", *([None] * 21)]),
     ("a key of the wrong shape", ["x1@0", *([None] * 21)]), ("an ident that is long", ["r" + "a" * 120 + "@0", *([None] * 21)]), ("a newline", ["w1@0\n", *([None] * 21)]), ("an empty text", ["", *([None] * 21)]),
     ("a place that is an object", [{"key": "w1", "tier": 0}, *([None] * 21)]), ("a place that is a pair", [["w1", 0], *([None] * 21)]),

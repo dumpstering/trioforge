@@ -224,6 +224,15 @@ def test_the_fixed_seed_suite_passes_and_reports_the_errors_it_saw():
     assert max(errors) <= REL
 
 
+@settings(max_examples=60, deadline=None, derandomize=True, suppress_health_check=list(HealthCheck))
+@given(seed=st.integers(0, 2**32 - 1))
+def test_items_with_heroic_stats_agree_with_the_brute_force_too(seed):
+    """Half of the items of an instance carry heroic stats (the Amplification of an item at the top tier: ``solver_helpers.heroic_instance``); ``test_heroic_milp.py`` holds the heroic cases in full."""
+    inst = H.heroic_instance(random.Random(seed))
+    result = check_instance(inst)
+    assert result.ok, f"seed {seed} ({inst.label}): {result.message}"
+
+
 # ---- mutation meta-tests: the suite can see each of the three errors ------------------------------------------------
 
 

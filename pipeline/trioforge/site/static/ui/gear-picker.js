@@ -21,12 +21,12 @@
 // The picker knows nothing of the owned list: it calls `onAdd(entry, tier)` and, when that says yes (true), empties the text box. It tells the visitor what is wrong
 // (nothing chosen) through `onNote(text)`. Text goes into the page with textContent only.
 
+import { MAX_TIER } from "../input/kitcode.js";
 import { foldQuotes } from "../input/match.js";
 
 export const MAX_OPTIONS = 20;
 const MAX_TERMS = 8;
 const MAX_QUERY = 100;
-const MAX_TIER = 10;
 /** How long the typing must pause before the visitor is told how many items match (ms). */
 export const COUNT_PAUSE_MS = 500;
 

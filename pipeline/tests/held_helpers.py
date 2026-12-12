@@ -1,13 +1,22 @@
-"""What the tests of the held list share: the live files they read, the patched client's zone table, and the ladder run in memory over the real catalog. This module holds no tests.
+"""What the tests of the held list share: the files they read, the patched client's zone table, and the ladder run in memory over the real catalog. This module holds no tests.
 
-The catalog is the one in ``derived/``, the zone table the one of ``derived/client/``, the rules the ones of ``rules/``; the patched client's zone table is a copy in ``fixtures/held-zones/`` and the earlier one
-is the frozen root's, so neither moves when the live files do. "Today" is the world of the frozen client table (the zones of the expansion not flagged) with the tags of the expansion read as out of era: the
-tags are put into the lists in memory, so the answer does not depend on what the live era list says.
+These tests are about the MECHANISM of the held list, on the real data of the first expansion: the 27 zones and the 69 keys that the list held from 2026-12-04 to 2026-12-11. The live ``rules/held.json`` no longer holds
+them (it holds the keys that stay held, and the mechanism for the next expansion), so the world of the mechanism tests is **frozen**, in ``fixtures/held-zones/``, and none of its files is a live one: the held list
+(``held-2026-12-04.json``), the hand lists with the tags of the expansion out of era (``hand-lists-2026-10-14.json``), the alias table (``zone-aliases-2026-12-04.json``), the quest table (``quests-2026-10-11.json``) and
+the items of the catalog of 2026-12-09 as far as these tests read them, with the evidence that catalog recorded (``catalog-items-2026-12-09.json``: the fields of an item that the ladder, the pools and the tests read, the
+evidence as ``[level, indexes into reasons]``). A catalog, a quest table, an alias table or the hand lists made again on the day of a release do not move these tests; only the client's zone table is still the live one (the
+patched table is a copy in ``fixtures/held-zones/`` and the earlier one is the frozen root's). ``test_held_frozen.py`` pins each frozen file by its SHA-256. The fixtures ``held``, ``ladder`` and ``catalog`` are that world;
+``base_rules`` and ``base_derived`` are folders laid out like the checkout's ``rules/`` and ``derived/`` with the frozen files, for what is read from folders (``release.held_items``, ``entrant_review``); ``live_catalog`` is
+the committed catalog as it is, for a test that states a fact about the live files. "Today" is the world of the frozen client table (the zones of the expansion not flagged) with the tags of the expansion read as out of
+era, as the frozen hand lists read them.
 """
 
 from __future__ import annotations
 
 import copy
+import functools
+import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -18,6 +27,13 @@ from trioforge.precompute import grid
 
 REPO = Path(__file__).resolve().parents[2]
 PATCHED_TABLE = REPO / "fixtures" / "held-zones" / "zones.json"
+#: the held list as it was from 2026-12-04 to 2026-12-11 (a copy of ``rules/held.json`` of that day): the 27 zones, the 3 era tags and the 69 keys that the tests of the mechanism are about
+HELD_AT_THE_BASE = REPO / "fixtures" / "held-zones" / "held-2026-12-04.json"
+#: the other frozen inputs of the world of the mechanism tests (see the top of this module)
+HAND_AT_THE_BASE = REPO / "fixtures" / "held-zones" / "hand-lists-2026-10-14.json"
+ALIASES_AT_THE_BASE = REPO / "fixtures" / "held-zones" / "zone-aliases-2026-12-04.json"
+QUESTS_AT_THE_BASE = REPO / "fixtures" / "held-zones" / "quests-2026-10-11.json"
+CATALOG_AT_THE_BASE = REPO / "fixtures" / "held-zones" / "catalog-items-2026-12-09.json"
 #: the 27 rows of Resources/ZoneNames.txt that the client of 2026-12-01 flags and the client of 2026-11-17 did not
 EXPANSION_ZONES = [78, 79, *range(81, 98), *range(102, 110)]
 #: the tags of the expansion's items: its own, and the two that its class epics carry
@@ -34,8 +50,69 @@ def flagged_of(path: Path) -> frozenset[int]:
     return frozenset(zone["id"] for zone in load_strict(path)["zones"] if zone["flagged"])
 
 
+def hand_data_of(data, *, era_in=(), era_out=()) -> dict:
+    """The hand lists ``data`` (as a file says them) with the tags of ``era_in`` read as in era and those of ``era_out`` as out of era, in memory."""
+    data = copy.deepcopy(data)
+    for tag in era_in:
+        data["out_of_era_tags"] = [t for t in data["out_of_era_tags"] if ev.era_key(t) != ev.era_key(tag)]
+        if all(ev.era_key(t) != ev.era_key(tag) for t in data["in_era_tags"]):
+            data["in_era_tags"].append(tag)
+    for tag in era_out:
+        data["in_era_tags"] = [t for t in data["in_era_tags"] if ev.era_key(t) != ev.era_key(tag)]
+        if all(ev.era_key(t) != ev.era_key(tag) for t in data["out_of_era_tags"]):
+            data["out_of_era_tags"].append(tag)
+    return data
+
+
+def hand_data_at_the_base() -> dict:
+    """The hand lists of the base (the frozen file): the five tags of the expansion are out of era in it."""
+    return load_strict(HAND_AT_THE_BASE)
+
+
+def rules_at_the_base(folder: Path) -> Path:
+    """A rules folder at ``folder`` (which must not exist) with the three files that the held list is read with, all frozen: the held list, the hand lists and the alias table of the base."""
+    folder.mkdir(parents=True)
+    shutil.copyfile(HELD_AT_THE_BASE, folder / "held.json")
+    shutil.copyfile(HAND_AT_THE_BASE, folder / "hand-lists.json")
+    shutil.copyfile(ALIASES_AT_THE_BASE, folder / "zone-aliases.json")
+    return folder
+
+
+def derived_at_the_base(folder: Path) -> Path:
+    """A derived folder at ``folder`` (which must not exist): the frozen quest table and the live client's tables (``client/``)."""
+    folder.mkdir(parents=True)
+    shutil.copyfile(QUESTS_AT_THE_BASE, folder / "quests.json")
+    shutil.copytree(REPO / "derived" / "client", folder / "client")
+    return folder
+
+
+@functools.lru_cache(maxsize=1)
+def _catalog_at_the_base() -> list:
+    """The items of the frozen catalog fixture (``catalog-items-2026-12-09.json``), the evidence expanded to what the catalog records: ``{"level", "reasons": [{"code", "seal", "text"}]}``. Cached for the whole run."""
+    document = load_strict(CATALOG_AT_THE_BASE)
+    reasons = [{"code": code, "seal": seal, "text": text} for code, seal, text in document["reasons"]]
+    items = []
+    for item in document["items"]:
+        level, indexes = item["evidence"]
+        items.append(
+            {
+                **item,
+                "evidence": {"level": level, "reasons": [dict(reasons[index]) for index in indexes]},
+                "parse_warnings": [{"code": code, "field": field} for code, field in item["parse_warnings"]],
+            }
+        )
+    return items
+
+
 @pytest.fixture(scope="module")
 def catalog():
+    """The items of the frozen catalog of 2026-12-09 (see the top of this module), with the evidence it recorded."""
+    return list(_catalog_at_the_base())
+
+
+@pytest.fixture(scope="module")
+def live_catalog():
+    """The items of the committed catalog as they are, with the evidence that it records."""
     return load_strict(REPO / "derived" / "catalog.json")["items"]
 
 
@@ -46,31 +123,35 @@ def table():
 
 @pytest.fixture(scope="module")
 def held(table):
-    return ev.load_held_lists(REPO / "rules" / "held.json", zone_ids=[zone["id"] for zone in table])
+    """The held list of the base: the committed copy of ``rules/held.json`` of 2026-12-04 (27 zones, 3 eras, 69 keys)."""
+    return ev.load_held_lists(HELD_AT_THE_BASE, zone_ids=[zone["id"] for zone in table])
+
+
+@pytest.fixture(scope="module")
+def base_rules(tmp_path_factory):
+    """A rules folder with the held list, the hand lists and the alias table of the base (:func:`rules_at_the_base`), for what is read from a folder of rules."""
+    return rules_at_the_base(tmp_path_factory.mktemp("base-rules") / "rules")
+
+
+@pytest.fixture(scope="module")
+def base_derived(tmp_path_factory):
+    """A derived folder with the quest table of the base and the live client tables (:func:`derived_at_the_base`), for what is read from a folder of derived files."""
+    return derived_at_the_base(tmp_path_factory.mktemp("base-derived") / "derived")
 
 
 @pytest.fixture(scope="module")
 def ladder(catalog, table):
-    """What the ladder is made from, besides the items and the flags: the live alias table, the live hand lists, the quest table."""
+    """What the ladder is made from, besides the items and the flags: the alias table, the hand lists and the quest table of the base (frozen)."""
     return {
-        "aliases": ev.load_aliases(REPO / "rules" / "zone-aliases.json", zone_ids=[zone["id"] for zone in table]),
-        "hand": load_strict(REPO / "rules" / "hand-lists.json"),
-        "quests": ev.QuestTable.from_data(load_strict(REPO / "derived" / "quests.json"), "quests.json"),
+        "aliases": ev.load_aliases(ALIASES_AT_THE_BASE, zone_ids=[zone["id"] for zone in table]),
+        "hand": hand_data_at_the_base(),
+        "quests": ev.QuestTable.from_data(load_strict(QUESTS_AT_THE_BASE), "quests.json"),
     }
 
 
 def hand_data_with(ladder, *, era_in=(), era_out=()) -> dict:
-    """The live hand lists (as the file says them) with the tags of ``era_in`` read as in era and those of ``era_out`` as out of era, in memory."""
-    data = copy.deepcopy(ladder["hand"])
-    for tag in era_in:
-        data["out_of_era_tags"] = [t for t in data["out_of_era_tags"] if ev.era_key(t) != ev.era_key(tag)]
-        if all(ev.era_key(t) != ev.era_key(tag) for t in data["in_era_tags"]):
-            data["in_era_tags"].append(tag)
-    for tag in era_out:
-        data["in_era_tags"] = [t for t in data["in_era_tags"] if ev.era_key(t) != ev.era_key(tag)]
-        if all(ev.era_key(t) != ev.era_key(tag) for t in data["out_of_era_tags"]):
-            data["out_of_era_tags"].append(tag)
-    return data
+    """The hand lists of the base (as the file says them) with the tags of ``era_in`` read as in era and those of ``era_out`` as out of era, in memory."""
+    return hand_data_of(ladder["hand"], era_in=era_in, era_out=era_out)
 
 
 def hand_with(ladder, *, era_in=(), era_out=()):

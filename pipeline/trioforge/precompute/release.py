@@ -125,6 +125,8 @@ from trioforge.solver import solve as solver_solve
 from trioforge.solver.haste import solve_scenario
 from trioforge.sources.client_tables import commit_files
 from trioforge.sources.eqlegendstools import HOST as EQLT_HOST
+from trioforge.sources.eqlegendstools import ZONES as EQLT_ZONES
+from trioforge.sources.eqlegendstools import zone_url as eqlt_zone_url
 
 __all__ = [
     "MARKER",
@@ -358,7 +360,6 @@ def run_trio(spec: TrioSpec) -> TrioOutcome:
 def _run_trio(spec: TrioSpec, started: float) -> TrioOutcome:
     codes = grid.parse_trio(spec.slug)
     slug = grid.trio_slug(codes)
-    tiers = tuple(spec.tiers) if spec.tiers is not None else default_tiers(codes)
     full = not spec.narrow and spec.limit is None
     trio_dir = Path(spec.results) / slug
     chunk_code = spec.chunk_code if spec.chunk_code is not None else grid._code_hash()  # (a build gives both: only a run on its own hashes the disk)
@@ -366,6 +367,7 @@ def _run_trio(spec: TrioSpec, started: float) -> TrioOutcome:
     config, meta = grid.load_inputs(
         codes, catalog_path=spec.catalog, seen_path=spec.seen, tables_root=spec.tables_root, canonical=spec.canonical, code_hash=chunk_code
     )  # (the fingerprint of the chunks holds the code that decides the solves)
+    tiers = tuple(spec.tiers) if spec.tiers is not None else default_tiers(codes, meta.top_tier)  # (the scope of the world the rules are of: +11 too where its top is above +10)
     headers = [meta.data_release, meta.game_patch, meta.rules_version]  # (what the headers of the files say; the fingerprint of the chunks does not hold the patch date)
     _clear_leftovers(trio_dir)
     marker = _read_marker(trio_dir) if full else None
@@ -457,7 +459,7 @@ def _weight(spec: TrioSpec) -> int:
         codes = grid.parse_trio(spec.slug)
     except ValueError:
         return 0  # (the run of it says what is wrong)
-    return len(roles_for(codes, bow=None)) * len(spec.tiers if spec.tiers is not None else default_tiers(codes))  # (the roles it may have: whether a pool offers the Ranged role is not known yet)
+    return len(roles_for(codes, bow=None)) * len(spec.tiers if spec.tiers is not None else default_tiers(codes))  # (the roles it may have: whether a pool offers the Ranged role is not known yet; the top of the world is not read for a guess that only orders the work)
 
 
 def _run_pool(
@@ -601,7 +603,8 @@ def check_grid(
     Returns the facts of each trio, in order."""
     base = Path(folder)
     trios = list(dict.fromkeys(trios))
-    rules_version = rules_module.load(Path(tables_root) / "rules" / "rules.json").version  # (the results are held to the rules of the tables root they were made from, not to the checkout's)
+    world_rules = rules_module.load(Path(tables_root) / "rules" / "rules.json")  # (the results are held to the rules of the tables root they were made from, not to the checkout's)
+    rules_version, top = world_rules.version, rules_module.top_tier(world_rules)  # (and to the scope of the world those rules are of: +11 is in it where the top tier is 11)
     gaps = {slug: _incomplete(base, slug) for slug in trios}
     missing = [slug if gap == ["folder"] else f"{slug} (no {', no '.join(gap)})" for slug, gap in gaps.items() if gap]
     if missing:
@@ -622,9 +625,9 @@ def check_grid(
     for slug in trios:
         tiers = _json(base / slug / "wiki-own.json").get("tiers", [])
         try:
-            build.check_scope(slug, tiers, (scopes or {}).get(slug))
+            build.check_scope(slug, tiers, (scopes or {}).get(slug), top)
             trio = data.load_trio(base / slug, rules_version=rules_version)
-            build.check_scopes([trio], {slug: scopes[slug]} if scopes and slug in scopes else None)
+            build.check_scopes([trio], {slug: scopes[slug]} if scopes and slug in scopes else None, top)
             build.check_defaults(trio, tables_root)
         except (data.ResultsError, build.BuildError) as error:
             what = "cannot be read by the site build" if isinstance(error, data.ResultsError) else "is refused by the site build"
@@ -1190,13 +1193,15 @@ def _eqlt_address(text: Any) -> str | None:
 
 
 def check_eqlegendstools_source(rules: str | os.PathLike[str], document: Mapping[str, Any]) -> None:
-    """The items of the zones that the site of EQ Legends Tools settles were put in the catalog: its provenance names at least one page of that site among its inputs (the builder records each
-    zone page it read), whatever the hand lists say, and, for each ``exists_unflagged_zones`` entry of ``rules/hand-lists.json`` whose source is a page of that site, that page.
+    """The items of the zones that the site of EQ Legends Tools settles were put in the catalog: its provenance names every zone page of that site that the fetch reads
+    (``trioforge.sources.eqlegendstools.ZONES``: the builder records each zone page it read, the empty ones too), whatever the hand lists say, and, for each ``exists_unflagged_zones``
+    entry of ``rules/hand-lists.json`` whose source is a page of that site, that page.
 
     The catalog builder reads that site only when it is given ``--eqlegendstools`` (the option is not required), and a catalog built without it has the wiki's copy of the items the maintainers
     decided that site settles; a release would then solve with the wiki's numbers. A catalog that names no page of the site is refused, with a hand-lists file or without one (a hand-listed
-    zone of the site was once the only thing that asked, and the zone is no longer one: the client flags it); an entry that names a page the catalog does not is refused naming the zone and the
-    page. :class:`ReleaseRefused` otherwise."""
+    zone of the site was once the only thing that asked, and the zone is no longer one: the client flags it); so is one that names some of the zone pages and not all (a catalog built from the
+    fetch of Nektropos Castle alone, made before the zones of the expansion were read, has the wiki's copy of the items of the others), and the refusal names the zones it lacks; an entry that
+    names a page the catalog does not is refused naming the zone and the page. :class:`ReleaseRefused` otherwise."""
     path = Path(rules) / "hand-lists.json"
     inputs = (document.get("provenance") or {}).get("inputs") or ()
     recorded = {address for record in inputs if isinstance(record, Mapping) and (address := _eqlt_address(record.get("file"))) is not None}
@@ -1221,6 +1226,13 @@ def check_eqlegendstools_source(rules: str | os.PathLike[str], document: Mapping
         raise ReleaseRefused(
             "the public catalog names no EQ Legends Tools page among its inputs: it was built without --eqlegendstools, so the items of the zone pages of that site are still "
             "the wiki's; build the catalog again with the EQ Legends Tools fetch"
+        )
+    lacking = [zone for zone in EQLT_ZONES if _eqlt_address(eqlt_zone_url(zone)) not in recorded]
+    if lacking:
+        raise ReleaseRefused(
+            f"the public catalog does not name the EQ Legends Tools zone page{'s' if len(lacking) > 1 else ''} of {', '.join(lacking)} among its inputs: it was built from a fetch "
+            "that lacks them, so the items of those zone pages are still the wiki's; fetch every zone page (python -m trioforge.sources.eqlegendstools fetch) and build the catalog again "
+            "with --eqlegendstools"
         )
 
 
@@ -1805,10 +1817,10 @@ def parity_sample(snapshot_id: str, stride: int) -> str:
     return f"{int.from_bytes(digest[:8], 'big') % stride}/{stride}"
 
 
-def parity_stride_ceiling() -> int:
-    """The largest stride any release could be held to, known before a single trio is solved: no trio has more chunks than every role, every weapon setup, the three
-    tiers of the scope and the four shards give, and the smallest trio has no more than that. A larger stride is refused at the start."""
-    return len(data.ROLES) * len(wp.SETUPS) * len(default_tiers(("WAR", "CLR", "PAL"))) * len(shards.SHARD_NAMES)
+def parity_stride_ceiling(top: int = 10) -> int:
+    """The largest stride any release could be held to, known before a single trio is solved: no trio has more chunks than every role, every weapon setup, the tiers
+    of the scope of a trio of the grid (three, and four in a world whose top tier is 11: ``top``) and the four shards give, and the smallest trio has no more than that. A larger stride is refused at the start."""
+    return len(data.ROLES) * len(wp.SETUPS) * len(default_tiers(("WAR", "CLR", "PAL"), top)) * len(shards.SHARD_NAMES)
 
 
 def parity_stride_limit(facts: Sequence[TrioFacts]) -> int:
@@ -2293,9 +2305,13 @@ def build_release(
     if parity_stride is not None:
         if type(parity_stride) is not int or parity_stride < 1:
             raise ReleaseRefused(f"the parity stride must be a whole number of at least 1, not {parity_stride!r}")
-        if parity_stride > parity_stride_ceiling():
+        try:
+            ceiling = parity_stride_ceiling(rules_module.top_tier(rules_module.load(tables / "rules" / "rules.json")))  # (the scope of a trio is the world's: its top tier is in its rules)
+        except (OSError, rules_module.RulesError) as error:
+            raise ReleaseRefused(f"the rules of the release cannot be read: {' '.join(str(error).split())[:200]}") from None
+        if parity_stride > ceiling:
             raise ReleaseRefused(
-                f"the parity stride {parity_stride} is more than any trio has chunks (at most {parity_stride_ceiling()}): the sample could leave a trio out, "
+                f"the parity stride {parity_stride} is more than any trio has chunks (at most {ceiling}): the sample could leave a trio out, "
                 "and no release could be held to it"
             )
     git = git if git is not None else Git(base)  # (the build root must be a git worktree: it is refused before anything else is done)

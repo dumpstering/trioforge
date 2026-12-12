@@ -189,14 +189,17 @@ def test_the_class_tests_of_the_plane_of_sky_are_wiki_through_their_zone_link_an
     by_title = {item["wiki"]["title"]: item for item in items.values()}
     for title in ("Aldryn, Blade of the Ocean", "Wu's Fist of Mastery", "Back Straps of Mastery"):
         assert verdict(by_title[title]) == ("wiki", ["live-source:quest"]), title  # [[Plane of Sky|Paladin Test of Sacrifice]] and the like
-    # "The Sword of Nobility" is in the quest table, but its page is out of era; the link to a zone beside it has no label
+    # "The Sword of Nobility" is in the quest table with the era of Kunark, which the hand lists read as in era since 2026-12-11, so the quest is a live source of its two items; the link to a zone beside it has no label
     for key in ("w53446", "w54305"):  # A Pendant, Note to Kanthuk
         level, codes = verdict(items[key])
-        assert level == "hidden" and "live-source:quest" not in codes, key
+        assert level == "wiki" and "live-source:quest" in codes, key
+        texts = [reason["text"] for reason in items[key]["evidence"]["reasons"] if reason["code"] == "live-source:quest"]
+        assert texts and all(text.startswith("A quest gives it") for text in texts), key  # (the plain reason of a quest of the table, not the one of a link to a quest in a zone)
     linked = [
         item
         for item in items.values()
         if any(r["code"] == "live-source:quest" and r["text"].startswith("The item page links it to a quest in") for r in item["evidence"]["reasons"])
     ]
-    assert len(linked) == 99  # the class tests of the Plane of Sky, none of them with another live source
+    assert len(linked) == 98  # the class tests of the Plane of Sky, none of them with another live source (99 before the class epics counted: the Cloak of Spiroc Feathers is now given by the Necromancer epic quest too, and that quest is its reason)
+    assert not {"w53446", "w54305"} & {item["key"] for item in linked}  # (the two items of The Sword of Nobility are given by the quest itself, and are no class test of the Plane of Sky)
     assert all(item["evidence"]["level"] == "wiki" and item["sources"]["quest_labels"] for item in linked)

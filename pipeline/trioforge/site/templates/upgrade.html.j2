@@ -28,7 +28,7 @@ is said through the second. `data-level` is the level the page is for, which a r
 <div class="control">
 <label for="upgrade-tier">Tier</label>
 <select id="upgrade-tier" data-wake disabled>
-{% for tier in range(11) %}
+{% for tier in range(top_tier + 1) %}
 <option value="{{ tier }}">+{{ tier }}</option>
 {% endfor %}
 </select>

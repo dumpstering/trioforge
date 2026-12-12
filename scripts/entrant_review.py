@@ -10,19 +10,25 @@ sees it: it reads the catalog (``--catalog``, the new one) and lists every item 
 
 * offered (the evidence level of the catalog is ``wiki`` or ``strict``), and
 * touches the expansion, by one of
-    - a place in a held zone (a drop, foraging, a vendor, the giver of a quest the ladder finds for the item, or a quest link that names a test: ``evidence._place_names``), every held id counted whether the
-      client flags it or not, as ``release.held_items`` counts them;
-    - an era tag of the held list's ``eras``, or ``Epics Era`` or ``EpicQuests Era`` (the class epics are held by their keys, and their tags are out of era);
+    - a place in a zone of the expansion (a drop, foraging, a vendor, the giver of a quest the ladder finds for the item, or a quest link that names a test: ``evidence._place_names``), every id counted whether
+      the client flags it or not;
+    - an era tag of the expansion (``Kunark Era``, ``Chardok Era``, ``Chardok Revamp Era``), or ``Epics Era`` or ``EpicQuests Era`` (the class epics);
     - an ingredient of one of its recipes that carries such a tag (the ingredient is found by its name, as the ladder finds an ingredient that is out of era), and
 * is not in the baseline (``--baseline``, by key).
 
+The expansion is **the tool's own constants** (``EXPANSION_ZONE_IDS``, ``EXPANSION_ERAS`` and ``EPIC_ERAS``: the 27 client zone ids and the tags of Rulers of Kunark), **not the held list**: the held list holds
+the zones and tags only while they are held, and since 2026-12-12 it holds none, so a tool that learned the expansion from it would see nothing. The next expansion has its own constants here, and the baseline of an
+expansion is made from its release catalog: ``python scripts/entrant_review.py --catalog <the release catalog> --json > fixtures/held-zones/entrants-<release day>.json`` (it exits 1 when it names items, as it does
+whenever there is a new one: that is no failure here), and the file it writes is a baseline as it stands.
+
 For each it prints the key, the name, the evidence level and the item's own levels, what touches the expansion and its open sources (the ``live-source:*`` reasons of the catalog, with the seal that
 says where each comes from). It exits 1 if there is such an item and 0 if there is none; 2, with one line on standard error, for an input that is missing or cannot be read (the catalog, the baseline, the
-files of ``--rules`` and ``--derived``, the client's zone table) or an item that the ladder could not read. ``--json`` prints the items in the form of the baseline's ``items`` (key, name, wearable, touches,
-open sources) in place of the text, and exits as before: with no ``--baseline`` it is the whole set, which is how a baseline is made.
+files of ``--rules`` and ``--derived``, the client's zone table) or an item that the ladder could not read. ``--json`` prints the items as a JSON list in the form of the baseline's ``items`` (key, name, wearable, touches,
+open sources) in place of the text, and exits as before: with no ``--baseline`` it is the whole set, which is how a baseline is made. A baseline file is either that list or an object that has it as ``items`` (the
+file of 2026-11-24 also has a note and counts, and a ``reason`` on the entries added by hand), and the key of each entry is all the tool reads of it.
 
 ``--rules`` (default: the checkout's ``rules/``) holds ``held.json``, ``zone-aliases.json`` and ``hand-lists.json``; ``--derived`` (default: ``derived/``) holds ``quests.json`` and ``client/``. The
-context is made with ``evidence.context_for``, as the catalog build makes it. Nothing is written.
+context is made with ``evidence.context_for``, as the catalog build makes it (the held list is read for it, and for no other purpose). Nothing is written.
 """
 
 from __future__ import annotations
@@ -43,11 +49,15 @@ from trioforge.data import heldset  # noqa: E402
 from trioforge.data.jsonio import JsonFileError, load_strict  # noqa: E402
 from trioforge.model.items import SLOT_GROUPS  # noqa: E402
 
-__all__ = ["EPIC_ERAS", "OFFERED", "Refused", "entrants", "main", "world_of"]
+__all__ = ["EPIC_ERAS", "EXPANSION_ERAS", "EXPANSION_ZONE_IDS", "OFFERED", "Refused", "entrants", "main", "world_of"]
 
 #: the evidence levels at which a catalog offers an item to the kits
 OFFERED = ("wiki", "strict")
-#: the two tags that the class epics carry besides the held list's eras: the epics are held by their keys, and an item that carries one of them and a source that is open is offered
+#: the client zone ids of Rulers of Kunark: the 27 rows of Resources/ZoneNames.txt that the client of 2026-12-01 flags and the client of 2026-11-17 did not (zones 78, 79, 81 to 97 and 102 to 109)
+EXPANSION_ZONE_IDS = frozenset({78, 79, *range(81, 98), *range(102, 110)})
+#: the era tags of the expansion's own items (its zones and the Chardok revamp), written as the page parser writes them
+EXPANSION_ERAS = ("Kunark Era", "Chardok Era", "Chardok Revamp Era")
+#: the two tags that the class epics carry: an item that carries one of them and a source that is open is offered
 EPIC_ERAS = ("Epics Era", "EpicQuests Era")
 #: the slots a kit can fill, and ammunition: an item that lists one of them can be worn (or is carried in a kit's ammunition slot)
 WEARABLE_SLOTS = frozenset(name for name, _ in SLOT_GROUPS) | {"AMMO"}
@@ -76,17 +86,18 @@ def _load(path: Path, what: str) -> Any:
 
 
 class World:
-    """What the ladder reads besides the items: the context of the catalog build, with every held id counted as flagged."""
+    """What the ladder reads besides the items: the context of the catalog build, with every zone of the expansion counted as flagged. ``zone_ids`` and ``eras`` are the expansion's (the module's constants),
+    whatever the held list holds."""
 
-    def __init__(self, context: ev.Context, held: ev.HeldLists) -> None:
+    def __init__(self, context: ev.Context) -> None:
         self.context = context
-        self.held = held
-        self.eras = held.eras | {ev.era_key(tag) for tag in EPIC_ERAS}
+        self.zone_ids = EXPANSION_ZONE_IDS
+        self.eras = frozenset(ev.era_key(tag) for tag in (*EXPANSION_ERAS, *EPIC_ERAS))
 
 
 def world_of(items: Sequence[Mapping[str, Any]], rules: str | Path, derived: str | Path) -> World:
     """The context for ``items`` from the rules and derived folders (:func:`trioforge.data.evidence.context_for`), as :func:`trioforge.precompute.release.held_items` makes it: the flags of the
-    client's zone table with the held ids put among them, the alias table, the hand lists, the quest table and the held list. A file that is missing or damaged is :class:`Refused`."""
+    client's zone table with the zone ids of the expansion put among them, the alias table, the hand lists, the quest table and the held list. A file that is missing or damaged is :class:`Refused`."""
     rules, derived = Path(rules), Path(derived)
     held_path = _need(rules / "held.json", "rules/held.json")
     aliases_path = _need(rules / "zone-aliases.json", "rules/zone-aliases.json")
@@ -100,7 +111,7 @@ def world_of(items: Sequence[Mapping[str, Any]], rules: str | Path, derived: str
         quests = ev.QuestTable.from_data(load_strict(quests_path), "quests.json")
         context = ev.context_for(
             items,
-            flagged=client.flagged | held.zone_ids,  # (every held id counts, flagged or not)
+            flagged=client.flagged | EXPANSION_ZONE_IDS,  # (every zone of the expansion counts, flagged or not)
             aliases=ev.load_aliases(aliases_path, zone_ids=client.ids),
             hand=ev.load_hand_lists(hand_path),
             quests=quests,
@@ -110,7 +121,7 @@ def world_of(items: Sequence[Mapping[str, Any]], rules: str | Path, derived: str
         raise Refused(f"the rules or the client's files cannot be read: {_one_line(error)}") from None
     if not len(quests):
         raise Refused("the quest table has no quests, so the places of the quests would not be read")
-    return World(context, held)
+    return World(context)
 
 
 def _text_list(value: Any) -> list[str]:
@@ -140,10 +151,10 @@ def _tags_by_name(items: Iterable[Mapping[str, Any]], eras: frozenset[str]) -> d
 
 
 def touches(item: Mapping[str, Any], world: World, tags_by_name: Mapping[str, set[str]]) -> list[str]:
-    """What of the item touches the expansion, one text each: ``zone: <name>`` for a place that reaches a held id, ``era: <tag>`` and ``ingredient: <name> (<tags>)``. Empty if nothing does."""
+    """What of the item touches the expansion, one text each: ``zone: <name>`` for a place that reaches a zone id of the expansion, ``era: <tag>`` and ``ingredient: <name> (<tags>)``. Empty if nothing does."""
     context, found = world.context, []
     for name in ev._place_names(item, context):
-        if set(context.aliases.get(ev.zkey(name), ())) & world.held.zone_ids:
+        if set(context.aliases.get(ev.zkey(name), ())) & world.zone_ids:
             found.append(f"zone: {name}")
     found += [f"era: {tag}" for tag in _carried(item, world.eras)]
     named: dict[str, str] = {}
@@ -218,9 +229,9 @@ def baseline_form(entry: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def read_baseline(path: Path) -> set[str]:
-    """The keys of the baseline file (``{"note": ..., "items": [{"key": ...}, ...]}``)."""
+    """The keys of the baseline file: the list that ``--json`` prints (``[{"key": ...}, ...]``), or an object that has it as ``items`` (``{"note": ..., "items": [{"key": ...}, ...]}``)."""
     document = _load(path, "the baseline")
-    items = document.get("items") if isinstance(document, dict) else None
+    items = document if isinstance(document, list) else document.get("items") if isinstance(document, dict) else None
     if not isinstance(items, list) or not all(isinstance(entry, dict) and isinstance(entry.get("key"), str) for entry in items):
         raise Refused("the baseline is not a file with a list of items that each have a key")
     keys = [entry["key"] for entry in items]

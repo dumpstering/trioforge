@@ -44,7 +44,7 @@ from typing import Any
 PLACES = 22
 USER_AGENT = "trioforge-service-smoke"
 EXACT = re.compile(r"-?[0-9]+/[0-9]+")
-IDENT = re.compile(r"(?:w[1-9][0-9]{0,14}|r[a-z0-9][a-z0-9-]{0,99})@(?:0|[1-9]|10)")
+IDENT = re.compile(r"(?:w[1-9][0-9]{0,14}|r[a-z0-9][a-z0-9-]{0,99})@(?:0|[1-9]|1[01])")  # (the service's own ITEM_IDENT, which a test holds this to: +11 is the top tier of the live world)
 RELEASE = re.compile(r"data-[0-9]{4}-[0-9]{2}-[0-9]{2}")
 VERSION_FIELDS = ("data_release", "rules_version", "engine_hash", "highs")
 #: how a stream of the farm path ends when nothing is wrong with it

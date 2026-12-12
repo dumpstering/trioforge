@@ -13,7 +13,7 @@ The file is one JSON list of cases and is never part of the repository. A case i
   anywhere in the kit (a legal kit wears an item only in an Any place or in a place its slots list, so this is the same as either of the two).
 * ``any_of``: the case holds when the kit's item in the slot is one of these names. ``none_of`` replaces it: the case holds when the item is none of them (an empty slot
   holds nothing, so it holds none of them, and satisfies ``none_of``). A case has one of the two.
-* ``tier``: the tier of the kit (default 4, the tier of the page's default view).
+* ``tier``: the tier of the kit, 0 to 11 (default 4, the tier of the page's default view; the results of a world of ten tiers have no kit at +11, and a case there is not applicable).
 * ``race``: a race code; only that race's kits are looked at (default: the trio's default race).
 * Any other key (``mentions``, ``note``, ``source`` ...) is ignored.
 
@@ -33,6 +33,7 @@ from typing import Any
 
 from trioforge.checks.results import PLACE_NAMES, Kit, Results, norm_name, parse_trio
 from trioforge.model.roles import REMOVED_ROLES, ROLES, roles_for
+from trioforge.scope import TIER_CEILING
 
 __all__ = ["DEFAULT_TIER", "ExpectedError", "check_case", "check_expected", "load_cases", "render_report"]
 
@@ -82,8 +83,8 @@ def _read_case(case: Any) -> dict[str, Any]:
     if not isinstance(slot, str) or slot.strip().upper() not in {*PLACE_NAMES, *_PAIRS, ANY}:
         raise ValueError("slot is a place, a pair of places or any")
     tier = case.get("tier", DEFAULT_TIER)
-    if type(tier) is not int or not 0 <= tier <= 10:
-        raise ValueError("tier is a whole number from 0 to 10")
+    if type(tier) is not int or not 0 <= tier <= TIER_CEILING:
+        raise ValueError(f"tier is a whole number from 0 to {TIER_CEILING}")
     race = case.get("race")
     if race is not None and (not isinstance(race, str) or not race.strip()):
         raise ValueError("race is a race code")

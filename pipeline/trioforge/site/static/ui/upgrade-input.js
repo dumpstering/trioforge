@@ -1,6 +1,8 @@
 // The input of the Upgrade section of a trio page: the gear the visitor has.
 //
-//   createGearInput(root, {items, trio, doc, win, announce}) -> {owned, toOwnedPairs, onChange, clear, readFile}
+//   createGearInput(root, {items, trio, doc, win, announce, top}) -> {owned, toOwnedPairs, onChange, clear, readFile}
+//
+// `top` is the highest tier of an item in the world of the release (the engine manifest's `topTier`, 10 when none is given): the select of the picker's tier is the page's, and gets the tiers up to it that it does not have.
 //
 // `root` is the section the generator writes (templates/upgrade.html.j2), `items` the item table as readItemTable gives it (or a list of its records), `trio` the class codes of
 // the page's trio. The visitor gives the gear in two ways, both always on the page: the file that /outputfile inventory writes (chosen with the file input or dropped on the
@@ -44,12 +46,13 @@
 // Choose button for each item it could be: nothing is picked for the visitor, and the rest of the list does not wait. A name that fits nothing is listed as not in the catalog and
 // not scored. A bag is not an item, and is not listed there.
 
-import { ERRORS, parseDump } from "../input/dump.js";
+import { ERRORS, LIMITS as DUMP_LIMITS, parseDump } from "../input/dump.js";
 import { matchItems } from "../input/match.js";
 import { DATA_FILE, EngineFault, fetchBytes, importWithin, sameOriginUrl, sha256Hex } from "../engine/download.js";
 import { readItemTable } from "../engine/items.js";
 import { MANIFEST_PATH, fetchTextWithin, parseManifest } from "../engine/manifest.js";
 import { LIMITS, STARTUP_COMPILE_MS, STARTUP_STALL_MS } from "../engine/protocol.js";
+import { topOf } from "../engine/tiers.js";
 import { createGearPicker } from "./gear-picker.js";
 import { createMotes } from "./motes.js";
 import { createRemember } from "./remember.js";
@@ -79,6 +82,8 @@ export const HELD_NOTE = "held until its numbers in the new expansion are known"
 /** Where an item that has no place came from: the visitor added it, or it was put back from the device. */
 const BY_HAND = "hand";
 const REMEMBERED = "remembered";
+/** The warning for a row of a file above the top tier of the page's world, which is read as the top. */
+const ABOVE_TOP_WARNING = (line, tier, top) => `Line ${line}: tier +${tier} is above +${top}, the highest tier of this page, so it is read as +${top}.`;
 
 const COUNT_LIMIT_NOTE = (n) => `${fmt(n)} ${plural(n, "item has", "items have")} more than ${LIMITS.maxOwnedCount} copies: ${LIMITS.maxOwnedCount} are used.`;
 /** `who` is what takes the list: the optimizer, or in a remote build (the kit service) the calculation. */
@@ -140,7 +145,20 @@ function splitIdent(ident) {
   return { key: ident.slice(0, at), tier: Number(ident.slice(at + 1)) };
 }
 
-export function createGearInput(root, { items, trio = [], doc = root.ownerDocument, win = doc.defaultView, announce } = {}) {
+/** The select of the tier has an option for each tier from +0 to `top`: the page writes the ones it was built with, and the ones past them are added. */
+function offerTiers(select, top) {
+  const have = new Set(Array.from(select.options, (option) => option.value));
+  for (let tier = 0; tier <= top; tier += 1) {
+    if (have.has(String(tier))) continue;
+    const option = select.ownerDocument.createElement("option");
+    option.value = String(tier);
+    option.textContent = `+${tier}`;
+    select.append(option);
+  }
+}
+
+export function createGearInput(root, { items, trio = [], doc = root.ownerDocument, win = doc.defaultView, announce, top } = {}) {
+  const highest = topOf(top);
   const classes = (Array.isArray(trio) ? trio : []).filter((code) => typeof code === "string");
 
   // ---- the item table: what each key is, what the matcher is told, and what the picker offers ----------------------------------------------------------
@@ -490,12 +508,15 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
 
   function restore(entries) {
     const before = signature();
+    let above = 0;
     for (const [key, tier, count] of entries) {
       if (!info.has(key)) continue;
-      const ident = `${key}@${tier}`;
+      if (tier > highest) above += 1; // (kept on a device by a page of a world that has a higher top: read at the top of this one, as a file's rows are)
+      const ident = `${key}@${Math.min(tier, highest)}`;
       restored.set(ident, (restored.get(ident) ?? 0) + count);
     }
     update(before);
+    if (above > 0) setNote(`${fmt(above)} remembered ${plural(above, "item is", "items are")} above +${highest}, the highest tier of this page, and ${plural(above, "is", "are")} read as +${highest}.`);
     return shown.list.length;
   }
 
@@ -583,10 +604,16 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
       refuse(message);
       return { ok: false, error: message };
     }
-    const found = matchItems(parsed.rows.filter((row) => row.container !== true), matchTable);
+    // the reader takes a tier up to +11, the highest of any world; a page whose world stops lower reads an item above its top as the top, with a warning (as a tier above +10 was read before there was a +11):
+    // its request would be refused whole otherwise, by the optimizer or the service, for the one item
+    const rows = parsed.rows.filter((row) => row.container !== true);
+    const above = rows.filter((row) => row.tier > highest);
+    const warnings = [...parsed.warnings, ...above.slice(0, DUMP_LIMITS.maxWarnings).map((row) => ABOVE_TOP_WARNING(row.line, row.tier, highest))];
+    if (above.length > DUMP_LIMITS.maxWarnings) warnings.push(`${fmt(above.length - DUMP_LIMITS.maxWarnings)} more items above +${highest} are read as +${highest}.`);
+    const found = matchItems(above.length === 0 ? rows : rows.map((row) => (row.tier > highest ? { ...row, tier: highest } : row)), matchTable);
     const { groups, unknown } = groupsOf(found);
     const before = signature();
-    dump = { matched: found.matched.map(({ row, key }) => ({ key, row })), groups, unknown, warnings: parsed.warnings };
+    dump = { matched: found.matched.map(({ row, key }) => ({ key, row })), groups, unknown, warnings };
     restored.clear(); // the list of an earlier visit was a file's, and this file replaces it as it would replace the file read before: it is not added to it
     for (const group of groups) {
       const chosen = choices.get(group.key);
@@ -631,6 +658,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     },
     onMatches: say,
   });
+  offerTiers($("upgrade-tier"), highest);
   addButton.disabled = false;
 
   fileInput.addEventListener("change", () => {
@@ -927,7 +955,7 @@ export function initUpgrade(
       if (release !== null && listed.dataRelease !== release) throw new Updated();
       if (rulesVersion !== null && listed.rulesVersion !== rulesVersion) throw new Updated(); // (the rules the list was made under: a release name is the catalog's date, and two releases can share it)
       const table = await readTable(listed);
-      gear = createGearInput(root, { items: table, trio, doc, win, announce });
+      gear = createGearInput(root, { items: table, trio, doc, win, announce, top: listed.topTier });
       letGo(); // handed over: the gear input has its own handlers now (if it could not be made, these stay, and a file given meanwhile is still kept for the next try)
       if (typeof view === "function" && typeof onView === "function" && words) {
         // the panel Spend your motes (motes.js): it needs the item list and the page's view, and the evaluator's script, which it fetches itself when it is first used; the answer tells it
@@ -952,6 +980,7 @@ export function initUpgrade(
             onView,
             words,
             clientPath: listed.client.path,
+            top: listed.topTier,
             loadEngine,
             announce,
             onUpdated,

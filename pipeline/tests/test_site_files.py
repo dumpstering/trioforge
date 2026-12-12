@@ -167,7 +167,7 @@ def test_the_item_pages_are_counted_one_for_each_key_and_a_key_twice_is_one_page
         ([build.TrioFiles("pal-mnk-ber", ROLES, ())], "no tier"),
         ([build.TrioFiles("pal-mnk-ber", ROLES, (4, 4))], "ascending"),
         ([build.TrioFiles("pal-mnk-ber", ROLES, (10, 0))], "ascending"),
-        ([build.TrioFiles("pal-mnk-ber", ROLES, (0, 11))], "not a tier"),
+        ([build.TrioFiles("pal-mnk-ber", ROLES, (0, 12))], "not a tier"),
         ([build.TrioFiles("pal-mnk-ber", ROLES, (0, -1))], "not a tier"),
         ([build.TrioFiles("pal-mnk-ber", ROLES, GRID, ())], "no level"),
         ([build.TrioFiles("pal-mnk-ber", ROLES, GRID, (50, 50))], "level 50 twice"),

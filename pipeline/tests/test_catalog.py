@@ -1581,7 +1581,7 @@ def test_the_whole_pull_builds_within_two_minutes_with_nothing_lost_or_timed_out
 
 @pytest.mark.skipif(not CACHE_READY, reason="needs the cached wiki pull (sources/eqlwiki/<date>, git-ignored) and derived/quests.json")
 def test_the_number_of_wearables_with_a_live_drop_is_near_the_research_count(real_build):
-    # The research counted 1,800 wearables with a drop in a zone the client flags; a sanity range, not a target.
+    # The research counted 2,350 wearables with a drop in a zone the client flags once the zones and the era tags of Rulers of Kunark count (1,800 before they did), and the pull of 2026-12-12 gives 2,484; a sanity range, not a target.
     _, out, _ = real_build
     wiki_with_live_drop = 0
     for item in read_json(out / "catalog.json")["items"]:
@@ -1590,7 +1590,7 @@ def test_the_number_of_wearables_with_a_live_drop_is_near_the_research_count(rea
         drops = [c for c in found if c.startswith("live-source:") and c not in kinds]
         if item["slots"] and item["evidence"]["level"] == "wiki" and drops:
             wiki_with_live_drop += 1
-    assert 1800 * 0.85 <= wiki_with_live_drop <= 1800 * 1.15, wiki_with_live_drop
+    assert 2350 * 0.85 <= wiki_with_live_drop <= 2350 * 1.15, wiki_with_live_drop
 
 
 @pytest.mark.skipif(not CACHE_READY, reason="needs the cached wiki pull (sources/eqlwiki/<date>, git-ignored) and derived/quests.json")

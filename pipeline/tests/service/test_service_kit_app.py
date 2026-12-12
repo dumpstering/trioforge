@@ -326,7 +326,7 @@ def test_a_client_that_goes_away_before_the_answer_ends_its_job(kit_engine):
 # ---- a bad kit is refused with the kit's own sentence ---------------------------------------------------------------------------
 
 BAD_KITS = [
-    ("23 places", [None] * 23), ("21 places", KIT[:21]), ("a tier of 11", ["w1@11", *KIT[1:]]), ("an ident that is no text", [5, *KIT[1:]]), ("null", None), ("an object", {"0": "w1@0"}),
+    ("23 places", [None] * 23), ("21 places", KIT[:21]), ("a tier of 12", ["w1@12", *KIT[1:]]), ("an ident that is no text", [5, *KIT[1:]]), ("null", None), ("an object", {"0": "w1@0"}),
     ("no kit at all", "absent"),
 ]  # fmt: skip
 

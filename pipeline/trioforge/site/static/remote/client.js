@@ -35,6 +35,7 @@ import {
   validateFromWorker,
   validateRequest,
 } from "../engine/protocol.js";
+import { TIER_CEILING } from "../engine/plain.js";
 import { NOT_AVAILABLE, PATHS, PRIVACY, RUN_LABEL, ServiceError, UPDATED_TEXT, bestKitBody, bestKitMessage, heldOf, jobLimitMs, noPiercerWords, pathResult, setMessage, slotsMessage, stepMessage, upgradeBody } from "./service.js";
 import { consentWasGiven, rememberConsent, sessionStorageOf } from "./consent.js";
 import { createService, isAbort } from "./transport.js";
@@ -204,6 +205,7 @@ export function createEngineClient(options = {}) {
   let pumping = false;
   let nextId = 1;
   let updated = false; // did a release come? Then nothing is asked of the service until the page is reloaded.
+  let worldTop = null; // the highest tier of the world of the page's release, which the list of files says (the manifest's `top_tier`, 10 when it says none): known from the first call that read it
   const stats = { solves: 0 };
 
   const closeUi = (final = false) => {
@@ -261,6 +263,16 @@ export function createEngineClient(options = {}) {
 
   // ---- one request ----
 
+  /**
+   * The request is held to the highest tier of the world of the page's release, which the list of files gives (`service.context`) and a request that was made before it was read could not be held to: it was
+   * held to the ceiling, the highest tier of any world (tiers.js TIER_CEILING), and is held to the world's own top now, before anything is sent. The replies are held to it as well (`expectationOf`).
+   */
+  function holdToTop(job, top) {
+    worldTop = top;
+    job.top = top;
+    if (top < TIER_CEILING) validateRequest(job.request, undefined, top);
+  }
+
   /** What the replies of this request are held to (protocol.js: validateFromWorker). */
   const expectationOf = (job) => ({
     id: job.id,
@@ -274,6 +286,7 @@ export function createEngineClient(options = {}) {
     kit: job.request.kit,
     tier: job.request.tier,
     path: job.pathWatch,
+    top: job.top,
   });
 
   const checked = (job, message) => validateFromWorker(message, expectationOf(job));
@@ -290,8 +303,9 @@ export function createEngineClient(options = {}) {
   }
 
   async function bestKit(job) {
-    const { release } = await service.context({ signal: job.controller.signal }); // (the request's own signal, which the watchdog and a cancel end: the wait for the list of files ends with them)
+    const { release, top } = await service.context({ signal: job.controller.signal }); // (the request's own signal, which the watchdog and a cancel end: the wait for the list of files ends with them)
     stillWanted(job); // (a request that was cancelled or replaced while it waited has no events)
+    holdToTop(job, top);
     job.watch(); // (the longest path is counted from here, where the request goes out: the list of files had its own limit)
     job.sent();
     progress(job, BEST_KIT);
@@ -302,8 +316,9 @@ export function createEngineClient(options = {}) {
   /** An upgrade request: the stream of the service, its parts checked and handed over as they come, and the result of the mode at the end. */
   async function upgrade(job) {
     const { request } = job;
-    const { release } = await service.context({ signal: job.controller.signal });
+    const { release, top } = await service.context({ signal: job.controller.signal });
     stillWanted(job);
+    holdToTop(job, top);
     job.watch(); // (as in bestKit: from the moment the request goes out)
     const began = now();
     const state = { haste: 0, steps: 0, part: null, done: null, equip: null, held: {} };
@@ -504,7 +519,7 @@ export function createEngineClient(options = {}) {
     return new Promise((resolve, reject) => {
       let clean;
       try {
-        clean = validateRequest(request);
+        clean = validateRequest(request, undefined, worldTop ?? TIER_CEILING); // (the ceiling until the list of files has said the world's top)
         if (clean.kind !== "scenario") throw new EngineError(scenario ? "bad-request" : "unsupported", scenario ? "runScenario takes a scenario request." : "The server answers scenario requests only.");
         if (clean.mode === BEST_KIT && clean.options !== undefined) throw new EngineError("unsupported", "The server does not take a weapon tier rate.");
       } catch (error) {

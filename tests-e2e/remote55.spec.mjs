@@ -382,3 +382,83 @@ test("a step and the sets that change nothing are said so: with armor class, att
   }
   expect(watched.problems).toEqual([]);
 });
+
+// ---- +11: a kit link with an item at +11 ----------------------------------------------------------------------------------------------------------------
+
+/** The highest tier of an item in the world that was built: the `top_tier` of its engine manifest (none is 10). */
+const worldTop = () => readJson(join(world.dist, "engine-manifest.json")).top_tier ?? 10;
+
+test("a kit link with an item at +11 opens and is valued by the service, in a world whose top is 11 @once", async ({ page }) => {
+  // the live rules say the top is 11 (the Kunark release): the build writes `top_tier` into the engine manifest and the service takes tier 11. A world of 10 (the frozen worlds this spec is pointed at) fails here, as it fails the rest
+  expect(worldTop(), "the engine manifest of the built world says the top tier of the live rules").toBe(11);
+  await expectServiceLevel(world.service.origin);
+  const { kit_value: want } = world.expect;
+  const first = want.request.kit.findIndex((ident) => ident !== null);
+  const kit = want.request.kit.map((ident, place) => (place === first ? `${ident.split("@")[0]}@11` : ident));
+  const itemName = it.nameOf(kit[first].split("@")[0]);
+  // the service's own answer for the kit (a world of 11 takes the tier), which the page is to show
+  const asked = await it.ask("/v1/kit/value", { ...want.request, kit });
+  expect(asked.status, `the service of a world of 11 values a kit with an item at +11: ${JSON.stringify(asked.document).slice(0, 200)}`).toBe(200);
+  const watched = it.watching(page);
+  await open(page, `${world.origin}${TRIO}#k=${linkOf(kit)}`);
+  await expectPageLevel(page);
+  // the link opens: the 22 places, the item at +11 among them, and the page does not say it cannot read it
+  await expect(page.locator("#shared-kit-table tbody tr")).toHaveCount(22, { timeout: 60_000 });
+  await expect(page.locator("#shared-kit-table tbody tr", { hasText: `${itemName} +11` })).toHaveCount(1);
+  await expect(page.locator("#shared-kit-state")).toContainText(PRIVACY_KIT, { timeout: 60_000 });
+  expect(watched.sent, "a kit link sends nothing before the button").toEqual([]);
+  await page.locator("#shared-kit-state button").click();
+  await expect(page.locator("#shared-kit-value")).toHaveText(/Kit value/, { timeout: 60_000 });
+  expect((await page.locator("#shared-kit-value").innerText()).replace(/\s+/g, " ")).toContain(`Kit value ${fmt(asked.document.value)} for`);
+  expect(watched.sent.map((one) => one.path)).toEqual(["/v1/kit/value"]);
+  expect(watched.sent[0].body.kit).toEqual(kit);
+  expect(watched.problems).toEqual([]);
+});
+
+test("the page's top tier is the service's: the engine manifest and GET /v1/meta say 11, the Tier picker of Upgrade offers +0 to +11 @once", async ({ page }) => {
+  await expectServiceLevel(world.service.origin);
+  expect(worldTop(), "the page's top, from the engine manifest").toBe(11);
+  const meta = await (await fetch(`${world.service.origin}/v1/meta`)).json();
+  expect(meta.limits.tier, "the service's top, from its limits").toBe(worldTop());
+  await open(page, `${world.origin}${TRIO}`);
+  await expect(page.locator("#upgrade-tier option")).toHaveText(Array.from({ length: 12 }, (_, tier) => `+${tier}`));
+});
+
+test("Upgrade worked out at Fixed +11 says the step into +11 in the words of the rows of a page, with its Void Fragment, from the cost that the service gives @once", async ({ page }) => {
+  await expectServiceLevel(world.service.origin);
+  expect(worldTop()).toBe(11);
+  const { short } = world.expect.upgrade;
+  const watched = it.watching(page);
+  await open(page, `${world.origin}${TRIO}`);
+  await expectPageLevel(page);
+  await giveGear(page, short.dump);
+  await expect(page.locator(".engine-consent")).toBeVisible({ timeout: 30_000 });
+  await page.locator(ACCEPT).click();
+  await expect(page.locator("#upgrade-end")).toHaveText(/\S/, { timeout: 150_000 });
+  // the tier the additions are worked out at: Fixed at +11 (the choice of the tier chooses the mode)
+  await page.locator("#upgrade-mode > summary").click();
+  await expect(page.locator("#upgrade-mode-n option")).toHaveText(Array.from({ length: 12 }, (_, n) => `+${n}`)); // (the Tier mode offers every tier to the top of the world)
+  await page.selectOption("#upgrade-mode-n", "11");
+  await expect(page.locator("#upgrade-mode > summary")).toHaveText("Tier mode: Fixed +11", { timeout: 30_000 });
+  await expect(page.locator("#upgrade-next .step-cost")).toContainText("to reach +11", { timeout: 150_000 });
+  // the question the page asked for Fixed +11, asked of the service directly: the stream is what the page drew
+  const asked = watched.sent.filter((one) => one.path === "/v1/upgrade").map((one) => one.body).find((body) => body.tier_mode?.mode === "fixed" && body.tier_mode?.N === 11);
+  expect(asked, "the page asked for Fixed +11").toBeTruthy();
+  const answer = await fetch(`${world.service.origin}/v1/upgrade`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(asked) });
+  expect(answer.status).toBe(200);
+  const text = await answer.text();
+  const parts = text.split(/\r?\n/).filter((line) => line.trim() !== "").map((line) => JSON.parse(line));
+  const step = parts.find((part) => part.type === "step" && part.index === 1 && part.found !== false);
+  expect(step, "the service found a step at Fixed +11").toBeTruthy();
+  const tier = Number(step.ident.split("@")[1]);
+  expect(tier).toBe(11);
+  // what the service counted: the one Void Fragment of the step into +11 (and in no other), and the copies the rest of the experience takes
+  expect(step.cost.fragments, JSON.stringify(step.cost)).toBe(1);
+  const copies = step.kind === "upgrade" ? step.cost.copies_at_arrival : step.cost.copies_at_arrival + 1; // (an upgrade is the merging alone; another copy is the copy itself and its merging: what the service counts, not the page's own formula)
+  const fragment = "Void Fragment"; // (the item of that step: its full name is the name of an item of the catalog, which no file of the fixture may hold, so the page's words are joined here)
+  const place = "of the Beyond";
+  const words = `${fmt(copies)} ${copies === 1 ? "copy" : "copies"} and one ${fragment} ${place} to reach +11`;
+  expect((await page.locator("#upgrade-next .step-cost").innerText()).replace(/\s+/g, " ").trim()).toBe(words);
+  expect(words).not.toMatch(/week|raid/);
+  expect(watched.problems).toEqual([]);
+});

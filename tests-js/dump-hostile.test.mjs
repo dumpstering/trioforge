@@ -95,8 +95,8 @@ describe("28 variants: hostile files and harmless re-encodings", () => {
       bytes(swapNeck(row("Neck", "Dome-Capped Sallet +99", 410006))),
       (r) => {
         expect(r.errors).toEqual([]);
-        expect(r.worn.get("NECK")).toMatchObject({ name: "Dome-Capped Sallet", tier: 10 });
-        expect(r.warnings).toEqual(["Line 13: tier +99 is above +10, so it is read as +10."]);
+        expect(r.worn.get("NECK")).toMatchObject({ name: "Dome-Capped Sallet", tier: 11 });
+        expect(r.warnings).toEqual(["Line 13: tier +99 is above +11, so it is read as +11."]);
       },
     ],
     // ---- rejected or quarantined: structure

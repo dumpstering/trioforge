@@ -6,7 +6,7 @@
 // of its spell, which is not known yet, so it counts as +0.
 //
 // The tier a candidate is scored at (`tierForMode`), by the visitor's tier mode: `ready4` is +4 for every item; `arrives` is the arrival tier
-// above, with D from 0 to 4; `fixed` is +N for every item, N from 0 to 10.
+// above, with D from 0 to 4; `fixed` is +N for every item, N from 0 to the top of the world (10 unless a call says another: see below).
 //
 // What reaching a tier costs (`costToReach`): tier N needs 2^N - 1 experience in all, an item at tier M holds 2^M - 1, and a copy that arrives
 // at +k gives 2^k. So going from `from` to `to` needs 2^to - 2^from experience and `copies_at_arrival` arriving copies (at least) supply it;
@@ -14,9 +14,15 @@
 //
 // The constants are those of the bundle's `tier_rules` (max_tier, max_fresh_drop, tier_rule_values); a test compares them. All of it is
 // whole-number arithmetic on small integers.
+//
+// The top of the world. The browser engine's twin stops at +10 and is never taught more (MAX_TIER, which the engine files that are held to it read), but a page of a
+// world whose items go to +11 asks the server, and shares this file's checks of the tier mode and of a cost: the world's top is data (`top`, the `top_tier` of the
+// engine manifest), an option of the two calls below, 10 when none is given and never above TIER_CEILING. Above MOTE_TOP the step is no mote: it needs one Void Fragment of the Beyond.
 
 /** A tier rule, mode, tier or difficulty that is not one of the allowed. */
-import { safe } from "./plain.js";
+import { TIER_CEILING, safe } from "./plain.js";
+
+export { TIER_CEILING };
 
 export class TierError extends Error {
   constructor(message) {
@@ -28,6 +34,12 @@ export class TierError extends Error {
 export const TIER_RULES = Object.freeze(["drop", "fixed0", "spell"]);
 export const MODES = Object.freeze(["ready4", "arrives", "fixed"]);
 export const MAX_TIER = 10;
+/** The highest tier that Void-touched motes reach. The step past it, to the top of a world that has one, is not a mote. */
+export const MOTE_TOP = 10;
+/** The tier whose step needs a Void Fragment of the Beyond, one for each item (model/tiers.py `FRAGMENT_TIER`; format.js says the same number: tests hold them together). */
+export const FRAGMENT_TIER = 11;
+/** What the step past MOTE_TOP needs, as a page says it: one Void Fragment of the Beyond for each item, a raid drop. (How many a week a player gets is a player's report and no rule: it is not said.) */
+export const FRAGMENT_WORDS = "+11 needs one Void Fragment of the Beyond for each item (a raid drop).";
 /** The highest tier a fresh drop has been seen at (`tier.max_fresh_drop`). */
 export const MAX_DIFFICULTY = 4;
 /** The tier of the mode `ready4`. */
@@ -39,6 +51,11 @@ export const READY_TIER = 4;
  */
 export function wornHaste(base, tier, perTier) {
   return base > 0 ? base + tier * perTier : base;
+}
+
+/** The top tier of a world as a call gives it: none is 10 (the browser engine's), else a whole number from MAX_TIER to TIER_CEILING. A TierError for anything else. */
+export function topOf(top) {
+  return top === undefined ? MAX_TIER : whole(top, "top", MAX_TIER, TIER_CEILING);
 }
 
 function whole(value, name, low, high) {
@@ -78,33 +95,38 @@ export function arrivalTier(item, D = MAX_DIFFICULTY) {
 
 /**
  * The tier a candidate is scored at under a tier mode. `item` is an item record, an object with a `tier_rule`, or the rule. `D` is the
- * instance difficulty, 0 to 4 (4 unless given), checked in every mode; `N` is the tier of `fixed` mode, 0 to 10, required there and
+ * instance difficulty, 0 to 4 (4 unless given), checked in every mode; `N` is the tier of `fixed` mode, 0 to the top of the world (10 unless `top` says another), required there and
  * ignored in the others. A TierError for an unknown mode or rule, for a number out of range or not whole, and for an option it does not read (a misspelt D or N).
  */
 export function tierForMode(item, mode, options) {
-  const { D = MAX_DIFFICULTY, N } = optionsOf(options, "tierForMode", ["D", "N"]);
+  const { D = MAX_DIFFICULTY, N, top } = optionsOf(options, "tierForMode", ["D", "N", "top"]);
+  const highest = topOf(top);
   const rule = ruleOf(item);
   const difficulty = whole(D, "D", 0, MAX_DIFFICULTY);
   if (typeof mode !== "string" || !MODES.includes(mode)) throw new TierError(`the tier mode is one of ${MODES.join(", ")}`);
   if (mode === "ready4") return READY_TIER;
   if (mode === "arrives") return rule === "drop" ? difficulty : 0;
-  if (N === undefined || N === null) throw new TierError("the fixed tier mode needs N, the tier (0 to 10)");
-  return whole(N, "N", 0, MAX_TIER);
+  if (N === undefined || N === null) throw new TierError(`the fixed tier mode needs N, the tier (0 to ${highest})`);
+  return whole(N, "N", 0, highest);
 }
 
 /**
- * What it takes to bring an item from `fromTier` to `toTier`: `{exp, copies_at_arrival, potentials}`. `exp` is 2^to - 2^from; `copies_at_arrival`
+ * What it takes to bring an item from `fromTier` to `toTier`: `{exp, copies_at_arrival, potentials}`, and `fragments` for a step that ends at FRAGMENT_TIER. `exp` is 2^to - 2^from; `copies_at_arrival`
  * the fewest copies that arrive at the item's arrival tier (`arrivalTier`, with D) whose experience adds up to it; `potentials` the Void-touched
- * Potentials that would do it alone, to - from. A tier already reached costs nothing; a lower one is a TierError, as is a tier outside 0 to 10 or
- * a difficulty outside 0 to 4, or an option it does not read (it reads D alone).
+ * Potentials that would do it alone, to - from. A step that ends at +11 holds the last point of its experience in a Void Fragment of the Beyond, one for each item (`fragments` is 1), and the copies make up the
+ * rest, as the model counts it (no other step has the key). A tier already reached costs nothing; a lower one is a TierError, as is a tier outside 0 to the top of the world (10 unless `top` says another) or
+ * a difficulty outside 0 to 4, or an option it does not read (it reads D and top).
  */
 export function costToReach(item, fromTier, toTier, options) {
-  const { D = MAX_DIFFICULTY } = optionsOf(options, "costToReach", ["D"]);
+  const { D = MAX_DIFFICULTY, top } = optionsOf(options, "costToReach", ["D", "top"]);
+  const highest = topOf(top);
   const arrives = arrivalTier(item, D);
-  const start = whole(fromTier, "from_tier", 0, MAX_TIER);
-  const stop = whole(toTier, "to_tier", 0, MAX_TIER);
+  const start = whole(fromTier, "from_tier", 0, highest);
+  const stop = whole(toTier, "to_tier", 0, highest);
   if (stop < start) throw new TierError(`an item cannot be brought down from +${start} to +${stop}`);
   const need = (1 << stop) - (1 << start);
-  // the copies are the experience over 2^arrives, rounded up: a shift takes the quotient of a power of two
-  return Object.freeze({ exp: need, copies_at_arrival: (need + (1 << arrives) - 1) >> arrives, potentials: stop - start });
+  const fragments = stop >= FRAGMENT_TIER && start < FRAGMENT_TIER ? 1 : 0;
+  // the copies are the experience the Fragment does not hold over 2^arrives, rounded up: a shift takes the quotient of a power of two
+  const cost = { exp: need, copies_at_arrival: (need - fragments + (1 << arrives) - 1) >> arrives, potentials: stop - start };
+  return Object.freeze(fragments === 0 ? cost : { ...cost, fragments });
 }

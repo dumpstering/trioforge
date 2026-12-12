@@ -68,7 +68,7 @@
 // weapon switch and tier switch, which move the haste of the page's own answer, are not part of it; `words.raceName`, `words.viewText` and `words.setupText`).
 
 import { getStorage } from "./theme.js";
-import { DASH, EMPTY_NAME, EN_DASH, arrivalText, deityText, displayInt, fmtInt, fmtSigned, hasteChip, hasteWords, reachText, tierLabel } from "./format.js";
+import { DASH, EMPTY_NAME, EN_DASH, arrivalText, deityText, displayInt, fmtInt, fmtSigned, hasteChip, hasteWords, reachText, reachWords, tierLabel } from "./format.js";
 import { parseIcons, parseRobust, parseRunnerups, parseShard } from "./shard.js";
 import { commonItems } from "./ui/common-items.js";
 import { OWN_PRIORITIES, PRESET_ROLES, drawPriorities, parsePriorities, sayPriorities } from "./priorities.js";
@@ -1015,7 +1015,7 @@ class TrioApp {
             words: {
               tierLabel,
               arrivalText,
-              reachText,
+              reachWords,
               fmtInt,
               fmtSigned,
               displayInt,

@@ -21,7 +21,7 @@ LIVE_RACES = REPO / "rules" / "races.json"
 LIVE_CLIENT = REPO / "derived" / "client"
 LEVEL = 55
 #: the rules the frozen document lacks, which a strict document made from it must hold (they were added after it was frozen)
-FROZEN_LACKS = ("weapons.listed_bonus", "level.spell_knowledge", "haste.wear_best")
+FROZEN_LACKS = ("weapons.listed_bonus", "level.spell_knowledge", "haste.wear_best", "tier.top", "tier.amplification")
 
 
 def live_data() -> dict:
@@ -42,10 +42,11 @@ def at_level_55(data: dict) -> dict:
     return data
 
 
-def make_strict(data: dict) -> dict:
+def make_strict(data: dict, top: int | None = None) -> dict:
     """``data``, a document of the frozen world (not strict), as a strict document: it carries the strict field, holds the rules the frozen file lacks (:data:`FROZEN_LACKS`, copied from the
     live document: a strict document holds a rule for every row of the class table) and no alternative on a per-level rule (a strict document refuses one: it would have to say its level). The level and the values of the
-    document are not changed, but for the learn limit, which is the live one or the document's level when that is lower. This is the one helper that adds them."""
+    document are not changed, but for the learn limit, which is the live one or the document's level when that is lower. This is the one helper that adds them. ``top`` is the highest tier the document says (the
+    rule ``tier.top`` and the tier of the slot it opens, ``tier.amplification``): the live one's when none is given; a document that is built over the results of the frozen world, whose bundles hold ten tiers, says 10."""
     data = copy.deepcopy(data)
     data["strict_levels"] = True
     for rule in data["rules"]:
@@ -59,6 +60,12 @@ def make_strict(data: dict) -> dict:
             if rule["id"] == "level.spell_knowledge":
                 rule["value"] = min(rule["value"], level)  # (the learn limit is never above the level: a document of level 50 cannot hold the live limit once that is 55)
             data["rules"].append(rule)
+    if top is not None:
+        for rule in data["rules"]:
+            if rule["id"] == "tier.top":
+                rule["value"] = top
+            elif rule["id"] == "tier.amplification":
+                rule["value"]["tier"] = top  # (the slot is the one the top tier opens)
     return data
 
 

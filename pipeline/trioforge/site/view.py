@@ -67,6 +67,7 @@ __all__ = [
     "default_kit_keys",
     "deity_text",
     "display_int",
+    "endgame_label",
     "flip_text",
     "flips_more",
     "fmt_int",
@@ -83,12 +84,14 @@ __all__ = [
     "no_melee_roles",
     "piercing_places",
     "race_options",
+    "copies_to_reach",
     "reach_text",
     "robust_note",
     "role_note",
     "rule_ref",
     "tier_label",
     "tier_vecs",
+    "tiers_of",
     "totals_diff_text",
     "trio_caps",
     "trio_name",
@@ -184,6 +187,16 @@ def tier_label(tier: int) -> str:
     return f"+{tier}"
 
 
+def endgame_label(tier: int, top: int) -> str:
+    """The longer label of a tier in the switch of a trio page: the top tier of the world (``top``) is the endgame."""
+    return tier_label(tier) + (" (endgame)" if tier == top else "")
+
+
+def tiers_of(rules: Any) -> tuple[int, ...]:
+    """Every tier an item has in the world of ``rules``, +0 to its top tier (:func:`trioforge.rules.top_tier`): the tiers an item page shows."""
+    return tuple(range(rules_module.top_tier(rules) + 1))
+
+
 def stance_sentence(stance: Mapping[str, Any], *, bow: bool = False) -> str:
     """What the page says of the Berserker stance the Melee build plays, in plain words: the factor of the swing (the rule's own number), that it is applied after the haste cap, on top of whatever haste counts
     (the haste note says what counts: worn haste with a spell up is only what the cap leaves, so this sentence does not call it uncapped), and what agility stops giving (said only when the stance's
@@ -271,12 +284,29 @@ def deity_text(names: tuple[str, ...] | None) -> str:
     return "Needs deity: " + " or ".join(names) if names else ""
 
 
+#: the tier whose step needs a Void Fragment of the Beyond, one for each item (``trioforge.model.tiers.FRAGMENT_TIER``, which a test holds this to; the module does not import the model's tiers, which the site build keeps out)
+FRAGMENT_TIER = 11
+
+
+def copies_to_reach(arrival: int, tier: int) -> int:
+    """The copies that bring an item that arrives at ``arrival`` to ``tier``: the item itself and the copies that arrive at that tier and supply the rest, which is 1 plus ``copies_at_arrival`` of
+    ``trioforge.model.tiers.cost_to_reach`` (the module does not import the model's tiers, so the arithmetic is written here and a test holds the two to each other for every arrival and tier). A copy that arrives at +k
+    gives 2^k; tier N needs 2^N - 1 experience in all and an item at +M holds 2^M - 1, so the step needs 2^N - 2^M; the step into +11 holds its last point in a Void Fragment of the Beyond, which no copy gives, so
+    an item that arrives at +0 is 2,047 copies there, not 2,048."""
+    need = 2**tier - 2**arrival - (1 if arrival < FRAGMENT_TIER <= tier else 0)
+    return 1 - (-need // 2**arrival)
+
+
 def reach_text(arrival: int | None, tier: int) -> str:
-    """What reaching ``tier`` costs for an item that arrives at ``arrival``: a duplicate at +k gives 2^k of the 2^N needed.
+    """What reaching ``tier`` costs for an item that arrives at ``arrival``: the copies of :func:`copies_to_reach` (a duplicate at +k gives 2^k of the 2^N needed). The step into +11 also needs a Void Fragment of the
+    Beyond for each item (a raid drop), which no copy and no mote replaces, and the words say so: ``"128 copies and one Void Fragment of the Beyond to reach +11"``.
     A summoned item (no arrival tier) is made at its spell rank, so there is nothing to count."""
     if arrival is None or tier <= arrival:
         return ""
-    return f"{fmt_int(2 ** (tier - arrival))} copies to reach {tier_label(tier)}"
+    copies = f"{fmt_int(copies_to_reach(arrival, tier))} copies"
+    if tier >= FRAGMENT_TIER:
+        return f"{copies} and one Void Fragment of the Beyond to reach {tier_label(tier)}"
+    return f"{copies} to reach {tier_label(tier)}"
 
 
 def arrival_label(arrival: int | None) -> str:
@@ -844,11 +874,12 @@ def _tenths(tenths: int) -> str:
 
 
 def item_stat_text(vec: Any) -> str:
-    """The stats of an item at the tier of ``vec`` (``at_tier``), as a row of Wear this says them: the stats, the regens, the worn haste and the resists with their signs, a
-    weapon as damage/delay (and its listed damage bonus) and the weight in stone. The figures are the model's own; nothing is worked out here."""
+    """The stats of an item at the tier of ``vec`` (``at_tier``), as a row of Wear this says them: the stats, the regens, the heroic stats of an item at the top tier (``Heroic STR +4``: the Amplification, after the
+    plain stats), the worn haste and the resists with their signs, a weapon as damage/delay (and its listed damage bonus) and the weight in stone. The figures are the model's own; nothing is worked out here."""
     from trioforge.model import items as item_model
 
     parts = [_figure(key, vec.stats[key]) for key in (*item_model.STAT_KEYS, *item_model.REGEN_KEYS) if vec.stats.get(key)]
+    parts += [f"Heroic {_figure(key, vec.heroic[key])}" for key in item_model.HEROIC_KEYS if vec.heroic.get(key)]
     if vec.haste:
         parts.append(_figure("HASTE", vec.haste))
     parts += [_figure(key, vec.sv[key]) for key in _RESIST_ORDER if vec.sv.get(key)]
@@ -1145,8 +1176,9 @@ def trio_page(
     remote: bool = False,
     *,
     tables_root: Path | str,
+    top: int = rules_module.DEFAULT_TOP_TIER,
 ) -> TrioPage:
-    """The trio page with its default answer baked in. ``remote`` is a remote build (the kit is worked out by the kit service): the one line that says where a kit is worked out says so. The answer is the view ``defaults.json`` names: its role, tier,
+    """The trio page with its default answer baked in. ``top`` is the top tier of the world of the build (:func:`trioforge.rules.top_tier`), the tier the page calls the endgame. ``remote`` is a remote build (the kit is worked out by the kit service): the one line that says where a kit is worked out says so. The answer is the view ``defaults.json`` names: its role, tier,
     evidence level (the wiki level: no item is strict in a release) and buffs, the best race there and that race's best setup. The page words no evidence level and offers no
     choice of one; the level is only the shard the page code reads (``default["ev"]``).
 
@@ -1245,7 +1277,7 @@ def trio_page(
             for r in shard.roles
         ),
         tiers=tuple(
-            TierOption(t, tier_label(t), tier_label(t) + (" (endgame)" if t == data.MAX_TIER else ""), t == tier)
+            TierOption(t, tier_label(t), endgame_label(t, top), t == tier)
             for t in shard.tiers
         ),
         setups=tuple(
@@ -1323,8 +1355,8 @@ def trio_page(
 # ---- the item page ---------------------------------------------------------------------------------------------------------------
 
 
-#: the tiers a page shows, +0 to +10: every one is worked out by ``at_tier``, none is estimated from the others
-TIERS = tuple(range(data.MAX_TIER + 1))
+#: the tiers a page shows in a world of ten tiers, +0 to +10 (:func:`tiers_of` says them for the top of another world): every one is worked out by ``at_tier``, none is estimated from the others
+TIERS = tuple(range(rules_module.DEFAULT_TOP_TIER + 1))
 #: the most trios an item page names as the ones it is best for; the others are counted
 BEST_FOR_MAX = 20
 TITLE_SUFFIX = " · TrioForge"
@@ -1342,6 +1374,7 @@ STAT_LABELS = {
     "MANAREG": "Mana regen", "ENDREG": "Endurance regen", "HASTE": "Haste (%)", "FIRE": "Fire resist", "COLD": "Cold resist",
     "MAGIC": "Magic resist", "POISON": "Poison resist", "DISEASE": "Disease resist", "CORRUPTION": "Corruption resist",
     "WEIGHT": "Weight (stone)", "DAMAGE": "Damage", "DELAY": "Delay",
+    "HEROIC_STR": "Heroic strength", "HEROIC_STA": "Heroic stamina", "HEROIC_AGI": "Heroic agility", "HEROIC_DEX": "Heroic dexterity", "HEROIC_WIS": "Heroic wisdom", "HEROIC_INT": "Heroic intelligence",
 }  # fmt: skip
 #: where an item comes from, in the order the trio page words it (a drop, a quest, a vendor, a recipe, foraging): the key of the table's ``source`` and the label of the line
 SOURCE_LINES = (("drops", "Drops in"), ("quests", "Quests"), ("sold", "Vendors in"), ("crafted", "Crafted"), ("forage", "Foraged in"))
@@ -1479,6 +1512,10 @@ def _rows(vecs: Sequence[Any]) -> tuple[TierRow, ...]:
         figures = [vec.stats.get(key, 0) for vec in vecs]
         if any(figures):
             add(key, map(fmt_int, figures))
+    for key in item_model.HEROIC_KEYS:  # (the heroic stats of the Amplification, which an item has at the top tier only)
+        figures = [vec.heroic.get(key, 0) for vec in vecs]
+        if any(figures):
+            add(f"HEROIC_{key}", map(fmt_int, figures))
     figures = [vec.haste for vec in vecs]
     if any(figures):
         add("HASTE", map(fmt_int, figures))
@@ -1492,13 +1529,15 @@ def _rows(vecs: Sequence[Any]) -> tuple[TierRow, ...]:
 
 
 def _rules_of(rows: Sequence[TierRow], book: RuleBook) -> tuple[RuleRef, ...]:
-    """The rules the rows follow, each with its seal: the stat rule for the stats and the resists, the step of worn haste, the step of regeneration and the percent and the floor of the weight."""
+    """The rules the rows follow, each with its seal: the stat rule for the stats and the resists, the Amplification for the heroic stats, the step of worn haste, the step of regeneration and the percent and the floor of the weight."""
     from trioforge.model import items as item_model
 
     keys = {row.key for row in rows}
     wanted = []
     if keys & {*item_model.STAT_KEYS, *item_model.SV_KEYS}:
         wanted.append("tier.stat_rule")
+    if any(key.startswith("HEROIC_") for key in keys):
+        wanted.append("tier.amplification")
     if "HASTE" in keys:
         wanted.append("haste.worn_per_tier")
     if keys & set(item_model.REGEN_KEYS):
@@ -1586,8 +1625,8 @@ def _notes(key: str, codes: Sequence[str]) -> tuple[EvidenceNote, ...]:
     return tuple(notes)
 
 
-def _description(name: str) -> str:
-    rest = ": stats at every tier from +0 to +10, where it comes from, and the trios it is best for."
+def _description(name: str, top: int = rules_module.DEFAULT_TOP_TIER) -> str:
+    rest = f": stats at every tier from +0 to +{top}, where it comes from, and the trios it is best for."
     room = DESCRIPTION_MAX - len(rest)
     return (name if len(name) <= room else name[: room - 1].rstrip() + "…") + rest
 
@@ -1615,7 +1654,7 @@ def item_page(
     The page credits the wiki page it was read from, and an item that has no wiki page (:func:`has_wiki_page`) has none to credit: ``wiki`` is None for it, and its page has no credit. The two
     go together, and a record and a ``wiki`` that do not are a ``ValueError`` that names the item: an item from the wiki must not lose its credit, and a credit must not name a page that is not there.
 
-    The figures of the tables are ``at_tier`` of the item at each of the tiers :data:`TIERS`, the catalog item rebuilt from the record, and nothing else. Only a strict or a wiki item has a page."""
+    The figures of the tables are ``at_tier`` of the item at each of the tiers of its world (:func:`tiers_of`: +0 to +10, and +11 where the rules say the world has it), the catalog item rebuilt from the record, and nothing else. Only a strict or a wiki item has a page."""
     from trioforge.export import browser
     from trioforge.model import items as item_model
 
@@ -1628,7 +1667,8 @@ def item_page(
     if not has_wiki_page(record) and wiki is not None:
         raise ValueError(f"item {key} has no wiki page, so its page has no wiki page to credit")
     original = browser.item_to_catalog(record, defaults)
-    vecs = [item_model.at_tier(original, tier, rules) for tier in TIERS]
+    tiers = tiers_of(rules)
+    vecs = [item_model.at_tier(original, tier, rules) for tier in tiers]
     name = record["name"]
     rows = _rows(vecs)
     ordered = sorted(wearers)
@@ -1637,9 +1677,9 @@ def item_page(
         key=key,
         name=name,
         title=f"{name}{TITLE_SUFFIX}",
-        description=_description(name),
+        description=_description(name, tiers[-1]),
         facts=_facts(record, original, vecs[0]),
-        tiers=tuple(tier_label(tier) for tier in TIERS),
+        tiers=tuple(tier_label(tier) for tier in tiers),
         rows=rows,
         rules=_rules_of(rows, book),
         weapon=_weapon(vecs, book, rules_module.listed_bonus_counts(rules)),

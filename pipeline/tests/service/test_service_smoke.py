@@ -82,6 +82,18 @@ def names_of(lines: list[str], status: str = "ok") -> list[str]:
 # ---- the service as it is -----------------------------------------------------------------------------------------------------
 
 
+def test_the_smoke_takes_the_item_idents_that_the_service_takes():
+    """The smoke's item pattern is the service's own (``schema.ITEM_IDENT``), so that an answer that names an item at the top tier of the live world, +11, is not a failed check."""
+    from trioforge.service import schema
+
+    smoke = load()
+    assert smoke.IDENT.pattern == schema.ITEM_IDENT.pattern
+    for ident in ("w1@0", "w80301@10", "w80301@11", "rbow-1@11"):
+        assert smoke.IDENT.fullmatch(ident), ident
+    for ident in ("w1@12", "w1@111", "w1@-1", "w1@", "w1"):
+        assert not smoke.IDENT.fullmatch(ident), ident
+
+
 def test_every_check_passes_against_the_service(service, capsys):
     code, lines = run(capsys, service)
     assert code == 0, lines

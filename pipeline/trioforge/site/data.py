@@ -13,7 +13,7 @@ What this reader asks of the files, on top of the format:
   The four shards must hold the same races, roles and tiers (a role that a shard lists with no setup, as the Ranged role, which plays the bow
   and nothing else, has none where the pool has no bow, counts as its role there with no rows, and the bundle says so), and each grid must be complete: every race x role x tier x (the
   role's setups) has exactly one scenario, so a combination the page offers always has an answer, and a combination with none
-  is never offered. **The tiers are the scope of the run** (+0, +4 and +10 for most trios, every tier for the milestone trio): a
+  is never offered. **The tiers are the scope of the run** (+0, +4 and +10 for most trios, and +11 too where the rules of the world have it; every tier for the milestone trio): a
   shard records them (``tiers``), the reader holds its rows to the record, and the tiers of the four shards are the tiers the page
   offers and the ones every runner-up file must hold. The reader takes the scope it is given: that it is the scope of a full run of the
   trio is asked of an indexable build (:func:`trioforge.site.build.check_scope`), since a run of any tiers is a full one. The setups are
@@ -186,7 +186,7 @@ SCHOOLS = ("MAGIC", "FIRE", "COLD", "DISEASE", "POISON")
 EVIDENCE = ("strict", "wiki")
 BUFFS = ("own", "group")
 TIER_RULES = ("drop", "fixed0", "spell")
-MAX_TIER = 10
+MAX_TIER = 11  # the ceiling of a tier on read: the top tier any world has (``trioforge.rules.TOP_TIER_CEILING``, which a test holds this to); the top of the world of a build is its rules' (``trioforge.rules.top_tier``)
 #: the weapon skills of the item table that are piercing weapons for the backstab: both labels the catalog has for them ("Piercing" and "1H Piercing"); a two-hander ("2H Piercing") is not one. They are the
 #: model's (:data:`trioforge.model.weapons.PIERCING_SKILLS`). The page code holds the same two words for the item table of an answer of the optimizer (``ui/weights.js``), and a test holds them equal
 PIERCING_SKILLS = frozenset(weapons.PIERCING_SKILLS)

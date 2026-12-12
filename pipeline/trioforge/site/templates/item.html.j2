@@ -29,7 +29,7 @@ in view), so the page itself is never wider than the window; the region is named
 <section aria-labelledby="stats-h">
 <h2 id="stats-h">Stats by tier</h2>
 {% if page.rows %}
-{{ tier_table("tiers", "Stats of " ~ page.name ~ " at each tier, +0 to +10", page.tiers, page.rows) }}
+{{ tier_table("tiers", "Stats of " ~ page.name ~ " at each tier, +0 to " ~ page.tiers[-1], page.tiers, page.rows) }}
 <p id="tier-rules" class="rules">Worked out from the +0 figures by these rules; none is estimated: {{ rule_links(page.rules) }}</p>
 <p id="tier-progress" class="rules">An item's stats and weight change gradually as it progresses toward its next tier. Each item is shown exactly at its tier.</p>
 {% else %}
@@ -45,7 +45,7 @@ in view), so the page itself is never wider than the window; the region is named
 <div><dt>Damage bonus</dt><dd>{{ page.weapon.bonus }}</dd></div>
 {% endif %}
 </dl>
-{{ tier_table("weapon-tiers", "Damage and delay of " ~ page.name ~ " at each tier, +0 to +10", page.tiers, page.weapon.rows) }}
+{{ tier_table("weapon-tiers", "Damage and delay of " ~ page.name ~ " at each tier, +0 to " ~ page.tiers[-1], page.tiers, page.weapon.rows) }}
 <p class="rules">The damage rises by this rule; the delay{% if page.weapon.bonus_counts %} and the bonus do{% else %} does{% endif %} not change: <a href="/rules/#{{ page.weapon.rule.id }}">{{ page.weapon.rule.title }}</a> {{ rule_seal(page.weapon.rule) }}</p>
 </section>
 {% endif %}

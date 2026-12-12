@@ -2,7 +2,7 @@
 
 ``at_tier(item, tier, rules)`` takes a catalog item (the dict that validates against
 ``trioforge/data/schema/catalog-item.schema.json``) and returns an :class:`ItemVec`: the numbers the
-model sees when the item is worn at tier ``tier`` (0 to 10). The tier rules are read from
+model sees when the item is worn at tier ``tier`` (0 to the top tier of the world of the rules, :func:`trioforge.rules.top_tier`: 10 in a document that does not say, 11 in the live rules). The tier rules are read from
 ``rules/rules.json``:
 
 * **Stats** (AC STR STA AGI DEX WIS INT CHA HP MANA END) and **resists**: ``base + max(n, floor(base *
@@ -31,6 +31,15 @@ model sees when the item is worn at tier ``tier`` (0 to 10). The tier rules are 
   that is not strict (the frozen level-50 one) the vector carries the listed number as it always did. :func:`counted_bonus` is the one place that decides: nothing else reads a page's bonus for a valuation.
 * **Shield**: ``is_shield`` is true for an item that fits the off hand (the ``SECONDARY`` slot) and whose catalog
   ``item_type`` is ``Shield`` in any case. Nothing else makes one (see :func:`_is_shield`).
+* **The Amplification** (the rule ``tier.amplification``, :func:`trioforge.rules.amplification`): at the tier the rule names (the world's top tier, 11 in the live rules) the item's tenth content slot holds an
+  exaltation made from the item itself, which adds a fifth of each of its **untiered** stats as **heroic** stats (:attr:`ItemVec.heroic`): the donor's untiered value divided by the divisor of the rule, for each stat
+  of the rule (``STR STA AGI DEX WIS INT``, never charisma), in whole numbers as the game client divides (``int / 5``, which truncates toward zero): 9 gives 1, 24 gives 4, 3 gives none, and a negative base gives a
+  negative point (-9 gives -1, -4 none). Below the tier, or in a document with no such rule (the frozen level-50 world), an item has no heroic stat. What is counted is the six heroic stats and only them: the client's
+  getter adds a fifth of **every** field of the donor to the same field of the host, so if the donor the server makes holds AC, HP, mana, endurance, resists, charisma or the backstab damage too, the host gains a
+  fifth of those as plain stats, which nobody has read in the game and this model does not count. The rule also holds two terms the client adds that nobody has read in the game yet, both 0 today: ``haste`` (an
+  amount of worn haste, added to an item whose base haste is above zero) and ``damage`` (a **divisor**, not an amount: the untiered damage over it, rounded half up, is added to the weapon's damage; 0 adds none;
+  the client's own term for an item that is its own donor is the damage over 5). A rule whose ``stats`` name a stat that has no heroic form in the model (anything but :data:`HEROIC_KEYS`; the loader of the rules allows exactly those six) is refused, at the tier it opens and above. What a heroic
+  point is worth is the module :mod:`trioforge.model.formulas`'s to say, with what that model still leaves out.
 
 Zero stats are dropped. ``ItemVec`` is a frozen dataclass; it compares by value and hashes by
 ``(key, tier)``. The catalog item is never changed.
@@ -43,7 +52,7 @@ from __future__ import annotations
 
 import functools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any
 
@@ -51,6 +60,11 @@ from trioforge import rules as rules_module
 from trioforge.classes import CLASS_CODES
 
 __all__ = [
+    "HEROIC_AGI_AVOIDANCE",
+    "HEROIC_AGI_EVASION",
+    "HEROIC_AVOIDANCE_LIMIT",
+    "HEROIC_KEYS",
+    "HEROIC_POOL_POINTS",
     "REGEN_KEYS",
     "SLOT_GROUPS",
     "SLOT_INSTANCES",
@@ -75,10 +89,21 @@ SLOT_INSTANCES: tuple[str, ...] = tuple(name for name, count in SLOT_GROUPS for 
 STAT_KEYS: tuple[str, ...] = ("AC", "STR", "STA", "AGI", "DEX", "WIS", "INT", "CHA", "HP", "MANA", "END", "ATK")
 #: stats that add a flat amount a tier.
 REGEN_KEYS: tuple[str, ...] = ("HPREG", "MANAREG", "ENDREG")
+#: the stats an item at the top tier can carry as heroic stats, in the order ``ItemVec.heroic`` lists them: the six attributes of the game client's heroic fields but charisma (no heroic stat is charisma)
+HEROIC_KEYS: tuple[str, ...] = ("STR", "STA", "AGI", "DEX", "WIS", "INT")
+#: the flat points a heroic point adds in the pools, the game client's own number (:mod:`trioforge.model.formulas` says where): 10 hit points a point of heroic STA, 10 mana a point of heroic WIS or INT for each mana class of the
+#: trio and 10 endurance a point of the mean of the four heroic stats for each class. It is kept here, with the keys it applies to, and not among the constants of ``formulas``, which the browser's bundle exports one for one: the
+#: browser's engine has no heroic stats
+HEROIC_POOL_POINTS = 10
+#: what a heroic point of AGI adds to the Evasion besides the points of agility it counts as (formulas.md Q7 of the client notes: ``+ heroic AGI / 10`` in the Evasion sum, which the Berserker stance drops with the other
+#: agility term) and the item avoidance the client makes of it (the line 300 / 1000 of the heroic AGI, which is no agility term and which the stance leaves). Both are kept here for the reason of HEROIC_POOL_POINTS
+HEROIC_AGI_EVASION = Fraction(1, 10)
+HEROIC_AGI_AVOIDANCE = Fraction(3, 10)
+HEROIC_AVOIDANCE_LIMIT = 1000  # the client's line reads at most 1000 heroic points, and none below 0; the avoidance is a whole number of the 300 / 1000 of them (formulas.heroic_avoidance)
 #: the schools the catalog knows; the model scores the first five.
 SV_KEYS: tuple[str, ...] = ("FIRE", "COLD", "MAGIC", "POISON", "DISEASE", "CORRUPTION")
 
-MAX_TIER = 10
+MAX_TIER = 10  # the top tier of a document that does not say (the frozen level-50 world): :func:`at_tier` takes the world's own, ``trioforge.rules.top_tier(rules)``
 STAT_RULE_TEXT = "base + max(n, floor(base*n/10))"
 NEGATIVES_RULE_TEXT = "toward zero by max(n, floor(|base|*n/10)), never past zero"  # tier.negatives_scale
 WEAPON_PCTS = (5, 10)
@@ -101,7 +126,8 @@ class WeaponVec:
 
 @dataclass(frozen=True)
 class ItemVec:
-    """One catalog item at one tier. See the module docstring for how each number is made."""
+    """One catalog item at one tier. See the module docstring for how each number is made. ``heroic`` holds the heroic stats the Amplification gives the item at the top tier (by attribute, :data:`HEROIC_KEYS`; no
+    zero is kept), and is empty for an item at any other tier and in a world with no such rule."""
 
     key: str
     name: str
@@ -118,6 +144,7 @@ class ItemVec:
     tier: int
     weight_known: bool = True
     races: frozenset[str] | None = None
+    heroic: dict[str, int] = field(default_factory=dict)
 
     def __hash__(self) -> int:
         # The dict fields cannot be hashed; an item at a tier is identified by its key and tier.
@@ -136,6 +163,7 @@ class _TierRules:
     weight_pct: int
     unscaled: frozenset[str]
     listed_bonus: bool
+    top: int = MAX_TIER  # the top tier of the world of these rules
 
 
 def _whole(value: Any, rule: str, minimum: int = 0) -> int:
@@ -173,18 +201,61 @@ def _tier_rules(rules: Any) -> _TierRules:
         weight_pct=_whole(rules.get("tier.weight_pct"), "tier.weight_pct"),
         unscaled=frozenset(unscaled),
         listed_bonus=rules_module.listed_bonus_counts(rules),
+        top=rules_module.top_tier(rules),
     )
 
 
 # ---- the numbers ---------------------------------------------------------------------------
 
 
-def _check_tier(tier: Any) -> int:
+def _check_tier(tier: Any, top: int) -> int:
+    """``tier`` if it is a whole number from 0 to ``top``, the top tier of the world (:func:`trioforge.rules.top_tier`)."""
     if type(tier) is not int:
-        raise TypeError(f"the tier must be a whole number from 0 to {MAX_TIER}, not {tier!r}")
-    if not 0 <= tier <= MAX_TIER:
-        raise ValueError(f"the tier must be a whole number from 0 to {MAX_TIER}, not {tier}")
+        raise TypeError(f"the tier must be a whole number from 0 to {top}, not {tier!r}")
+    if not 0 <= tier <= top:
+        raise ValueError(f"the tier must be a whole number from 0 to {top}, not {tier}")
     return tier
+
+
+@dataclass(frozen=True)
+class _Amplification:
+    """The rule ``tier.amplification`` as :func:`at_tier` reads it: the ``tier`` that opens the slot, the ``divisor`` of the heroic stats, the ``stats`` (of :data:`HEROIC_KEYS`, in their order), the worn ``haste`` the slot adds
+    to an item that has haste and the ``damage`` divisor of the weapon term (0: none). ``problem`` says what is wrong with a rule this module cannot implement (None for one it can): it is raised where the rule
+    applies, at the tier it opens and above, and never at a tier below it, where the Amplification does nothing."""
+
+    tier: int
+    divisor: int
+    stats: tuple[str, ...]
+    haste: int
+    damage: int
+    problem: str | None = None
+
+
+@functools.lru_cache(maxsize=16)
+def _amplification(rules: Any) -> _Amplification | None:
+    """The Amplification of a ``Rules`` object, read once: None for a document that has no such rule (the frozen level-50 world). A rule this module cannot implement (a stat with no heroic form, a number that is not a whole
+    number) is read with its ``problem`` and refused by :func:`at_tier` where it applies."""
+    rule = rules_module.amplification(rules)
+    if rule is None:
+        return None
+    problem = None
+    stats = rule["stats"]
+    if not isinstance(stats, list):
+        problem = f"tier.amplification stats must be a list of stats, not {stats!r}"
+    else:
+        odd = next((stat for stat in stats if stat not in HEROIC_KEYS), None)
+        if odd is not None:
+            problem = f"tier.amplification names {odd!r}, but trioforge.model.items has a heroic form only for {', '.join(HEROIC_KEYS)}"
+    numbers = {}
+    for name, minimum in (("tier", 0), ("divisor", 1), ("haste", 0), ("damage", 0)):
+        try:
+            numbers[name] = _whole(rule[name], f"tier.amplification {name}", minimum)
+        except ValueError as error:
+            problem = problem or str(error)
+            numbers[name] = minimum
+    return _Amplification(
+        tier=numbers["tier"], divisor=numbers["divisor"], stats=tuple(stat for stat in HEROIC_KEYS if isinstance(stats, list) and stat in stats), haste=numbers["haste"], damage=numbers["damage"], problem=problem,
+    )
 
 
 def _scaled(base: int, n: int) -> int:
@@ -194,6 +265,12 @@ def _scaled(base: int, n: int) -> int:
     if base < 0:
         return base + min(-base, max(n, -base * n // 10))
     return base
+
+
+def _divided(value: int, divisor: int) -> int:
+    """``value / divisor`` in whole numbers the way the game client's integer division gives it (C: toward zero), so that -9 over 5 is -1 and 9 over 5 is 1."""
+    quotient = abs(value) // divisor
+    return quotient if value >= 0 else -quotient
 
 
 def _flat(base: int, n: int, per_tier: int) -> int:
@@ -256,15 +333,20 @@ def counted_bonus(listed: int | None, rules: Any) -> int | None:
 
 
 def at_tier(item: dict[str, Any], tier: int, rules: Any, *, weapon_pct: int | None = None) -> ItemVec:
-    """The catalog ``item`` at upgrade ``tier`` (0 to 10) under ``rules`` (a :class:`trioforge.rules.Rules`).
+    """The catalog ``item`` at upgrade ``tier`` (0 to the top tier of the world of ``rules``, :func:`trioforge.rules.top_tier`: 10, or 11 where the rules say so) under ``rules`` (a :class:`trioforge.rules.Rules`).
 
     ``weapon_pct`` replaces the rule ``tier.weapon_damage_pct`` (5 or 10), for the robustness runs that try the
-    other damage rule. Raises ``TypeError`` / ``ValueError`` for a tier that is not a whole number from 0 to
-    10, a stat or school the model does not know, a ``races`` that is not a list of strings, or a rules file that
+    other damage rule. At the tier of the rule ``tier.amplification`` the item also carries its heroic stats (and the worn haste and the weapon term of the rule, which are 0 today): see the module docstring. Raises
+    ``TypeError`` / ``ValueError`` for a tier that is not a whole number from 0 to the top of the world, a stat or school the model does not know, a ``races`` that is not a list of strings, or a rules file that
     this module does not implement.
     """
-    n = _check_tier(tier)
     rule = _tier_rules(rules)
+    n = _check_tier(tier, rule.top)
+    amplified = _amplification(rules)
+    if amplified is not None and n < amplified.tier:
+        amplified = None  # (the slot of the item's own exaltation is not open yet: a rule that cannot be implemented is not asked about below its tier either)
+    if amplified is not None and amplified.problem is not None:
+        raise ValueError(amplified.problem)
     pct = rule.weapon_pct if weapon_pct is None else _check_pct(weapon_pct)
 
     raw = item["stats"]
@@ -281,6 +363,14 @@ def at_tier(item: dict[str, Any], tier: int, rules: Any, *, weapon_pct: int | No
         if raw.get(key):
             stats[key] = _flat(raw[key], n, rule.regen_per_tier)
     haste = _flat(raw.get("HASTE", 0), n, rule.haste_per_tier)
+    heroic: dict[str, int] = {}
+    if amplified is not None:
+        for key in amplified.stats:
+            point = _divided(raw.get(key, 0), amplified.divisor)  # (a fifth of the untiered base, a whole number, as the client divides: toward zero)
+            if point:
+                heroic[key] = point
+        if amplified.haste and raw.get("HASTE", 0) > 0:
+            haste += amplified.haste
 
     raw_sv = item["sv"]
     unknown = sorted(set(raw_sv) - set(SV_KEYS))
@@ -296,6 +386,8 @@ def at_tier(item: dict[str, Any], tier: int, rules: Any, *, weapon_pct: int | No
         dmg = raw_weapon["dmg"]
         if dmg > 0:
             dmg += dmg * n * pct // 100
+            if amplified is not None and amplified.damage:
+                dmg += (2 * raw_weapon["dmg"] + amplified.damage) // (2 * amplified.damage)  # (the untiered damage over the divisor, rounded half up: the client's int(x * 0.2 + 0.5) for 5)
         skill = raw_weapon["skill"]
         weapon = WeaponVec(skill, dmg, raw_weapon["delay"], counted_bonus(raw_weapon["bonus"], rules), _two_handed(skill))
 
@@ -321,4 +413,5 @@ def at_tier(item: dict[str, Any], tier: int, rules: Any, *, weapon_pct: int | No
         tier=n,
         weight_known=weight_known,
         races=races,
+        heroic=heroic,
     )

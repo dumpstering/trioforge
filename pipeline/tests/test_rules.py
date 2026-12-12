@@ -97,6 +97,8 @@ EXPECTED_IDS = (
     "tier.exp_needed",
     "tier.void_mote",
     "tier.negatives_scale",
+    "tier.top",
+    "tier.amplification",
     "monk.weight_curve",
     "monk.bonus_placement",
     "packrat.pct_per_rank",
@@ -214,6 +216,8 @@ EXPECTED_SOURCES = {
     "tier.exp_needed": [("url", "https://eqlwiki.com/Mote_Guide")],
     "tier.void_mote": [PRIVATE_MEASURED],  # read in game by the maintainer
     "tier.negatives_scale": [GAME_CLIENT, PRIVATE_MEASURED],
+    "tier.top": [("public-text", "patch notes 2026-12-08 (+11 gear)"), GAME_CLIENT],
+    "tier.amplification": [GAME_CLIENT],
     "monk.weight_curve": [TOOLS_COMBAT],
     "monk.bonus_placement": [GAME_CLIENT, EQEMU],
     "packrat.pct_per_rank": [("client-file", "dbstr_us.txt")],
@@ -386,7 +390,7 @@ def raw():
 def test_real_rules_file_loads_and_validates():
     rules = load(RULES_PATH)
     assert isinstance(rules, Rules)
-    assert rules.version == "2026-12-11"  # (the label of the rules that count the spells of levels 51 to 55: results made under the rules before them are told from these by it)
+    assert rules.version == "2026-12-12"  # (the label of the rules of the Kunark release, which hold the top tier and the Amplification: results made under the rules before them are told from these by it)
     assert rules.get("level.current") == 55 and rules.strict
 
 
@@ -1201,10 +1205,71 @@ def test_the_void_mote_rule_says_a_mote_raises_one_item_one_whole_tier_at_any_ti
     assert not any(ch.isnumeric() for ch in notes)
     for words in ("one whole tier", "any tier", "top tier", "no limit"):
         assert words in notes, words
-    assert raw["version"] == "2026-12-11"  # the rules file's version label was given a new value when the level moved to 55 and again when the spells of levels 51 to 55 were counted: results of the earlier rules are told by it
+    # a mote stops at plus ten (the motes' own top: motes.MOTE_TOP, in words, since a note has no digit), and the note must not say it goes to the top tier of the world, which is +11 where the rules say so and is a Void Fragment's
+    assert "up to plus ten" in notes and "up to the top tier" not in notes and "Void Fragment of the Beyond" in notes
+    assert raw["version"] == "2026-12-12"  # the rules file's version label was given a new value when the level moved to 55, again when the spells of levels 51 to 55 were counted and again for the top tier of +11: results of the earlier rules are told by it
     assert load().seal("tier.void_mote") == "measured"  # and the loader takes the file as it is
     ids = [r["id"] for r in raw["rules"]]
     assert ids.index("tier.void_mote") == ids.index("tier.exp_needed") + 1  # in the tier group, after the experience a tier needs
+
+
+def test_the_top_tier_rule_says_11_with_its_sources_and_what_the_step_to_the_top_needs(raw):
+    rule = rules_by_id(raw)["tier.top"]
+    assert (rule["value"], rule["unit"], rule["seal"], rule["status"]) == (11, "tier", "developer", "active")
+    assert rule["title"] == "Highest tier of an item"
+    assert [(x["kind"], x["ref"]) for x in rule["source"]] == [("public-text", "patch notes 2026-12-08 (+11 gear)"), GAME_CLIENT]
+    for words in ("Void-touched motes reach +10", "one Void Fragment of the Beyond", "raid drop", "for each item", "A document without this rule tops out at +10"):
+        assert words in rule["notes"], words
+    assert "test" not in rule and "levels" not in rule and "alternatives" not in rule
+    ids = [r["id"] for r in raw["rules"]]
+    assert ids.index("tier.top") == ids.index("tier.negatives_scale") + 1  # (the tier group ends with the top tier and its slot)
+    assert load().get("tier.top") == 11 and rules_module.top_tier(load()) == 11
+
+
+def test_the_amplification_rule_holds_the_terms_of_the_client_and_says_that_haste_and_damage_stay_at_zero(raw):
+    rule = rules_by_id(raw)["tier.amplification"]
+    assert rule["value"] == {"tier": 11, "divisor": 5, "stats": ["STR", "STA", "AGI", "DEX", "WIS", "INT"], "haste": 0, "damage": 0}
+    assert (rule["seal"], rule["status"], rule["unit"]) == ("measured", "active", "slot tier, divisor, stats, worn haste, weapon damage")  # (a game-client source rests on the seal 'measured', as the other rules of the client's calculation do)
+    assert [(x["kind"], x["ref"]) for x in rule["source"]] == [GAME_CLIENT]
+    for words in ("tenth content slot", "a fifth of each of its untiered stats", "heroic stats", "never charisma", "5 worn haste", "weapon damage term", "both stay 0 here until they have been read in the game"):
+        assert words in rule["notes"], words
+    ids = [r["id"] for r in raw["rules"]]
+    assert ids.index("tier.amplification") == ids.index("tier.top") + 1
+    assert rule["value"]["tier"] == rules_by_id(raw)["tier.top"]["value"]
+    assert rules_module.amplification(load()) == rule["value"]
+
+
+#: the raid zones of level-50 content, which the rule held before the Kunark release, and the ones of Rulers of Kunark that the client's achievements list; a zone is listed under each spelling a source gives it
+LEVEL_50_RAID_ZONES = ["Nagafen's Lair", "Permafrost", "Veeshan's Peak", "Dragon Necropolis", "Sleeper's Tomb", "Temple of Veeshan", "Kael Drakkel", "Skyshrine"]
+KUNARK_RAID_ZONES = ["Sebilis", "Ruins of Sebilis", "Old Sebilis", "Skyfire Mountains", "Timorous Deep", "Karnor's Castle", "Chardok"]
+
+
+def test_the_raid_zones_are_the_level_50_ones_and_the_kunark_ones_under_each_spelling_the_sources_use(raw):
+    rule = rules_by_id(raw)["effects.raid_zones"]
+    assert rule["value"] == LEVEL_50_RAID_ZONES + KUNARK_RAID_ZONES
+    assert len(set(rule["value"])) == len(rule["value"])
+    assert "Veeshan's Peak" in rule["value"] and rule["value"].count("Veeshan's Peak") == 1  # (it was there already: once)
+    assert rule["date"] == "2026-12-11" and [(x["kind"], x["ref"]) for x in rule["source"]] == [JUDGMENT]
+    assert "Plane of" in rule["notes"]
+
+
+def test_the_kunark_raid_zones_are_names_that_the_zone_aliases_and_the_client_table_know():
+    """The wiki says Old Sebilis, the client Ruins of Sebilis and EQ Legends Tools Sebilis, for one zone; the names of a drop are compared as they are written, so each spelling is listed. Every name but EQ Legends Tools' (whose alias
+    comes with the step that reads its zone pages) is a key of the alias table and names a zone that the client flags."""
+    from trioforge.data import evidence
+
+    aliases = evidence.load_aliases()
+    flagged = {zone["id"] for zone in json.loads((REPO_ROOT / "derived" / "client" / "zones.json").read_text(encoding="utf-8"))["zones"] if zone["flagged"]}
+    expected = {"ruins of sebilis": (89,), "old sebilis": (89,), "skyfire mountains": (91,), "timorous deep": (96,), "karnor's castle": (102,), "chardok": (103,)}
+    found = {}
+    for name in KUNARK_RAID_ZONES:
+        key = evidence.zkey(name)
+        if key == "sebilis":
+            continue
+        found[key] = aliases[key]
+    assert found == expected
+    assert {zone for ids in found.values() for zone in ids} <= flagged
+    assert evidence.zkey("Sebilis") == "sebilis" and "Sebilis" in KUNARK_RAID_ZONES
 
 
 def test_the_weight_floor_still_cites_the_wiki_page_that_lists_it(raw):
@@ -1753,8 +1818,8 @@ def test_the_rules_files_cite_no_private_planning_document():
 
 #: the version of the rules file and the SHA-256 of its content (the version field left out; keys sorted and whitespace dropped, so that neither the order of keys nor the layout matters).
 #: A rule edited under a version that was released changes the numbers under the same label: the version moves with the content, or, while nothing was released under it, this hash does
-PINNED_VERSION = "2026-12-11"
-PINNED_HASH = "d686f4dfe7af20c90c1588768239ce244ea1cab8a2b69d1afe3f3c96dc81acb2"
+PINNED_VERSION = "2026-12-12"
+PINNED_HASH = "670b1be59fabe1ff16ff03e8322c5eb1f848154301e37bcfef4560cfdc3d0e7e"
 
 
 def content_hash(document):
@@ -1797,6 +1862,9 @@ LIVE_RULES_THAT_DIFFER_FROM_THE_FROZEN_ONES = {
     "level.spell_knowledge": "added: the learn limit of the spells a character knows, which is the level, 55 (the frozen document has none: its characters know the spells of their own level)",
     "weapons.listed_bonus": "added: a damage bonus an item page lists does not count",
     "haste.wear_best": "added: a kit for a build that swings a weapon wears the highest worn haste it can use",
+    "tier.top": "added: the highest tier of an item, 11 (the frozen document tops out at 10 and holds no rule)",
+    "tier.amplification": "added: the slot the top tier opens, an Amplification that adds heroic stats (the frozen document has none)",
+    "effects.raid_zones": "the raid zones of Rulers of Kunark are listed as well as the level-50 ones",
     "monk.weight_curve": "per-level: the curve of level 55, and its level-50 alternative is not kept",
     "weapons.dual_wield_factor": "per-level: the factor without a Monk at level 55, from the client's skill table",
 }

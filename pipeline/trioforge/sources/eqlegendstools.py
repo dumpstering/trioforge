@@ -1,20 +1,25 @@
-"""Read the items of a zone from EQ Legends Tools (eqlegendstools.com): fetch the pages, parse the tooltips.
+"""Read the items of the zone pages we read from EQ Legends Tools (eqlegendstools.com): fetch the pages, parse the tooltips.
 
 The maintainers decided on 2026-10-25 that the zone page https://eqlegendstools.com/zones/nektropos-castle/ is the source of
-truth for every item it lists (46 of them): for those items its tooltip overrides the wiki's copy, and every other item keeps
-its source. This module is the whole of that source:
+truth for every item it lists (46 of them), and on 2026-12-11 that the same holds for the zone pages of the expansion
+Rulers of Kunark (25 zones, see :data:`KUNARK_ZONES`): for the items a zone page lists its tooltip overrides the wiki's copy, and
+every other item keeps its source. The pages we read are the ones of :data:`ZONES`. This module is the whole of that source:
 
-* ``fetch`` reads the zone page, collects its ``/items/<slug>/`` links and fetches each item page::
+* ``fetch`` reads each zone page, collects its ``/items/<slug>/`` links and fetches each item page::
 
-      python -m trioforge.sources.eqlegendstools fetch --out sources/eqlegendstools/2026-10-25 [--refresh]
+      python -m trioforge.sources.eqlegendstools fetch --out sources/eqlegendstools/2026-12-11 [--refresh]
 
   into ``raw/zone-<slug>.html`` and ``raw/item-<slug>.html`` (the pages as the site sent them) and ``manifest.json``,
   written last, so its presence means the run finished. **A page already in the folder is not fetched again** (a rerun
   of the same folder asks for nothing it has; ``--refresh`` asks for everything), as the wiki path's ``--resume`` does.
+  A zone page that lists no item is an error, except for the zones of :data:`MAY_LIST_NONE` (a zone of the expansion the site
+  has not put an item in yet): such a page is saved, the manifest lists it with no item and the run says so, so a zone that
+  starts to list items is picked up by the next fetch, and a layout change on any other page stops the run.
   ``python -m trioforge.sources.eqlwiki fetch --eqlegendstools-out DIR`` runs the same fetch after the wiki's, so that
   the normal pipeline fetch picks it up.
 * :func:`parse_item_page` reads the tooltip block of an item page: the same tooltip text the wiki's statsblock holds
-  (``Slot: EAR | AC: 6 MANA: +5 | ...``), then ``Drops From: <zone> : <creature>`` and ``Item stats shown at upgrade level 0``.
+  (``Slot: EAR | AC: 6 MANA: +5 | ...``), then ``Drops From: <zone> : <creature>`` (one drop for each zone link of the line) and
+  ``Item stats shown at upgrade level 0``.
   Its lines go to the statsblock parser of :mod:`trioforge.data.normalize` (through :class:`ParsedPage`, as a wiki page's do), so
   an item has the same shape as a wiki item (slots, stats, classes, races, effects, weapon fields, drops).
   A field the page leaves out stays unknown: the parser never makes up a zero.
@@ -40,7 +45,7 @@ import json
 import re
 import sys
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from html.parser import HTMLParser
@@ -55,7 +60,9 @@ from .http import FetchError, PoliteClient
 
 __all__ = [
     "HOST",
+    "KUNARK_ZONES",
     "LOCK_PATH",
+    "MAY_LIST_NONE",
     "SOURCE_ID",
     "SOURCE_NAME",
     "USER_AGENT",
@@ -64,6 +71,7 @@ __all__ = [
     "ParseError",
     "Snapshot",
     "allowed_url",
+    "is_zone_page",
     "item_url",
     "load_items",
     "main",
@@ -78,7 +86,55 @@ __all__ = [
 HOST = "eqlegendstools.com"
 SOURCE_NAME = "EQ Legends Tools"
 SOURCE_ID = "eqlegendstools"  # the value of ``origin.source`` in the catalog
-ZONES = ("nektropos-castle",)  # the zone pages that are the source of truth for the items they list
+#: the slugs of the 25 zone pages of the expansion Rulers of Kunark that the site has
+KUNARK_ZONES = (
+    "burning-woods",
+    "cabilis",
+    "charasis",
+    "chardok",
+    "city-of-mist",
+    "crypt-of-dalnir",
+    "dreadlands",
+    "frontier-mountains",
+    "kaesora",
+    "karnors-castle",
+    "kurns-tower",
+    "lake-of-ill-omen",
+    "mines-of-nurga",
+    "sebilis",
+    "skyfire-mountains",
+    "swamp-of-no-hope",
+    "temple-of-droga",
+    "the-emerald-jungle",
+    "the-field-of-bone",
+    "the-overthere",
+    "timorous-deep",
+    "tomars-terrorfields",
+    "trakanons-teeth",
+    "veeshans-peak",
+    "warsliks-woods",
+)
+ZONES = ("nektropos-castle", *KUNARK_ZONES)  # the zone pages that are the source of truth for the items they list
+#: the zones whose page lists no item today (14 of the 25 of the expansion): a page that lists none is saved, recorded with an empty list and said so. A zone that is
+#: not named here and lists no item stops the run, so that a change of the site's layout never passes as an empty zone.
+MAY_LIST_NONE = frozenset(
+    {
+        "cabilis",
+        "crypt-of-dalnir",
+        "frontier-mountains",
+        "kaesora",
+        "kurns-tower",
+        "mines-of-nurga",
+        "swamp-of-no-hope",
+        "temple-of-droga",
+        "the-emerald-jungle",
+        "the-field-of-bone",
+        "timorous-deep",
+        "tomars-terrorfields",
+        "trakanons-teeth",
+        "warsliks-woods",
+    }
+)
 LOCK_PATH = REPO_ROOT / "sources" / ".eqlegendstools.lock"  # a lock of its own: this is another host than the wiki's
 
 # The user agent names the project and the page of its site that says who runs it (as the weekly checks' does).
@@ -94,6 +150,9 @@ _BACKSTAB = re.compile(r"\bBackstab\s+dmg\s*:", re.IGNORECASE)  # this site writ
 _PROC_RATE = re.compile(r"proc rate\s*:\s*([+-]?\d{1,4})\s*%", re.IGNORECASE)  # this site writes a proc's rate on a line of its own
 _EFFECT_LINE = re.compile(r"[a-z ]*effect\s*:", re.IGNORECASE)
 _STAT_LEVEL_NOTE = re.compile(r"item stats shown at upgrade level\s+(\d+)", re.IGNORECASE)
+_LINK_TAG = re.compile(r"<link\b[^>]*>", re.IGNORECASE)
+_REL_CANONICAL = re.compile(r"""\brel=["']canonical["']""", re.IGNORECASE)
+_HREF = re.compile(r"""\bhref=["']([^"']*)["']""", re.IGNORECASE)
 
 
 class ParseError(ValueError):
@@ -154,6 +213,17 @@ def zone_item_slugs(page: str) -> list[str]:
     return slugs
 
 
+def is_zone_page(page: str, zone: str) -> bool:
+    """True if ``page`` says (by its canonical link, as every zone page of the site does) that it is the page of ``zone``. A page that lists no item is kept as an empty zone only
+    when this holds: a maintenance page, an error page that came with a 200, or another zone's page is not the empty page of a zone."""
+    if len(page) > MAX_PAGE_CHARS:
+        return False
+    for tag in _LINK_TAG.findall(page):
+        if _REL_CANONICAL.search(tag) is not None and (href := _HREF.search(tag)) is not None and href.group(1) == zone_url(zone):
+            return True
+    return False
+
+
 # ---- the item page ---------------------------------------------------------------------------------------------------
 
 
@@ -191,7 +261,7 @@ def _attr(attrs: list[tuple[str, str | None]], wanted: str) -> str | None:
 
 
 class _ItemReader(HTMLParser):
-    """Collects the first ``aside.tooltip-card`` of an item page: title, flags, lines (with the zone link of a drop line) and the upgrade note."""
+    """Collects the first ``aside.tooltip-card`` of an item page: title, flags, lines (with the zone links of a drop line, each with the text that follows it) and the upgrade note."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -201,7 +271,7 @@ class _ItemReader(HTMLParser):
         self.flags: list[str] = []
         self.note: list[str] = []
         self.lines: list[list[str]] = []
-        self.zone_links: list[list[str]] = []  # per line: the text of its source-zone-link
+        self.zone_links: list[list[list[str]]] = []  # per line, one entry for each of its source-zone-links: the text of that link
         self.eyebrow: list[str] = []
         self.h1: list[str] = []
         self._target: list[str] | None = None
@@ -211,7 +281,7 @@ class _ItemReader(HTMLParser):
         self._zone_link: list[str] | None = None
         self._done = False
         self._in_script = 0
-        self._after_zone_link: dict[int, list[str]] = {}
+        self._after_zone_link: dict[int, list[list[str]]] = {}  # per line, one entry for each of its zone links: the text between that link and the next one (or the end of the line)
         self._seen_zone_link_in_line = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -245,7 +315,9 @@ class _ItemReader(HTMLParser):
             self._line_index, self._in_line = len(self.lines) - 1, True
             self._seen_zone_link_in_line = False
         elif tag == "a" and self._in_line and "source-zone-link" in classes:
-            self._zone_link = self.zone_links[self._line_index]
+            self._zone_link = []  # (a line may link more than one zone: each link has its own text and the text after it)
+            self.zone_links[self._line_index].append(self._zone_link)
+            self._after_zone_link[self._line_index].append([])
         elif tag == "br" and self._in_line:
             self.lines[self._line_index].append(" ")
 
@@ -277,11 +349,16 @@ class _ItemReader(HTMLParser):
             if self._zone_link is not None:
                 self._zone_link.append(data)
             elif self._seen_zone_link_in_line:
-                self._after_zone_link[self._line_index].append(data)
+                self._after_zone_link[self._line_index][-1].append(data)
 
 
 def _text(parts: list[str]) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", "".join(parts))).strip()
+
+
+def _after_text(parts: list[str]) -> str:
+    """The text after a zone link of a drop line: the colon that follows the link and the separator (``;``) before the next link are no part of the creatures."""
+    return _text(parts).lstrip(":").strip().rstrip(";,").strip()
 
 
 def _split_names(text: str) -> list[str]:
@@ -335,12 +412,13 @@ def parse_item_page(page: str, slug: str) -> EqltItem:
             continue
         lowered = text.lower()
         if lowered.startswith("drops from"):
-            zone = _text(reader.zone_links[index])
-            after = _text(reader._after_zone_link[index]).lstrip(":").strip()
-            if not zone:  # no link: "Drops From: Zone : Creature" as plain text
+            links = [(_text(link), _after_text(after)) for link, after in zip(reader.zone_links[index], reader._after_zone_link[index]) if _text(link)]
+            if links:  # one drop for each zone link, with the creatures written after that link: "Zone A: x; Zone B: y" is two drops, not one zone "Zone AZone B"
+                drops.extend({"zone": zone, "npcs": _split_names(after)} for zone, after in links)
+            else:  # no link: "Drops From: Zone : Creature" as plain text
                 body = text.split(":", 1)[1] if ":" in text else ""
                 zone, _, after = (piece.strip() for piece in body.partition(":"))
-            drops.append({"zone": zone or None, "npcs": _split_names(after)})
+                drops.append({"zone": zone or None, "npcs": _split_names(after)})
         elif lowered.startswith("farming speed"):
             continue  # the site's own advice, not a fact of the item
         elif lowered.startswith("note:"):
@@ -428,14 +506,21 @@ def run_fetch(
     out: Path,
     today: date,
     *,
-    zones: Sequence[str] = ZONES,
+    zones: Sequence[str] | None = None,
+    may_list_none: Collection[str] | None = None,
     refresh: bool = False,
     say=print,
 ) -> dict:
     """Fetch the zone pages and the item pages they list into ``out`` (see the module docstring). Returns the manifest.
 
+    ``zones`` are the zone pages to read (:data:`ZONES` when not given, as the module has it when the run starts) and ``may_list_none`` the zones among them whose page
+    may list no item (:data:`MAY_LIST_NONE` likewise): such a page is saved, the manifest lists it with no item and ``say`` says so. Any other zone page that lists no
+    item stops the run before anything of it is written.
+
     A page that is already in ``out/raw`` is read, not fetched, unless ``refresh``. The manifest is removed first and written last.
     """
+    zones = ZONES if zones is None else zones
+    may_list_none = MAY_LIST_NONE if may_list_none is None else may_list_none
     raw = out / "raw"
     raw.mkdir(parents=True, exist_ok=True)
     (out / "manifest.json").unlink(missing_ok=True)
@@ -450,10 +535,14 @@ def run_fetch(
             text = _get(client, zone_url(zone))
             requests += 1
         slugs = zone_item_slugs(text)
-        if not slugs:  # checked before anything is written: a page that lists nothing is not kept
+        if not slugs and zone not in may_list_none:  # checked before anything is written: a page that lists nothing is not kept (a layout change must stop the run)
             raise FetchError(zone_url(zone), None, "the zone page lists no items")
+        if not slugs and not is_zone_page(text, zone):  # (a zone that may list none still has to be the page of that zone: not a maintenance page that came with a 200)
+            raise FetchError(zone_url(zone), None, "the zone page lists no items and is not the page of that zone")
         if fresh:
             _atomic_write(path, text.encode("utf-8"))
+        if not slugs:
+            say(f"{zone}: the zone page lists no items (saved; the manifest lists it with none)")
         slugs_by_zone[zone] = slugs
     wanted = list(dict.fromkeys(slug for slugs in slugs_by_zone.values() for slug in slugs))
     for number, slug in enumerate(wanted, 1):
@@ -475,7 +564,8 @@ def run_fetch(
         "sha256": _pages_digest(pages),
     }
     _atomic_write(out / "manifest.json", _json_bytes(manifest, indent=1))
-    say(f"done: {len(wanted)} items from {len(zones)} zone page(s), {requests} request(s) made, in {out}")
+    empty = sum(1 for slugs in slugs_by_zone.values() if not slugs)
+    say(f"done: {len(wanted)} items from {len(zones)} zone page(s){f' ({empty} list no items)' if empty else ''}, {requests} request(s) made, in {out}")
     return manifest
 
 
@@ -512,6 +602,8 @@ def read_snapshot(directory: str | Path) -> Snapshot:
         zone_page = _read_cached(_raw_zone(raw, zone))
         if zone_page is None or zone_item_slugs(zone_page) != slugs:
             raise ParseError(f"raw/zone-{zone}.html is missing or does not list the items the manifest says")
+        if not slugs and not is_zone_page(zone_page, zone):  # a zone the manifest lists with no item: its saved page must still be that zone's page
+            raise ParseError(f"raw/zone-{zone}.html lists no items and is not the page of that zone")
         zones[zone] = list(slugs)
         for slug in slugs:
             if not isinstance(slug, str) or not _SLUG_ONLY.fullmatch(slug):

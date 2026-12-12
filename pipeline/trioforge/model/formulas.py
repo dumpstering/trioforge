@@ -37,6 +37,8 @@ WEAPON     ``DMG`` x the sum of the weapon index of the PRIMARY and the SECONDAR
 =========  =============================================================================================
 
 * A stat curve is ``pwl`` from total 0: a total at or below zero is worth 0, and every stat stops at 510.
+* **Heroic stats** (``ItemVec.heroic``, the Amplification of an item at the top tier: see the section below) are added to the stat after its cap, so they count past it, in every term that reads the stat, and the client's
+  flat points for them are added besides.
 * **Sheet AC.** The worn armor class is every worn item's AC except an off-hand shield's. Only an item that
   is a shield **and sits in the SECONDARY place** is the off-hand shield: a shield in an Any place counts as
   worn armor. AGI in the sheet term is counted to 510. Spell AC is the buff totals' ``AC``.
@@ -55,6 +57,34 @@ WEAPON     ``DMG`` x the sum of the weapon index of the PRIMARY and the SECONDAR
   else: not the 5, not the class base, not the flat HP of items and buffs. A profile has it in the ``fac`` of its HP pools
   (``Profile.nd_pct`` says how much), so the evaluator, the builder and the browser read it without a rule of their own; the
   functions that read the client's pools themselves (:func:`hp_total`, :func:`counted_pools`, :func:`stat_window`) take ``nd_pct``.
+
+Heroic stats (the Amplification of an item at the top tier)
+===========================================================
+
+The game client adds an item's heroic STR, STA, AGI, DEX, WIS and INT to the stat before it clamps it, and the cap of a stat is its own plus the heroic points: the stat the client reads everywhere is
+``E = min(total, cap) + heroic`` (the total includes the heroic points, the cap is raised by them, so they count in full past the cap; with a reincarnation, ``cap + (total - cap) / 5 + heroic``), never below 0.
+This model puts ``E`` where the client does, in **every term of the objective that reads the stat**, through the same curves with their stop at the cap taken off (:func:`open_curve`: nothing in the client stops a stat
+at 510 but the clamp, which the heroic points are outside of):
+
+* **HP**: the STA' of the pools is the stamina curve of ``E_STA`` (a point a point to 255, half a point after, with no stop), so a heroic point counts again in ``hp_fac x STA'`` of the two counted pools (and in their Natural
+  Durability percent), besides the **10 hit points a point of heroic STA, once** that the client adds flat (:data:`trioforge.model.items.HEROIC_POOL_POINTS`).
+* **Mana**: the bands (1, 2.5 and 1.25 a point) of ``E_WIS`` and ``E_INT``, and **10 mana a point of the heroic stat for every mana pool of the trio** (the client adds it for every class of the character; the pool's own stat).
+* **END**: the average of ``E_STR``, ``E_STA``, ``E_DEX`` and ``E_AGI`` through the endurance curve, and **10 times the mean of the four heroic stats, a whole number (the sum divided by 4 in whole numbers as the client divides it, which truncates toward zero: a sum of -3 is 0, of -4 is -1), for every pool of the trio**.
+* **ATK**: ``E_STR`` for the attack. **DEX**: ``E_DEX`` through the dexterity curve. **Sheet armor class**: ``E_AGI`` over 20. **Evasion**: ``E_AGI`` at 0.2222 a point (the Berserker stance's share applies), **and**
+  the two terms the client adds for heroic AGI itself: ``heroic AGI / 10`` inside the Evasion sum (the stance drops it with the other agility term, so its share applies too, :data:`trioforge.model.items.HEROIC_AGI_EVASION`)
+  and the item avoidance, **a whole number and never below 0**: ``min(max(heroic AGI, 0), 1000) x 300 / 1000`` in whole numbers (:func:`heroic_avoidance`, :data:`trioforge.model.items.HEROIC_AGI_AVOIDANCE`; the stance leaves it), which is 0 for a kit whose heroic AGI is below 0.
+* Nothing else: charisma has no heroic form, and no term that no weight scores reads a heroic point.
+
+Every one of these is a piecewise-linear function of ``E`` that the program already lays out (the stamina curve is concave; the mana bands and the endurance curve have the ordering binary they always have), and ``E`` is a linear
+expression of the items (the capped stat plus the heroic points), so the program that values it gains no new kind of decision: the segments of its curves take ``E`` as their argument, the floor of the mean of the endurance is one
+integer column, and where the wider reach of a stat covers a kink or lets two pools swap order it has the binaries those terms have (see :mod:`trioforge.solver.model`).
+
+**What it leaves out**, said as what it is: the client's other item-modifier lines made of heroic stats (accuracy of heroic DEX, shielding, damage-shield mitigation, strikethrough and the like: no term of the objective
+values them, and the accuracy one is display only); the regeneration that heroic stats add and raise the cap of (heroic STA over 20 for hit-point regeneration, heroic WIS or INT over 25 for mana, the mean of four over 50 for
+endurance: a point or two of regeneration on a kit, valued at the small weights of the regeneration terms); the shield's cap term (heroic STR over 10 added to the softcap when a shield is in the off hand: a product
+of the shield and the kit, up to a few points of the cap, which only matters past the softcap); the mana of the classes of the trio that have no mana pool (the client's loop over the classes may add 10 times the heroic
+INT for each, up to twice as much again on a trio with one mana class); the client's other whole numbers: the average of the four stats of the endurance, which the client truncates before the curve (up to 1.25 points of the curve), and the Evasion's tenth of a point for heroic AGI, whose whole-number form is not read here; the stat that is never below 0 in the client is clamped here in every curve, but not in the average of the endurance and in the sheet's agility (a stat whose total is below zero, which no kit of real items has, counts there as the negative number it is, as the model always did); a fifth of the backstab damage that the client adds with the other fields (no term values it) and any fifth of other fields of the donor (AC, HP, mana, endurance, resists, charisma), which the
+rule does not count; choosing another item as the donor, or moving a donor; the Void resist.
 
 The profile
 ===========
@@ -104,7 +134,7 @@ from typing import Any, NamedTuple
 from trioforge.classes import CLASS_CODES
 from trioforge.model import procs as procs_module
 from trioforge.model import reincarnation as reincarnation_module
-from trioforge.model.items import SLOT_INSTANCES, ItemVec, WeaponVec
+from trioforge.model.items import HEROIC_AGI_AVOIDANCE, HEROIC_AGI_EVASION, HEROIC_AVOIDANCE_LIMIT, HEROIC_KEYS, HEROIC_POOL_POINTS, SLOT_INSTANCES, ItemVec, WeaponVec
 from trioforge.model.tables import Tables
 
 __all__ = [
@@ -143,12 +173,14 @@ __all__ = [
     "evaluate_truthful",
     "fr",
     "haste_cap_at",
+    "heroic_avoidance",
     "hp_total",
     "lift_curve",
     "mana_total",
     "monk_bonus",
     "monk_curve",
     "naked",
+    "open_curve",
     "past_cap_share_at",
     "pools_for",
     "pwl",
@@ -260,15 +292,16 @@ def counted_stat(total: Any, reincarnations: int = 0) -> Any:
     return cap + past_cap_share_at(reincarnations) * (value - cap)
 
 
-def effective_stat(total: Any, reincarnations: int = 0) -> int:
+def effective_stat(total: Any, reincarnations: int = 0, heroic: int = 0) -> int:
     """What the game counts an attribute total as, a whole number: the total up to the cap, and ``cap + floor((total - cap) / 5)`` past it (nothing past it for no
     reincarnation). 560 is 528 at one reincarnation and 510 at none. The floor is the game's and lives here and in :func:`stat_window`; the evaluator counts the share
-    exactly (:func:`counted_stat`). A total at or below the cap is what it is, and so is one below zero."""
+    exactly (:func:`counted_stat`). A total at or below the cap is what it is, and so is one below zero. ``heroic`` is the heroic points of the stat (0 for none): the cap is its own plus them and the
+    total includes them, so they count in full past the cap (600 is 514 with 4 heroic points)."""
     cap = stat_cap_at(reincarnations)
     value = fr(total)
     if value <= cap:
-        return math.floor(value)
-    return cap + math.floor(past_cap_share_at(reincarnations) * (value - cap))
+        return math.floor(value) + heroic
+    return cap + math.floor(past_cap_share_at(reincarnations) * (value - cap)) + heroic
 
 
 def _stops_at_the_cap(breaks: Sequence[Any], slopes: Sequence[Any]) -> bool:
@@ -297,16 +330,34 @@ def _open_curve(breaks: Sequence[Any], slopes: Sequence[Any], reincarnations: in
     return breaks[:-1], slopes[:-1]
 
 
-def _stat_pwl(total: Any, breaks: Sequence[Any], slopes: Sequence[Any], reincarnations: int) -> Fraction:
-    """The value of a curve of an attribute that stops at the cap, at the total of it: the curve of the total itself for no reincarnation (it stops by itself), else the open curve of what the total counts as."""
+def open_curve(breaks: Sequence[Any], slopes: Sequence[Any]) -> tuple[Sequence[Any], Sequence[Any]]:
+    """The curve of what a stat counts as (``E`` of the module docstring: the capped total plus the heroic points) for a curve that stops at the cap (its last break is 510 and its last slope 0): the curve with the stop taken
+    off, so that it goes on at its last slope past the cap, where the heroic points are. It is the same on every ``E`` that is at most the cap, so a kit with no heroic point is valued as it always was. ``ValueError``
+    for a curve that does not stop at the cap."""
+    if not _stops_at_the_cap(breaks, slopes):
+        raise ValueError("a curve that does not stop at the stat cap cannot be opened (its last break is the cap and its last slope 0)")
+    return breaks[:-1], slopes[:-1]
+
+
+def heroic_avoidance(heroic_agi: Any) -> int:
+    """The item avoidance the client makes of heroic AGI, in Evasion points: ``min(max(heroic, 0), 1000) x 300 / 1000`` in whole numbers (client-diff item 7 of the notes), so 0 for a negative sum and 3 for 10 (not 3.3 for 11)."""
+    return math.floor(min(max(fr(heroic_agi), _ZERO), HEROIC_AVOIDANCE_LIMIT) * HEROIC_AGI_AVOIDANCE)
+
+
+def _stat_pwl(total: Any, breaks: Sequence[Any], slopes: Sequence[Any], reincarnations: int, heroic: Any = 0) -> Fraction:
+    """The value of a curve of an attribute that stops at the cap, at the total of it: the curve of the total itself for no reincarnation (it stops by itself), else the open curve of what the total counts as. With
+    ``heroic`` points of the stat (not 0) the curve is the open one of what the stat counts as with them, ``counted + heroic`` (:func:`open_curve`)."""
+    if heroic:
+        return pwl(counted_stat(total, reincarnations) + heroic, *open_curve(breaks, slopes))
     if reincarnations == 0:
         return pwl(total, breaks, slopes)
     return pwl(counted_stat(total, reincarnations), *_open_curve(breaks, slopes, reincarnations))
 
 
-def effective_sta(sta: Any, reincarnations: int = 0) -> Fraction:
-    """STA as the HP pools see it: STA to 255, half a point per point to the cap (510, or the raised cap), nothing after it for no reincarnation, a fifth of a half a point after it for one or more."""
-    return _stat_pwl(sta, *STA_CURVE, reincarnations)
+def effective_sta(sta: Any, reincarnations: int = 0, heroic: Any = 0) -> Fraction:
+    """STA as the HP pools see it: STA to 255, half a point per point to the cap (510, or the raised cap), nothing after it for no reincarnation, a fifth of a half a point after it for one or more. ``heroic`` is the
+    heroic STA (0 for none): it is added after the cap and goes on at half a point."""
+    return _stat_pwl(sta, *STA_CURVE, reincarnations, heroic)
 
 
 def conv_end(average: Any) -> Fraction:
@@ -324,9 +375,9 @@ def _bands(bands: Any) -> tuple[Sequence[Any], Sequence[Any]]:
     return breaks, slopes
 
 
-def conv_mana(stat: Any, bands: Any = None, reincarnations: int = 0) -> Fraction:
-    """WIS or INT as the mana pools see it, through ``bands`` (``{"breaks", "slopes"}``; the rule default when None)."""
-    return _stat_pwl(stat, *_bands(bands), reincarnations)
+def conv_mana(stat: Any, bands: Any = None, reincarnations: int = 0, heroic: Any = 0) -> Fraction:
+    """WIS or INT as the mana pools see it, through ``bands`` (``{"breaks", "slopes"}``; the rule default when None). ``heroic`` is the heroic WIS or INT (0 for none), added after the cap."""
+    return _stat_pwl(stat, *_bands(bands), reincarnations, heroic)
 
 
 # ---- naked stats and pools -----------------------------------------------------------------
@@ -398,83 +449,99 @@ def _best(values: Sequence[Fraction], n: int = POOLS_COUNTED) -> list[int]:
     return sorted(range(len(values)), key=lambda i: -values[i])[:n]
 
 
-def _hp(pools: Sequence[PoolSpec], sta: Any, item_hp: Any, buff_hp: Any, nd_pct: Any = 0, reincarnations: int = 0) -> _Pool:
-    """The HP pools: ``5 + base + fac x STA'`` with the percent of Natural Durability on the ``fac x STA'`` part, and the flat points after."""
-    effective = effective_sta(sta, reincarnations)
+def _hp(pools: Sequence[PoolSpec], sta: Any, item_hp: Any, buff_hp: Any, nd_pct: Any = 0, reincarnations: int = 0, heroic_sta: Any = 0) -> _Pool:
+    """The HP pools: ``5 + base + fac x STA'`` with the percent of Natural Durability on the ``fac x STA'`` part (STA' counts the heroic STA too), and the flat points after: the items', the buffs' and the heroic ones
+    (10 a point of heroic STA, once)."""
+    effective = effective_sta(sta, reincarnations, heroic_sta)
     scale = 1 + fr(nd_pct) / 100
     values = [HP_POOL_CONSTANT + p.base + p.fac * effective * scale for p in pools]
     top = _best(values)
-    return _Pool(sum((values[i] for i in top), _ZERO) + fr(item_hp) + fr(buff_hp), tuple(pools[i].cls for i in top))
+    flat = fr(item_hp) + fr(buff_hp) + (HEROIC_POOL_POINTS * fr(heroic_sta) if heroic_sta else _ZERO)
+    return _Pool(sum((values[i] for i in top), _ZERO) + flat, tuple(pools[i].cls for i in top))
 
 
-def _mana(pools: Sequence[PoolSpec], wis: Any, int_: Any, item_mana: Any, buff_mana: Any, bands: Any, reincarnations: int = 0) -> _Pool:
+def _mana(
+    pools: Sequence[PoolSpec], wis: Any, int_: Any, item_mana: Any, buff_mana: Any, bands: Any, reincarnations: int = 0, heroic: Mapping[str, Any] | None = None,
+) -> _Pool:
     if not pools:
         return _Pool(_ZERO, ())
-    converted = {"WIS": conv_mana(wis, bands, reincarnations), "INT": conv_mana(int_, bands, reincarnations)}
+    heroic = heroic or {}
+    converted = {"WIS": conv_mana(wis, bands, reincarnations, heroic.get("WIS", 0)), "INT": conv_mana(int_, bands, reincarnations, heroic.get("INT", 0))}
     values = [p.base + p.fac * converted[p.stat] for p in pools]
     top = _best(values)
-    return _Pool(sum((values[i] for i in top), _ZERO) + fr(item_mana) + fr(buff_mana), tuple(pools[i].cls for i in top))
+    flat = fr(item_mana) + fr(buff_mana)
+    if heroic:  # (10 a point of the heroic WIS or INT the pool reads, for every pool of the trio, not the two that count)
+        flat += HEROIC_POOL_POINTS * sum((fr(heroic.get(p.stat, 0)) for p in pools), _ZERO)
+    return _Pool(sum((values[i] for i in top), _ZERO) + flat, tuple(pools[i].cls for i in top))
 
 
-def _end(pools: Sequence[PoolSpec], stats: Sequence[Any], item_end: Any, buff_end: Any, reincarnations: int = 0) -> _Pool:
-    average = sum((min(fr(v), STAT_CAP) if reincarnations == 0 else counted_stat(v, reincarnations) for v in stats), _ZERO) / 4
+def _end(pools: Sequence[PoolSpec], stats: Sequence[Any], item_end: Any, buff_end: Any, reincarnations: int = 0, heroic: Sequence[Any] | None = None) -> _Pool:
+    """The END pools: the average of the four stats (each ``E``: capped and with its heroic points, ``heroic`` in the order of ``stats``) through the endurance curve, and 10 times the mean of the four heroic stats for every pool."""
+    heroic_four = [fr(h) for h in heroic] if heroic else [_ZERO] * len(stats)
+    heroic_sum = sum(heroic_four, _ZERO)
+    average = sum(((min(fr(v), STAT_CAP) if reincarnations == 0 else counted_stat(v, reincarnations)) + h for v, h in zip(stats, heroic_four)), _ZERO) / 4
     converted = conv_end(average)
     values = [p.base + p.fac * converted for p in pools]
     top = _best(values)
     total = sum((values[i] for i in top), _ZERO) + fr(item_end) + fr(buff_end)
+    if heroic_sum:  # (10 times the mean of the four heroic stats as a whole number, for every pool of the trio: the client divides the sum by 4 in whole numbers, toward zero, and so do the window and the solver)
+        total += HEROIC_POOL_POINTS * len(pools) * math.trunc(heroic_sum / 4)
     return _Pool(total, tuple(pools[i].cls for i in top), average)
 
 
 def hp_total(
-    trio: Sequence[str], level: int, sta_total: Any, item_hp: Any, buff_hp: Any, tables: Tables, *, nd_pct: Any = 0, reincarnations: int = 0
+    trio: Sequence[str], level: int, sta_total: Any, item_hp: Any, buff_hp: Any, tables: Tables, *, nd_pct: Any = 0, reincarnations: int = 0, heroic_sta: Any = 0
 ) -> Fraction:
     """Max HP: the two largest of ``5 + base_hp + hp_fac x STA'``, plus item and buff HP.
 
     ``nd_pct`` is the percent of Natural Durability (0 for none): it multiplies the ``hp_fac x STA'`` part of each pool and not the
-    constant, the base or the flat points.
+    constant, the base or the flat points. ``heroic_sta`` is the heroic stamina of the kit (0 for none): it counts in STA' and as 10 hit points a point.
     """
-    return _hp(pools_for(trio, level, tables)["HP"], sta_total, item_hp, buff_hp, nd_pct, reincarnations).total
+    return _hp(pools_for(trio, level, tables)["HP"], sta_total, item_hp, buff_hp, nd_pct, reincarnations, heroic_sta).total
 
 
 def mana_total(
     trio: Sequence[str], level: int, wis: Any, int_: Any, item_mana: Any, buff_mana: Any, tables: Tables,
-    bands: Any = None, *, reincarnations: int = 0,
+    bands: Any = None, *, reincarnations: int = 0, heroic: Mapping[str, Any] | None = None,
 ) -> Fraction:
     """Max mana: the two largest class pools ``base_mana + mana_fac x conv(WIS or INT)`` plus item and buff mana.
 
-    A trio with no mana class has no mana, whatever its items give. ``bands`` is the WIS/INT band curve.
+    A trio with no mana class has no mana, whatever its items give. ``bands`` is the WIS/INT band curve. ``heroic`` holds the heroic WIS and INT of the kit (None for none): they count in the bands and as 10 mana a point
+    for every mana class of the trio.
     """
-    return _mana(pools_for(trio, level, tables)["MANA"], wis, int_, item_mana, buff_mana, bands, reincarnations).total
+    return _mana(pools_for(trio, level, tables)["MANA"], wis, int_, item_mana, buff_mana, bands, reincarnations, heroic).total
 
 
 def end_total(
     trio: Sequence[str], level: int, str_: Any, sta: Any, dex: Any, agi: Any, item_end: Any, buff_end: Any,
-    tables: Tables, *, reincarnations: int = 0,
+    tables: Tables, *, reincarnations: int = 0, heroic: Mapping[str, Any] | None = None,
 ) -> Fraction:
     """Max endurance: the two largest ``base_end + end_fac x conv(A)``, A the average of STR, STA, DEX and AGI
-    (each counted to 510), plus item and buff END."""
-    return _end(pools_for(trio, level, tables)["END"], (str_, sta, dex, agi), item_end, buff_end, reincarnations).total
+    (each counted to 510), plus item and buff END. ``heroic`` holds the heroic points of the four (None for none): they count in the average, and 10 times their mean as a whole number is added for every class of the trio."""
+    heroic = heroic or {}
+    return _end(pools_for(trio, level, tables)["END"], (str_, sta, dex, agi), item_end, buff_end, reincarnations, [heroic.get(k, 0) for k in ("STR", "STA", "DEX", "AGI")]).total
 
 
 def counted_pools(
-    trio: Sequence[str], level: int, attrs: Mapping[str, Any], tables: Tables, bands: Any = None, *, nd_pct: Any = 0, reincarnations: int = 0
+    trio: Sequence[str], level: int, attrs: Mapping[str, Any], tables: Tables, bands: Any = None, *, nd_pct: Any = 0, reincarnations: int = 0, heroic: Mapping[str, Any] | None = None
 ) -> dict[str, tuple[str, ...]]:
     """Which classes' pools count: ``{"HP": ..., "MANA": ..., "END": ...}``.
 
     Each tuple lists the classes largest pool first, ties in trio order. ``attrs`` holds the attribute totals
-    STR STA AGI DEX WIS INT.
+    STR STA AGI DEX WIS INT; ``heroic`` the heroic points of the worn items by attribute (None for none), which the pools read as the module docstring says.
     """
     pools = pools_for(trio, level, tables)
+    heroic = heroic or {}
     return {
-        "HP": _hp(pools["HP"], attrs["STA"], 0, 0, nd_pct, reincarnations).counted,
-        "MANA": _mana(pools["MANA"], attrs["WIS"], attrs["INT"], 0, 0, bands, reincarnations).counted,
-        "END": _end(pools["END"], (attrs["STR"], attrs["STA"], attrs["DEX"], attrs["AGI"]), 0, 0, reincarnations).counted,
+        "HP": _hp(pools["HP"], attrs["STA"], 0, 0, nd_pct, reincarnations, heroic.get("STA", 0)).counted,
+        "MANA": _mana(pools["MANA"], attrs["WIS"], attrs["INT"], 0, 0, bands, reincarnations, heroic).counted,
+        "END": _end(pools["END"], (attrs["STR"], attrs["STA"], attrs["DEX"], attrs["AGI"]), 0, 0, reincarnations, [heroic.get(k, 0) for k in ("STR", "STA", "DEX", "AGI")]).counted,
     }
 
 
 def stat_window(
     trio: Sequence[str], level: int, attrs: Mapping[str, Any], item: Mapping[str, Any], buff: Mapping[str, Any],
-    tables: Tables, bands: Any = None, *, nd_pct: Any = 0, reincarnations: int = 0,
+    tables: Tables, bands: Any = None, *, nd_pct: Any = 0, reincarnations: int = 0, heroic: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """What the game's stat window prints: the pools of :func:`hp_total` and the others with the integer floors.
 
@@ -489,11 +556,24 @@ def stat_window(
     ``floor(hp_fac x STA')`` of each HP pool is multiplied by ``(100 + nd_pct) / 100`` and floored again (245 becomes 274 at 12
     percent), and the 5, the class base and the flat item and buff points are left as they are.
 
+    ``heroic`` (None or empty for none) holds the heroic points of the worn items by attribute (``STR STA AGI DEX WIS INT``; the sum over the kit). The client adds them to the stat before it clamps it and the
+    cap is raised by them, so each attribute counts as ``effective_stat(total, reincarnations, heroic)`` (a whole number: the capped total, then the heroic points on top) and goes through the curves of the pools with
+    their stop at the cap taken off (:func:`open_curve`): STA' of the hit points, the bands of the mana and the average of the endurance read it. Then the flat points the client adds besides: 10 a point of heroic STA
+    to HP, 10 a point of heroic WIS or INT to the mana of each mana class of the trio, and 10 times the heroic STR, STA, DEX and AGI added and divided by 4 as a whole number to the END of each class (the client's division in whole numbers, which truncates toward zero, as the evaluator and the solver do: a sum of -3 is 0 and of -4 is -1). This is the number the game's window prints for a kit with heroic items; the module docstring says what it still leaves out.
+
     Returns ``HP``, ``MANA`` and ``END`` (ints), ``hp_pools``, ``mana_pools``, ``end_pools`` (the classes that count)
     and ``hp_pool_values``, ``mana_pool_values``, ``end_pool_values`` (every pool's whole value, by class).
     """
     pools = pools_for(trio, level, tables)
     flat = {k: fr(item.get(k, 0)) + fr(buff.get(k, 0)) for k in ("HP", "MANA", "END")}
+    heroic = {k: v for k, v in (heroic or {}).items() if v}
+    unknown = sorted(set(heroic) - set(HEROIC_KEYS))
+    if unknown:
+        raise ValueError(f"unknown heroic stat {unknown[0]!r} (use {' '.join(HEROIC_KEYS)})")
+    if heroic:
+        flat["HP"] += HEROIC_POOL_POINTS * heroic.get("STA", 0)
+        flat["MANA"] += HEROIC_POOL_POINTS * sum(heroic.get(spec.stat, 0) for spec in pools["MANA"])  # (a trio with no mana class has no rows, and prints 0 below)
+        flat["END"] += HEROIC_POOL_POINTS * len(pools["END"]) * int(Fraction(sum(heroic.get(k, 0) for k in ("STR", "STA", "DEX", "AGI")), 4))  # (whole numbers, as the client divides: toward zero, as the evaluator and the solver do)
 
     def family(specs: Sequence[PoolSpec], converted: Sequence[int], constant: int, points: Fraction, aa_pct: Any = 0):
         rows = []
@@ -506,14 +586,15 @@ def stat_window(
         total = math.floor(sum((rows[i][2] for i in top), _ZERO) + points) if rows else 0
         return total, tuple(rows[i][0] for i in top), {row[0]: row[1] for row in rows}
 
-    if reincarnations:  # (the game counts each total as a whole number first, which the curves below read: they go on past 510 at their last slope, the stop being what the count already made)
-        attrs = {k: effective_stat(v, reincarnations) for k, v in attrs.items()}
-    sta_floor = math.floor(pwl(attrs["STA"], *_open_curve(*STA_CURVE, reincarnations)))
+    if reincarnations or heroic:  # (the game counts each total as a whole number first, with the heroic points on top, which the curves below read: they go on past 510 at their last slope, the stop being what the count already made)
+        attrs = {k: effective_stat(v, reincarnations, heroic.get(k, 0)) for k, v in attrs.items()}
+    opened = open_curve if heroic else lambda breaks, slopes: _open_curve(breaks, slopes, reincarnations)
+    sta_floor = math.floor(pwl(attrs["STA"], *opened(*STA_CURVE)))
     hp = family(pools["HP"], [sta_floor] * len(pools["HP"]), HP_POOL_CONSTANT, flat["HP"], nd_pct)
-    open_bands = _open_curve(*_bands(bands), reincarnations)
+    open_bands = opened(*_bands(bands))
     stat_floor = {"WIS": math.floor(pwl(attrs["WIS"], *open_bands)), "INT": math.floor(pwl(attrs["INT"], *open_bands))}
     mana = family(pools["MANA"], [stat_floor[p.stat] for p in pools["MANA"]], 0, flat["MANA"])
-    average = sum((min(fr(attrs[k]), STAT_CAP) if not reincarnations else fr(attrs[k]) for k in ("STR", "STA", "DEX", "AGI")), _ZERO) / 4
+    average = sum((min(fr(attrs[k]), STAT_CAP) if not (reincarnations or heroic) else fr(attrs[k]) for k in ("STR", "STA", "DEX", "AGI")), _ZERO) / 4
     end_floor = math.floor(conv_end(average))
     end = family(pools["END"], [end_floor] * len(pools["END"]), 0, flat["END"])
     return {
@@ -980,6 +1061,7 @@ def evaluate(
     w = p.weights
 
     gear: dict[str, int] = {}
+    heroic: dict[str, int] = {}
     gear_sv = dict.fromkeys(SCHOOLS, 0)
     worn_ac = shield_ac = weight10 = best_haste = 0
     hands: dict[str, ItemVec] = {}
@@ -997,6 +1079,13 @@ def evaluate(
             else:
                 hint = " (worn haste is the field ItemVec.haste)" if key == "HASTE" else ""
                 raise ValueError(f"item {entry.key}: unknown stat {key!r}{hint}")
+        for key, amount in entry.heroic.items():
+            if key not in HEROIC_KEYS:
+                raise ValueError(f"item {entry.key}: unknown heroic stat {key!r} (use {' '.join(HEROIC_KEYS)})")
+            if amount:  # (a zero entry is no heroic stat)
+                if legacy is not None:  # (refused for an item, before the points of two items can cancel, as the builder and the pruning refuse it)
+                    raise ValueError(f"item {entry.key}: the legacy terms have no heroic stats: no item of the kit may carry one")
+                heroic[key] = heroic.get(key, 0) + amount
         for school, amount in entry.sv.items():
             if school in gear_sv:
                 gear_sv[school] += amount
@@ -1007,15 +1096,16 @@ def evaluate(
         if place in HAND_PLACES or place == _RANGE_PLACE:
             hands[place] = entry
 
+    heroic = {key: amount for key, amount in heroic.items() if amount}  # (points that cancel are none: a sum of 0 is no heroic stat either)
     total = {stat: p.naked[stat] + b.get(stat, 0) + gear.get(stat, 0) for stat in ATTRIBUTES}
     parts = dict.fromkeys(PART_NAMES, _ZERO)
 
     n = p.reincarnations
     if legacy is None:
-        hp = _hp(p.pools["HP"], total["STA"], gear.get("HP", 0), b.get("HP", 0), 0, n)
-        mana = _mana(p.pools["MANA"], total["WIS"], total["INT"], gear.get("MANA", 0), b.get("MANA", 0), p.bands, n)
+        hp = _hp(p.pools["HP"], total["STA"], gear.get("HP", 0), b.get("HP", 0), 0, n, heroic.get("STA", 0))
+        mana = _mana(p.pools["MANA"], total["WIS"], total["INT"], gear.get("MANA", 0), b.get("MANA", 0), p.bands, n, heroic)
         four = (total["STR"], total["STA"], total["DEX"], total["AGI"])
-        end = _end(p.pools["END"], four, gear.get("END", 0), b.get("END", 0), n)
+        end = _end(p.pools["END"], four, gear.get("END", 0), b.get("END", 0), n, [heroic.get(k, 0) for k in ("STR", "STA", "DEX", "AGI")])
     else:  # flat pools: the old profile has the class pools in its curves
         flat = {name: gear.get(name, 0) + b.get(name, 0) for name in ("HP", "MANA", "END")}
         hp, mana, end = (_Pool(flat[name], ()) for name in ("HP", "MANA", "END"))
@@ -1034,8 +1124,8 @@ def evaluate(
     cap, rate = p.softcap
     if legacy is None:
         sheet = sheet_ac_parts(
-            worn_ac, shield_ac, p.defense_cap, b.get("AC", 0), (min(total["AGI"], STAT_CAP) if n == 0 else counted_stat(total["AGI"], n)) * agi_share, cap, rate, p.cs_pct,
-            p.pe_pct, inside=inside,
+            worn_ac, shield_ac, p.defense_cap, b.get("AC", 0), ((min(total["AGI"], STAT_CAP) if n == 0 else counted_stat(total["AGI"], n)) + heroic.get("AGI", 0)) * agi_share, cap, rate,
+            p.cs_pct, p.pe_pct, inside=inside,
         )
         per_sheet_point = w.get("AC", 0) / SHEET_ITEM_MULT
     elif legacy.sheet is not None:
@@ -1054,9 +1144,11 @@ def evaluate(
     parts["IKSAR"] = per_sheet_point * on_top_iksar
 
     if legacy is None:
-        parts["EVASION"] = w.get("AC", 0) * AGI_TO_AC * _stat_pwl(total["AGI"], (STAT_CAP,), (1, 0), n) * agi_share
-        atk = STR_TO_ATK * _stat_pwl(total["STR"], (STAT_CAP,), (1, 0), n) + gear.get("ATK", 0) + b.get("ATK", 0)
-        parts["DEX"] = w.get("DEX", 0) * _stat_pwl(total["DEX"], (STAT_KNEE, STAT_CAP), (1, DEX_PAST_KNEE, 0), n)
+        parts["EVASION"] = w.get("AC", 0) * AGI_TO_AC * _stat_pwl(total["AGI"], (STAT_CAP,), (1, 0), n, heroic.get("AGI", 0)) * agi_share
+        if heroic.get("AGI"):  # (what heroic agility adds to the Evasion besides the agility it counts as: a tenth of a point each, which the stance drops with the other agility term, and the avoidance, a whole number that is never below 0 and that the stance leaves)
+            parts["EVASION"] += w.get("AC", 0) * (heroic["AGI"] * HEROIC_AGI_EVASION * agi_share + heroic_avoidance(heroic["AGI"]))
+        atk = STR_TO_ATK * _stat_pwl(total["STR"], (STAT_CAP,), (1, 0), n, heroic.get("STR", 0)) + gear.get("ATK", 0) + b.get("ATK", 0)
+        parts["DEX"] = w.get("DEX", 0) * _stat_pwl(total["DEX"], (STAT_KNEE, STAT_CAP), (1, DEX_PAST_KNEE, 0), n, heroic.get("DEX", 0))
         parts["CHA"] = w.get("CHA", 0) * _stat_pwl(total["CHA"], (STAT_CAP,), (1, 0), n)
     else:  # the attributes are worth what the explicit curves say (charisma too), not the model's terms
         atk = gear.get("ATK", 0) + b.get("ATK", 0)
@@ -1116,6 +1208,8 @@ def evaluate(
     }
     if proc_totals is not None:
         totals["procs"] = proc_totals
+    if heroic:  # (the heroic points of the worn items by attribute: only a kit that has some says so, and the totals of every other kit are what they were)
+        totals["heroic"] = {key: heroic[key] for key in HEROIC_KEYS if heroic.get(key)}
     return Breakdown(F=sum(parts.values(), _ZERO), parts=parts, totals=totals)
 
 

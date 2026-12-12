@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-12: Rulers of Kunark items, +11 and the Amplification
+
+- **Rulers of Kunark.** Items of the expansion with a source the site can check now count in kits: drops, vendor stock, quest rewards and recipes. The numbers are the wiki's, except for the 176 items that EQ Legends Tools lists, whose tooltips decide.
+- **Class epics.** The class epic items count too, except the Shaman's and the Berserker's: no source for them can be checked yet. The wiki tags Epics Era and EpicQuests Era are now read as in era, as are the tags of Kunark and of Chardok.
+- **Old items.** Items of the old world that carry a Kunark tag on the wiki and drop where they always did now count too, with the numbers of their pages.
+- **Two items still held.** Jagged Blade of War (the old warrior epic blade) and Nature Walkers Scimitar (the druid epic scimitar) stay out of every kit.
+- **Why.** No number for them is confirmed since the expansion: their wiki pages are from July, and EQ Legends Tools does not list them.
+- **Held items you own.** Upgrade says so for an item you own that is still held, as before. Each comes in when its page or EQ Legends Tools gives numbers made since the expansion.
+- **Celestial Fists.** The Monk epic counts as an item of the hands slot: its stats and its click count. Fighting with the Fists when both hands are empty is not valued, so a Monk who wears no weapon gets no damage from them.
+- **+11.** The top tier of an item is now +11, on trio pages, in Upgrade and on item pages. The step into +11 needs one Void Fragment of the Beyond (a raid drop) for each item, besides copies. Void-touched motes still reach +10.
+- **The Amplification.** At +11 an item carries heroic stats: a fifth of each of its STR, STA, AGI, DEX, WIS and INT before tiers, in whole numbers toward zero, never charisma. They count on top of the caps.
+- **What heroic stats add.** Hit points, mana for every mana pool of the trio, attack, dexterity and Evasion, and endurance: ten times the mean of the four heroic stats, in whole numbers toward zero.
+- **Not counted yet.** The game may also add worn haste to an item that has haste, and damage to a weapon, at +11. Nobody has read either in the game, so kits count neither until then.
+- **Regeneration.** The regeneration that heroic stats add is not counted.
+- **Kits worked out again.** Every kit is worked out again with these items and with the tiers +0, +4, +10 and +11.
+- **How many.** 1,794 more items are at the level wiki, and the pool that the default kits choose from grows from 2,220 items to 3,254.
+- **Data release.** The kits of this release are [data-2026-12-12](https://github.com/dumpstering/trioforge/releases/tag/data-2026-12-12), and you can download it there.
+
 ## 2026-12-11: Spells of levels 51 to 55
 
 - **Spells.** Kits now count the spells each class learns at levels 51 to 55, with the numbers of a caster of level 55. Until now they counted the spells learned at level 50 or below.
@@ -13,11 +31,12 @@
 - **Not confirmed in the game.** About one in seven of these spells has no confirmed source in the game, so a kit may count a spell a player cannot get yet.
 - **Ranks.** A spell counts at the level its class learns it at. The earlier level at which a spell rank would let a character cast it is not used.
 - **Kits worked out again.** Every kit is worked out again with these spells.
+- **Data release.** The kits of this release are [data-2026-12-11](https://github.com/dumpstering/trioforge/releases/tag/data-2026-12-11), and you can download it there.
 
 ## 2026-12-10: Level 55
 
 - **Level 55.** The site is now at level 55, with the items of the game as of December 9 (catalog 2026-12-09, 11,467 items) and the game patch of 2026-12-08.
-- **Data release.** [data-2026-12-09](https://github.com/dumpstering/trioforge/releases/tag/data-2026-12-09) is live, and you can download it there.
+- **Data release.** The kits of this release are [data-2026-12-09](https://github.com/dumpstering/trioforge/releases/tag/data-2026-12-09), and you can download it there.
 - **Kits worked out again.** Every kit is worked out again at level 55.
 - **Spells.** Kits know the spells learned at level 50 or below, with the numbers of a caster of level 55. Spells learned at levels 51 to 55 are not in kits yet.
 - **Changed spells.** In the game's data Yaulp IV is now a permanent cleric self-buff (attack 17, strength 40, armor class 50), and Regrowth and Cantata of Replenishment now also give endurance regeneration. All three are learned above level 50, so no kit counts them yet.

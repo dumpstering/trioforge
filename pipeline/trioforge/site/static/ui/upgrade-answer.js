@@ -1,13 +1,16 @@
 // The answer of the Upgrade section of a trio page, drawn under the list of the gear the visitor has (upgrade-input.js): what to wear now, the best next addition, and the steps
 // after it, all worked out by the optimizer (engine/client.js) in the visitor's browser.
 //
-//   createUpgradeAnswer(root, {gear, records, trio, level, view, onView, words, clientPath, loadEngine, announce, onUpdated, reload, doc, win, pauseMs}) -> {send, halt} | null
+//   createUpgradeAnswer(root, {gear, records, trio, level, view, onView, words, clientPath, loadEngine, announce, onUpdated, reload, doc, win, pauseMs, top}) -> {send, halt} | null
+//
+// `top` is the highest tier of an item in the world of the release (the engine manifest's `topTier`, 10 when none is given): the Tier mode expander offers +0 to it, and a step that reaches a tier past
+// the motes' (+11) says what it needs besides copies, one Void Fragment of the Beyond (a raid drop), as the expander and the panel of the motes say it.
 //
 // `gear` is the gear input (createGearInput), `records` the item table's records (a Map from key to record), `trio` the trio's code ("pal-mnk-ber") and `level` the page's level.
 // `view()` gives the view the page shows, `{race, role, buffs, evidence, setup, weights, reincarnations?, backstab?}` (`reincarnations` is the count of a player who has reincarnated, left out for none; `backstab` is the requirement of a piercing weapon that the page's own kit was worked out for, left out for none: it is for the motes panel, which says it cannot offer the page's kit then, and no request of this code carries it, since the section's answers do not apply it; the setup is the one shown, never none; `weights` is the table of slider positions that
 // a request carries, `{multipliers: {group: position}}`, or nothing for the role's own: every request of the section has it), and `onView(callback)` tells the answer when the page
 // shows another one. `words` are the page's own words, which the page code hands over (this file may not import format.js: the page script imports it, and the build would then
-// load a chunk that the page and the section share with the page): `tierLabel`, `arrivalText` (the words for the tier an item arrives at), `reachText`, `fmtInt`, `fmtSigned`,
+// load a chunk that the page and the section share with the page): `tierLabel`, `arrivalText` (the words for the tier an item arrives at), `reachWords` (the words for a count of copies that reach a tier), `fmtInt`, `fmtSigned`,
 // `displayInt`, `emptyName` and `slotLabel(index)`, the name of a place of the kit as the page's kit table writes it. `clientPath` is the address of the client's code, as
 // engine-manifest.json names it; `loadEngine(url)` imports a module (the default is the browser's own import; tests give another). `announce(text)` is the page's live region. The
 // container is #upgrade-results, which the template writes empty; the section has no live region of its own, and what it says is said once through `announce`.
@@ -56,7 +59,7 @@
 
 import { sameOriginUrl } from "../engine/download.js";
 import { BEST_SETS, EVERY_SLOT, FARM_PATH, LIMITS, PROTOCOL_VERSION } from "../engine/protocol.js";
-import { MAX_DIFFICULTY, MAX_TIER, READY_TIER, costToReach } from "../engine/tiers.js";
+import { FRAGMENT_WORDS, MAX_DIFFICULTY, MOTE_TOP, READY_TIER, costToReach, topOf } from "../engine/tiers.js";
 import { createShare, slotsOfIdents } from "./share.js";
 import { sourceText } from "./source-text.js";
 
@@ -151,6 +154,7 @@ function spareText(entry, elsewhere) {
 
 export function createUpgradeAnswer(root, env) {
   const { gear, records, trio, level, view, onView, words, clientPath, announce, onUpdated, reload } = env;
+  const top = topOf(env.top); // (the highest tier of the world: 10 for a world that says none)
   /** Is the page a remote build's (the build marks the main element)? Its sentences name the calculation where the optimizer's name the optimizer. */
   const remote = () => doc.querySelector('[data-engine="remote"]') !== null;
   const onEquipKit = typeof env.onEquipKit === "function" ? env.onEquipKit : null; // told the kit of Equip now whenever it is drawn, and null when there is none (the section Effects to exalt matches a plan to it)
@@ -419,7 +423,7 @@ export function createUpgradeAnswer(root, env) {
       const ident = `${key}@${lower}`;
       if ((ctx.available.get(ident) ?? 0) - wornAfter(ident) - (ctx.offered.get(ident) ?? 0) <= 0) continue;
       try {
-        const copies = costToReach(records.get(key), lower, tier, { D }).copies_at_arrival;
+        const copies = costToReach(records.get(key), lower, tier, { D, top }).copies_at_arrival;
         if (copies > another) return "";
         ctx.offered.set(ident, (ctx.offered.get(ident) ?? 0) + 1); // (a spare is the copy of one line only)
         return `or upgrade your spare ${words.tierLabel(lower)} copy (${copies < another ? "cheaper" : "the same cost"})`;
@@ -469,11 +473,16 @@ export function createUpgradeAnswer(root, env) {
     return `${said.charAt(0).toLowerCase()}${said.slice(1)}: ${HASTE_WORDS}`;
   };
 
+  /**
+   * What a step costs, in the words of the page's rows (format.js `reachWords`: the step into +11 says its Void Fragment of the Beyond there and here), counted from the service's own cost, `copiesAtArrival`: for an
+   * upgrade it is the merging alone, for another copy it is the copy itself and the merging (1 more: what the offer of a spare copy compares with, and the rows' `copiesToReach`). Nothing for a step that costs
+   * nothing (the item arrives at the tier it is scored at).
+   */
   function costText(step, tier) {
     const cost = step.cost;
     if (cost === null) return "";
-    if (step.kind !== "upgrade") return words.reachText(tier - cost.potentials, tier);
-    return `${words.fmtInt(cost.copiesAtArrival)} ${plural(cost.copiesAtArrival, "copy", "copies")} to reach ${words.tierLabel(tier)}`;
+    if (step.kind === "upgrade") return words.reachWords(cost.copiesAtArrival, tier);
+    return cost.potentials === 0 ? "" : words.reachWords(cost.copiesAtArrival + 1, tier);
   }
 
   /**
@@ -760,7 +769,7 @@ export function createUpgradeAnswer(root, env) {
     const arrives = choice("arrives", "As it arrives");
     const fixed = choice("fixed", "Fixed");
     const drops = picker("upgrade-mode-d", "Drops arrive at", MAX_DIFFICULTY, MAX_DIFFICULTY, (n) => words.arrivalText(n));
-    const tier = picker("upgrade-mode-n", "Fixed at", MAX_TIER, READY_TIER, (n) => words.tierLabel(n));
+    const tier = picker("upgrade-mode-n", "Fixed at", top, READY_TIER, (n) => words.tierLabel(n));
     ready.input.checked = true;
     const fieldset = el(
       "fieldset",
@@ -768,7 +777,7 @@ export function createUpgradeAnswer(root, env) {
       el("legend", { text: "Which tier the additions are worked out at" }),
       el("div", { class: "mode-opt" }, ready.node, el("p", { class: "note", text: `Every addition is worked out at ${words.tierLabel(READY_TIER)}, as if you had brought it there. This is the default.` })),
       el("div", { class: "mode-opt" }, arrives.node, drops.node, el("p", { class: "note", text: `A drop is worked out at the tier of the instance it drops in, anything else at ${words.tierLabel(0)}.` })),
-      el("div", { class: "mode-opt" }, fixed.node, tier.node, el("p", { class: "note", text: "Every addition is worked out at that tier." })),
+      el("div", { class: "mode-opt" }, fixed.node, tier.node, el("p", { class: "note", text: top > MOTE_TOP ? `Every addition is worked out at that tier. ${FRAGMENT_WORDS}` : "Every addition is worked out at that tier." })),
     );
     fieldset.addEventListener("change", (event) => {
       if (event.target === drops.field) arrives.input.checked = true; // (a choice of the difficulty is a choice of the mode that uses it)

@@ -151,7 +151,7 @@ def test_the_named_cases_print_the_kit_place_by_place_with_the_checks(dirty, cap
 def test_the_named_cases_are_those_of_the_brief():
     labels = [label for label, _, _ in named.CASES]
     assert labels[:4] == ["SHD/WIZ/ENC", "WAR/SHM/ENC", "PAL/MNK/ENC tank", "RNG/SHM/CLR"]
-    assert named.TIERS == (4, 10)
+    assert named.TIERS == (4, 10, 11)  # (+4 and each tier a trio of the grid has in the live world after it)
     assert dict((label, roles) for label, _, roles in named.CASES)["PAL/MNK/ENC tank"] == ("tank",)
     trio = next(trio for label, trio, _ in named.CASES if label.startswith("a Ranger and two melee"))
     assert "RNG" in trio and sum(code in MELEE_CLASSES for code in trio) == 3

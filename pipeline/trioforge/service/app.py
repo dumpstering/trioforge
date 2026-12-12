@@ -157,6 +157,12 @@ def _error(code: str, field_name: str | None = None, message: str | None = None,
     return schema.STATUS[code], schema.encode({"error": {**body, **more}})
 
 
+def _said(refusal: RequestError) -> str | None:
+    """The message of a refusal that is sent back, or None for the fixed sentence of its code: a sentence about a tier (the kit's own for a bad kit, and one that names the top tier of the world: :data:`trioforge.service.schema.TIER_SENTENCES`)
+    holds a number and nothing the request said, and no other message of a request is sent back."""
+    return refusal.message if refusal.message in schema.TIER_SENTENCES else None
+
+
 def _reply(status: int, payload: bytes, **headers: str) -> Response:
     return Response(payload, status_code=status, media_type="application/json", headers={**HEADERS, **headers})
 
@@ -360,7 +366,7 @@ class _Service:
             await asyncio.to_thread(self.engine.validate, parsed)  # (the first call reads the catalog: not on the event loop)
             key = await asyncio.to_thread(self.engine.key_for, parsed)
         except RequestError as refusal:
-            return _reply(*_error(refusal.code, refusal.field))
+            return _reply(*_error(refusal.code, refusal.field, _said(refusal)))
         except engine_module.DataError:
             return _reply(*_error("internal"))
         flight = (key, parsed.budget_ms)
@@ -386,7 +392,7 @@ class _Service:
             parsed = schema.parse_kit_body(await _read(request, schema.MAX_BODY_BYTES, self.settings.read_timeout_s), motes=motes)
             await asyncio.to_thread(self.engine.validate, parsed)
         except RequestError as refusal:
-            return _reply(*_error(refusal.code, refusal.field, schema.KIT_WORDS if refusal.message == schema.KIT_WORDS else None))  # (the sentence of a bad kit is the kit's own; no other message of a request is sent back)
+            return _reply(*_error(refusal.code, refusal.field, _said(refusal)))  # (the sentence of a bad kit is the kit's own, and the one of a tier above the top of the world says that top; no other message of a request is sent back)
         except engine_module.DataError:
             return _reply(*_error("internal"))
         if self.pool is None:
@@ -423,7 +429,7 @@ class _Service:
             parsed = schema.parse_upgrade_body(await _read(request, schema.MAX_UPGRADE_BODY_BYTES, self.settings.read_timeout_s))
             await asyncio.to_thread(self.engine.validate, parsed)
         except RequestError as refusal:
-            return _reply(*_error(refusal.code, refusal.field))
+            return _reply(*_error(refusal.code, refusal.field, _said(refusal)))
         except engine_module.DataError:
             return _reply(*_error("internal"))
         if self.pool is None:

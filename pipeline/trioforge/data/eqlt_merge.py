@@ -1,7 +1,9 @@
 """Put the items of EQ Legends Tools into the catalog: override the wiki's copy, add what the wiki lacks.
 
-The maintainers decided on 2026-10-25 that https://eqlegendstools.com/zones/nektropos-castle/ is the source of truth
-for every item it lists. :func:`merge_eqlegendstools` takes the items the wiki pages gave (``wiki_items``, from
+The maintainers decided on 2026-10-25 that a zone page of that site, first https://eqlegendstools.com/zones/nektropos-castle/,
+is the source of truth for every item it lists, and on 2026-12-11 that the same holds for the zone pages of the expansion
+Rulers of Kunark: the zone pages we read are those of :data:`trioforge.sources.eqlegendstools.ZONES`.
+:func:`merge_eqlegendstools` takes the items the wiki pages gave (``wiki_items``, from
 :func:`trioforge.data.catalog.parse_pages`) and the pages of that site (:class:`trioforge.sources.eqlegendstools.EqltItem`)
 and returns the items of the catalog and a report.
 

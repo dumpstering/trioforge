@@ -613,7 +613,7 @@ def test_a_directory_must_hold_a_known_trio_slug(tmp_path):
         ("strict-own", lambda d: d.update(data_release={"tag": "data-2026-10-14"}), "data_release"),  # the old object
         ("strict-own", lambda d: d.update(items_keys=["key", "name"]), "items_keys"),
         ("strict-own", lambda d: d["items"][0].__setitem__(3, "loot"), "tier_rule"),
-        ("strict-own", lambda d: d["items"][0].__setitem__(4, 11), "arrival"),
+        ("strict-own", lambda d: d["items"][0].__setitem__(4, 12), "arrival"),
         ("strict-own", lambda d: d["items"][0].__setitem__(4, None), "arrival"),  # only a summoned item has none
         ("strict-own", lambda d: d["items"][0].__setitem__(4, "+0 to +4"), "arrival"),  # a whole tier, not a text
         ("strict-own", lambda d: d["items"][0].__setitem__(2, ["HAT"]), "slots"),
@@ -627,7 +627,7 @@ def test_a_directory_must_hold_a_known_trio_slug(tmp_path):
         ("strict-own", lambda d: d["kits"][0].__setitem__(0, 999), "range"),
         ("strict-own", lambda d: d["scenarios"][0].__setitem__(0, "HUMAN"), "race"),
         ("strict-own", lambda d: d["scenarios"][0].__setitem__(1, "healer"), "role"),
-        ("strict-own", lambda d: d["scenarios"][0].__setitem__(2, 11), "tier"),
+        ("strict-own", lambda d: d["scenarios"][0].__setitem__(2, 12), "tier"),
         ("strict-own", lambda d: d["scenarios"][0].__setitem__(3, "bow"), "setup"),
         ("strict-own", lambda d: d["scenarios"][0].__setitem__(4, 999), "kit"),
         ("strict-own", lambda d: d["scenarios"][0].__setitem__(5, "lots"), "value"),
@@ -734,7 +734,7 @@ def test_a_bad_runner_up_file_is_refused_with_the_file_and_field_named(broken_ru
 # The scope of a run is the tiers its shards record. The file of a role holds every tier of it: not one more, not one fewer, none twice.
 TIER_CHANGES = [
     (lambda d: d.update(tiers=[0, 4, 7, 10]), r"tiers\[2\]: \+7 is not a tier of the run"),  # a tier outside the scope ...
-    (lambda d: d.update(tiers=[0, 4, 10, 11]), r"tiers\[3\]: must be a whole number from 0 to 10"),  # ... or none at all
+    (lambda d: d.update(tiers=[0, 4, 10, 12]), r"tiers\[3\]: must be a whole number from 0 to 11"),  # ... or none at all
     (lambda d: d.update(tiers=[0, 10]), r"tiers: has no \+4, a tier of the run"),  # a tier of the scope missing from the file
     (lambda d: d.update(tiers=[]), r"tiers: has no \+0, a tier of the run"),
     (lambda d: d.update(tiers=[0, 4, 4, 10]), r"tiers: lists \+4 twice"),  # a tier twice
@@ -998,7 +998,7 @@ def test_the_tiers_of_a_trio_put_together_by_hand_from_files_of_other_tiers_are_
 # have, name one twice or out of order, or name one that no role has labels for. The writer lists the tiers it has labels for, so none of these is its.
 ROBUST_TIER_CHANGES = [
     (lambda d: d.update(tiers=[4, 7, 10]), r"robust\.json: tiers\[1\]: \+7 is not a tier of the run \(\+0, \+4, \+10\)$"),
-    (lambda d: d.update(tiers=[4, 10, 11]), r"robust\.json: tiers\[2\]: must be a whole number from 0 to 10$"),
+    (lambda d: d.update(tiers=[4, 10, 12]), r"robust\.json: tiers\[2\]: must be a whole number from 0 to 11$"),
     (lambda d: d.update(tiers=[4, 4, 10]), r"robust\.json: tiers: lists \+4 twice$"),
     (lambda d: d.update(tiers=[10, 4]), r"robust\.json: tiers: must be in ascending order$"),
     (lambda d: d.update(tiers=[0, 4, 10]), r"robust\.json: tiers: lists \+0, but no role has labels at \+0$"),  # a tier of the run, but not one of the seals

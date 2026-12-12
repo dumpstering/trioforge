@@ -39,7 +39,7 @@
 <h2>Other sources</h2>
 <ul>
 {% if manifest.eqlt %}
-<li><strong>{{ eqlt_name }}</strong> (<a href="{{ eqlt_site }}" rel="noopener noreferrer">eqlegendstools.com</a>): the source of the Nektropos Castle items. The stats, classes, effects and drop sources of the {{ manifest.eqlt|length }} items listed on its page <a href="{{ eqlt_site }}zones/nektropos-castle/" rel="noopener noreferrer">Nektropos Castle</a> are read from the item pages of that site, and they override the wiki's copy of an item the wiki also has. Each of those item pages says so and links the page it was read from. The credit goes to that site; its data is not covered by the wiki's CC BY-SA licence above.
+<li><strong>{{ eqlt_name }}</strong> (<a href="{{ eqlt_site }}" rel="noopener noreferrer">eqlegendstools.com</a>): the source of the items listed on its zone pages (<a href="{{ eqlt_site }}zones/nektropos-castle/" rel="noopener noreferrer">Nektropos Castle</a> and the zones of Rulers of Kunark). The stats, classes, effects and drop sources of the {{ manifest.eqlt|length }} items listed on those pages are read from the item pages of that site, and they override the wiki's copy of an item the wiki also has. Each of those item pages says so and links the page it was read from. The credit goes to that site; its data is not covered by the wiki's CC BY-SA licence above.
 {% if eqlt_rows %}<details class="expander" id="eqlt-box">
 <summary>Items read from {{ eqlt_name }} ({{ eqlt_rows|length }})</summary>
 <table class="revisions" id="eqlt-items">

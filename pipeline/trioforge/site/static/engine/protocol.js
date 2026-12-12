@@ -25,6 +25,10 @@
 // the manifest lists. Every field is checked against an allowlist, and every check returns a fresh copy of what it read (each field is read once), so what
 // was checked is what is sent.
 //
+// The tiers below are 0 to 10, the top of the world the browser engine works in, which is never taught another. A world whose items go higher (the highest tier of the engine
+// manifest, `top_tier`: 11 at most, tiers.js TIER_CEILING) is asked of the server, and its page gives that top as data: the third argument of `validateRequest` and the `top` of what
+// `validateFromWorker` is told to expect. Nothing is said, and a tier is 0 to 10, in every other use.
+//
 // A scenario request is of one of five modes, and of no other (any other is a bad request; there is no generic scenario shape and no list of candidates: the
 // worker makes the candidates from the tier mode, and the pool of a view from the tier). Every mode has the scenario `{race, role, buffs, evidence, setup, deity?}`, and
 // every mode but the best kit has the owned set `[[ident, count], ...]`: an ident is `<key>@<tier>` (the key has the form of the item table's keys, the tier is 0 to 10),
@@ -76,7 +80,7 @@
 // Data hygiene (spec 8.5): lookups go through Map or objects without a prototype; a key such as __proto__ is refused; the
 // walk over plain data keeps its own stack and counts its depth and its nodes, so no input can exhaust the call stack.
 
-import { isPlainObject } from "./plain.js";
+import { TIER_CEILING, isPlainObject } from "./plain.js";
 import { Rational, RationalError } from "./rational.js";
 
 export const PROTOCOL_VERSION = 1;
@@ -196,6 +200,13 @@ export const isSha256 = (value) => typeof value === "string" && SHA256_HEX.test(
 
 const isFiniteNumber = (value) => typeof value === "number" && Number.isFinite(value);
 const isWholeNumber = (value, low, high) => typeof value === "number" && Number.isInteger(value) && value >= low && value <= high;
+/** The highest tier of an item in the world the browser engine works in (tiers.js MAX_TIER, which a test holds this to): the top of a world that says none. */
+const MAX_TIER = 10;
+/** The top of a world as an argument: a whole number from MAX_TIER to the ceiling of any world (a fault of the caller when it is not one). */
+function topOf(top) {
+  if (!isWholeNumber(top, MAX_TIER, TIER_CEILING)) throw new RangeError(`the top of the world is a whole number from ${MAX_TIER} to ${TIER_CEILING}`);
+  return top;
+}
 
 function isControl(code) {
   return code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029;
@@ -350,8 +361,6 @@ const MODEL_KEYS = [
   "version", "sense", "const", "col_names", "col_lb", "col_ub", "integrality", "c", "row_names", "row_lb", "row_ub", "A", "item_cols", "buff_cols", "info",
 ]; // fmt: skip
 const MATRIX_KEYS = ["start", "index", "value"];
-/** The highest tier of an item column (MAX_TIER in milp_json.py). */
-const MAX_TIER = 10;
 
 /** Names of the columns or the rows: text, none empty, none twice. */
 function uniqueNames(value, length, what, fail) {
@@ -366,7 +375,7 @@ function uniqueNames(value, length, what, fail) {
 }
 
 /** The columns that count the copies of an item worn in a group: `[[column, group, key, tier], ...]`, no column twice. */
-function itemColumns(value, columns, fail) {
+function itemColumns(value, columns, fail, top) {
   const list = listOf(value, undefined, "the item columns", fail);
   if (list.length > columns) throw fail("the item columns name a column twice");
   const seen = new Set();
@@ -381,7 +390,7 @@ function itemColumns(value, columns, fail) {
     if (!isWholeNumber(column, 0, columns - 1)) throw fail("an item column names a column that does not exist");
     if (seen.has(column)) throw fail("the item columns name a column twice");
     seen.add(column);
-    if (!isWholeNumber(tier, 0, MAX_TIER)) throw fail(`an item column has a tier that is not a whole number from 0 to ${MAX_TIER}`);
+    if (!isWholeNumber(tier, 0, top)) throw fail(`an item column has a tier that is not a whole number from 0 to ${top}`);
     copy[i] = [column, labelText(group, "an item column's group", fail), labelText(key, "an item column's key", fail), tier];
   }
   return copy;
@@ -408,7 +417,7 @@ function buffColumns(value, columns, fail) {
 }
 
 /** The model, checked and copied: lengths that agree, a CSR matrix that is well formed (the column indices of a row rise), no yes/no column with a bound that is not whole. */
-function checkModel(raw) {
+function checkModel(raw, top) {
   const fail = badRequest;
   const given = new Map(plainEntries(raw, (detail) => fail(`the model ${detail}`)));
   for (const key of given.keys()) {
@@ -493,7 +502,7 @@ function checkModel(raw) {
     }
   }
   model.A = { start: copyStart, index: copyIndex, value: copyValue };
-  model.item_cols = itemColumns(given.get("item_cols"), columns, fail);
+  model.item_cols = itemColumns(given.get("item_cols"), columns, fail, top);
   model.buff_cols = buffColumns(given.get("buff_cols"), columns, fail);
   const info = given.get("info");
   if (!isPlainObject(info)) throw fail("the model's info must be a plain object");
@@ -545,13 +554,21 @@ const SHORT_NAME = /^[A-Za-z0-9][A-Za-z0-9 +._-]*$/;
 /** The key of an item of the table (the pattern of the catalog's schema and of site/data.py), and an ident: the key, @, and a tier from 0 to 10. */
 // (the key of the item table, items.js: a page id has no zero in front, so that w07 is not another way of writing w7)
 const ITEM_KEY = "(?:w[1-9][0-9]{0,14}|r[a-z0-9][a-z0-9-]{0,99})";
-const ITEM_IDENT = new RegExp(`^${ITEM_KEY}@(?:0|[1-9]|10)$`);
+const ITEM_IDENTS = new Map(); // by the top of the world: the ident of a world whose top is 10 ends in a tier from 0 to 10, and of one whose top is 11 in a tier from 0 to 11
+const identPattern = (top) => {
+  let pattern = ITEM_IDENTS.get(top);
+  if (pattern === undefined) {
+    pattern = new RegExp(`^${ITEM_KEY}@(?:0|[1-9]|1[0-${top - 10}])$`);
+    ITEM_IDENTS.set(top, pattern);
+  }
+  return pattern;
+};
 const MAX_IDENT_LENGTH = 110;
 /** The 22 places of a kit. */
 const KIT_PLACES = 22;
 
-/** Whether a value is an ident of an item at a tier, `key@tier`. */
-export const isItemIdent = (value) => typeof value === "string" && value.length <= MAX_IDENT_LENGTH && ITEM_IDENT.test(value);
+/** Whether a value is an ident of an item at a tier, `key@tier`, the tier from 0 to the top of the world (`top`, 10 unless given). */
+export const isItemIdent = (value, top = MAX_TIER) => typeof value === "string" && value.length <= MAX_IDENT_LENGTH && identPattern(topOf(top)).test(value);
 
 /**
  * The items of a list that is plain data: a list, within the length given, whose every entry is an own data property (a hole or an accessor is refused,
@@ -606,14 +623,14 @@ function checkScenario(raw) {
 }
 
 /** The owned set of a scenario request: `[[ident, count], ...]`, at most 1,000 entries, counts from 1 to 99, no ident twice. A fresh list of fresh pairs. */
-function checkOwned(raw) {
+function checkOwned(raw, top) {
   const entries = plainList(raw, "the owned set", LIMITS.maxOwnedEntries);
   const seen = new Set();
   return entries.map((entry) => {
     const pair = plainList(entry, "an owned entry", 2);
     if (pair.length !== 2) throw badRequest("an owned entry is an ident and a count");
     const [ident, count] = pair;
-    if (!isItemIdent(ident)) throw badRequest("an owned entry does not name an item by an ident of the form key@tier (a tier from 0 to 10)");
+    if (!isItemIdent(ident, top)) throw badRequest(`an owned entry does not name an item by an ident of the form key@tier (a tier from 0 to ${top})`);
     if (!isWholeNumber(count, 1, LIMITS.maxOwnedCount)) throw badRequest(`the count of an owned item is a whole number from 1 to ${LIMITS.maxOwnedCount}`);
     if (seen.has(ident)) throw badRequest("the owned set names an item twice");
     seen.add(ident);
@@ -625,7 +642,7 @@ function checkOwned(raw) {
  * The tier mode of a request: `{mode: "ready4"}`, `{mode: "arrives", D}` (D a whole number from 0 to 4) or `{mode: "fixed", N}` (N a whole number from 0 to 10),
  * exactly those fields. A fresh object.
  */
-function checkTierMode(raw) {
+function checkTierMode(raw, top) {
   const given = new Map(plainEntries(raw, (detail) => badRequest(`the tier mode ${detail}`)));
   const mode = given.get("mode");
   const field = mode === "arrives" ? "D" : mode === "fixed" ? "N" : undefined;
@@ -635,7 +652,7 @@ function checkTierMode(raw) {
   }
   const copy = { mode };
   if (field !== undefined) {
-    const highest = field === "D" ? MAX_DIFFICULTY : MAX_TIER;
+    const highest = field === "D" ? MAX_DIFFICULTY : top;
     if (!given.has(field)) throw badRequest(`the tier mode ${mode} has no ${field}`);
     if (!isWholeNumber(given.get(field), 0, highest)) throw badRequest(`the ${field} of the tier mode is a whole number from 0 to ${highest}`);
     copy[field] = given.get(field);
@@ -656,11 +673,11 @@ function checkK(value) {
 }
 
 /** The kit of an Every slot request: exactly 22 places, each an ident or empty. A fresh list. */
-function checkKit(raw) {
+function checkKit(raw, top) {
   const places = plainList(raw, "the kit", KIT_PLACES);
   if (places.length !== KIT_PLACES) throw badRequest(`the kit has ${KIT_PLACES} places`);
   for (const place of places) {
-    if (place !== null && !isItemIdent(place)) throw badRequest("a place of the kit is neither empty nor an item ident of the form key@tier");
+    if (place !== null && !isItemIdent(place, top)) throw badRequest("a place of the kit is neither empty nor an item ident of the form key@tier");
   }
   return places;
 }
@@ -681,9 +698,9 @@ function checkLimit(value) {
   return value;
 }
 
-/** The tier of the pool of a best kit: a whole number from 0 to 10. */
-function checkTier(value) {
-  if (!isWholeNumber(value, 0, MAX_TIER)) throw badRequest(`the tier is a whole number from 0 to ${MAX_TIER}`);
+/** The tier of the pool of a best kit: a whole number from 0 to the top of the world (10 unless given). */
+function checkTier(value, top) {
+  if (!isWholeNumber(value, 0, top)) throw badRequest(`the tier is a whole number from 0 to ${top}`);
   return value;
 }
 
@@ -778,10 +795,11 @@ export function checkAgainstManifest(request, manifest) {
 }
 
 /**
- * Check a request and return a copy of it. With the manifest, a scenario's trio and level must be listed in it. Throws a ProtocolError
- * with the code bad-request.
+ * Check a request and return a copy of it. With the manifest, a scenario's trio and level must be listed in it. `top` is the highest tier of the world the request is for (the
+ * manifest's `topTier`, 10 when none is given: the browser engine's, which is never taught another): a tier above it is refused. Throws a ProtocolError with the code bad-request.
  */
-export function validateRequest(raw, manifest) {
+export function validateRequest(raw, manifest, top = MAX_TIER) {
+  topOf(top); // (a top that is not one is a fault of the caller, not of the request)
   const given = new Map(plainEntries(raw, (detail) => badRequest(`the request ${detail}`)));
   if (given.get("v") !== PROTOCOL_VERSION) throw badRequest("the request is of another version");
   const kind = given.get("kind");
@@ -804,7 +822,7 @@ export function validateRequest(raw, manifest) {
   if (!isWholeNumber(budgetMs, 1, LIMITS.maxBudgetMs)) throw badRequest("the request's budget is not a whole number of milliseconds in range");
   const request = { v: PROTOCOL_VERSION, kind };
   if (kind === "model") {
-    request.model = checkModel(given.get("model"));
+    request.model = checkModel(given.get("model"), top);
   } else {
     const trio = given.get("trio");
     if (typeof trio !== "string" || !TRIO_CODE.test(trio)) throw badRequest("the request names no trio");
@@ -821,16 +839,16 @@ export function validateRequest(raw, manifest) {
     if (request.scenario.backstab !== undefined && !trio.split("-").includes("rog")) throw badRequest("a backstab weapon can only be asked for a trio with a Rogue: the piercing weapon counts for the Rogue's backstab"); // (the predicate is about the items a Rogue can use)
     if (given.has("weights")) request.weights = checkWeights(given.get("weights")); // (the same for every mode: only the fields that the mode allows got this far)
     if (mode === BEST_KIT) {
-      request.tier = checkTier(given.get("tier"));
+      request.tier = checkTier(given.get("tier"), top);
       if (given.has("options")) request.options = checkOptions(given.get("options"));
     } else {
-      request.owned = checkOwned(given.get("owned"));
+      request.owned = checkOwned(given.get("owned"), top);
     }
-    if (mode !== EQUIP_NOW && mode !== BEST_KIT) request.tierMode = checkTierMode(given.get("tierMode"));
+    if (mode !== EQUIP_NOW && mode !== BEST_KIT) request.tierMode = checkTierMode(given.get("tierMode"), top);
     if (mode === FARM_PATH) request.steps = checkSteps(given.get("steps"));
     if (mode === BEST_SETS) request.k = checkK(given.get("k"));
     if (mode === EVERY_SLOT) {
-      request.kit = checkKit(given.get("kit"));
+      request.kit = checkKit(given.get("kit"), top);
       request.buffs = checkBuffIds(given.get("buffs"));
       request.limit = given.has("limit") ? checkLimit(given.get("limit")) : DEFAULT_SWAPS;
     }
@@ -926,8 +944,10 @@ const nullOr = (value, test) => value === null || test(value);
 
 /** The most percent of haste a profile can assume (the caps are the cap of the level, 75 at level 50 and 100 from level 60, and 10 more with a Monk; 1,000 is the size of a total of the shards). */
 const MAX_HASTE = 1000;
-/** The most experience and the most copies that reaching a tier costs: 2^10 - 1 from +0 to +10. */
-const MAX_EXPERIENCE = 1023;
+/** The most experience and the most copies that reaching a tier costs: 2^top - 1 from +0 to the top of the world (1023 for a top of 10). */
+const maxExperience = (top) => 2 ** top - 1;
+/** The top of the world a reply is held to: what the expectation says (`expect.top`), 10 when it says none. */
+const topOfExpect = (expect) => topOf(expect.top ?? MAX_TIER);
 const KINDS = ["new", "copy", "upgrade"];
 /** The highest tier an item arrives at (no fresh drop has been seen above +4): the copies of a cost are counted from there at the lowest. */
 const MAX_ARRIVAL = 4;
@@ -978,7 +998,7 @@ function denseList(value, what, max) {
 }
 
 /** The 22 places of a kit as idents (or null for an empty place), or no kit at all; `worn` counts how many of each ident the kit wears. */
-function readKit(rawKit) {
+function readKit(rawKit, top) {
   if (rawKit === null) return { kit: null, worn: new Map() };
   if (!Array.isArray(rawKit) || rawKit.length !== KIT_PLACES) throw badReply(`the kit has ${KIT_PLACES} places, or is null`);
   const kit = new Array(KIT_PLACES);
@@ -987,7 +1007,7 @@ function readKit(rawKit) {
     const descriptor = Object.getOwnPropertyDescriptor(rawKit, place);
     if (descriptor === undefined || !("value" in descriptor)) throw badReply("the kit has a hole in it");
     const ident = descriptor.value;
-    if (ident !== null && !isItemIdent(ident)) throw badReply("the kit has a place that is neither empty nor an item ident");
+    if (ident !== null && !isItemIdent(ident, top)) throw badReply("the kit has a place that is neither empty nor an item ident");
     kit[place] = ident;
     if (ident !== null) worn.set(ident, (worn.get(ident) ?? 0) + 1);
   }
@@ -1053,7 +1073,7 @@ const readElapsed = (given) => {
  * What an answer is, whatever asked for it: `status`, `proven`, `label`, the `kit` (22 places, or none), its exact value `F` and its number `value`, the `buffs` and
  * the `hasteAssumed`, checked together. `available` (a Map from ident to count) says what the kit may wear; none says that nothing is checked of it here.
  */
-function readAnswer(given, available, wearMessage) {
+function readAnswer(given, available, wearMessage, top) {
   const status = given.get("status");
   if (!STATUSES.has(status)) throw badReply("the result has an unknown status");
   const proven = given.get("proven");
@@ -1061,7 +1081,7 @@ function readAnswer(given, available, wearMessage) {
   const label = given.get("label");
   if (label !== null && typeof label !== "string") throw badReply("the label is not text or null");
   // the kit: 22 places, each an ident or null, and no item worn more often than there are copies of it
-  const { kit, worn } = readKit(given.get("kit"));
+  const { kit, worn } = readKit(given.get("kit"), top);
   if (available !== undefined) checkWorn(worn, available, wearMessage);
   // the exact value as a reduced p/q text, and the number it rounds to
   const rawExact = given.get("F");
@@ -1095,7 +1115,7 @@ const answerFields = (answer) => ({
  * 2^N - 2^M, and `potentials` is N - M; the copies that arrive at +k (0 to 4) give 2^k each, so they are at most the experience and at least a sixteenth of it, rounded
  * up. An upgrade is made from the tier it names and always costs something.
  */
-function readCost(raw, tier, kind, sourceTier) {
+function readCost(raw, tier, kind, sourceTier, top) {
   if (raw === null) {
     if (kind === "upgrade") throw badReply("an upgrade has a cost");
     return null;
@@ -1104,7 +1124,7 @@ function readCost(raw, tier, kind, sourceTier) {
   const exp = given.get("exp");
   const copies = given.get("copiesAtArrival");
   const potentials = given.get("potentials");
-  if (!isWholeNumber(exp, 0, MAX_EXPERIENCE) || !isWholeNumber(copies, 0, MAX_EXPERIENCE) || !isWholeNumber(potentials, 0, tier)) throw badReply("a cost has numbers out of range");
+  if (!isWholeNumber(exp, 0, maxExperience(top)) || !isWholeNumber(copies, 0, maxExperience(top)) || !isWholeNumber(potentials, 0, tier)) throw badReply("a cost has numbers out of range");
   const from = tier - potentials;
   if (exp !== 2 ** tier - 2 ** from) throw badReply("the experience of a cost is not what reaching the tier needs");
   if (kind === "upgrade" ? from !== sourceTier : from > MAX_ARRIVAL) throw badReply("a cost is not counted from the tier the item is brought from");
@@ -1116,13 +1136,13 @@ function readCost(raw, tier, kind, sourceTier) {
  * What is acquired: an ident, its kind, the tier an upgrade is made from (null for the others) and what reaching the tier costs. When the tier mode of the request is known
  * (`tierMode`) the item is at the tier that mode gives: a candidate is read at that tier, and so is what is acquired.
  */
-function readAcquisition(ident, kind, sourceTier, cost, tierMode) {
-  if (!isItemIdent(ident)) throw badReply("an acquisition does not name an item by an ident of the form key@tier");
+function readAcquisition(ident, kind, sourceTier, cost, tierMode, top) {
+  if (!isItemIdent(ident, top)) throw badReply("an acquisition does not name an item by an ident of the form key@tier");
   if (!KINDS.includes(kind)) throw badReply("an acquisition is a new item, a copy or an upgrade");
   const { tier } = splitIdent(ident);
   if (tierMode !== undefined && !tierFits(tierMode, tier)) throw badReply("an acquisition is at a tier that the tier mode of the request does not give");
   if (kind === "upgrade" ? !isWholeNumber(sourceTier, 0, tier - 1) : sourceTier !== null) throw badReply("an upgrade is made from a tier below its own, and nothing else is");
-  return { ident, kind, sourceTier, cost: readCost(cost, tier, kind, sourceTier) };
+  return { ident, kind, sourceTier, cost: readCost(cost, tier, kind, sourceTier, top) };
 }
 
 /** The ident of the copy an upgrade is made from. */
@@ -1174,7 +1194,7 @@ function checkEquipNowReply(given, expect, idOf) {
   checkKeys(given, new Set(EQUIP_NOW_RESULT_KEYS), EQUIP_NOW_RESULT_KEYS, "the result");
   const id = idOf();
   if (given.get("mode") !== EQUIP_NOW || expect.kind !== "scenario" || expect.mode !== EQUIP_NOW) throw badReply("the result is not for an Equip now request");
-  const answer = readAnswer(given, ownedOf(expect.owned), "the kit wears an item that was not owned, or more of it than was owned");
+  const answer = readAnswer(given, ownedOf(expect.owned), "the kit wears an item that was not owned, or more of it than was owned", topOfExpect(expect));
   const elapsedMs = readElapsed(given);
   return { v: PROTOCOL_VERSION, type: "result", id, kind: "scenario", mode: EQUIP_NOW, ...answerFields(answer), elapsedMs };
 }
@@ -1201,15 +1221,15 @@ function checkStep(given, expect, idOf) {
   if (expect.kind !== "scenario" || expect.mode !== FARM_PATH) throw badReply("a step answers a farm path request");
   let message;
   if (index === 0) {
-    const answer = readAnswer(given, ownedOf(expect.owned), "the kit wears an item that was not owned, or more of it than was owned");
+    const answer = readAnswer(given, ownedOf(expect.owned), "the kit wears an item that was not owned, or more of it than was owned", topOfExpect(expect));
     message = { v: PROTOCOL_VERSION, type: "step", id, index, ...answerFields(answer) };
   } else {
     const found = given.get("found");
     if (typeof found !== "boolean") throw badReply("the step does not say whether it was found");
-    const answer = readAnswer(given, undefined, "");
+    const answer = readAnswer(given, undefined, "", topOfExpect(expect));
     if (found) {
       if (answer.kit === null) throw badReply("a step that was found has a kit");
-      const acquisition = readAcquisition(given.get("ident"), given.get("kind"), given.get("sourceTier"), given.get("cost"), expect.tierMode);
+      const acquisition = readAcquisition(given.get("ident"), given.get("kind"), given.get("sourceTier"), given.get("cost"), expect.tierMode, topOfExpect(expect));
       if (!answer.worn.has(acquisition.ident)) throw badReply("the kit does not wear the item that the step acquired");
       const gain = readExact(given.get("gain"), given.get("gainValue"), "the gain"); // (of any sign: the kit of a build that swings a weapon wears the best haste it can, whatever it costs)
       message = { v: PROTOCOL_VERSION, type: "step", id, index, found, ...acquisition, ...answerFields(answer), gain: gain.text, gainValue: gain.number };
@@ -1321,11 +1341,11 @@ function checkBestSetsReply(given, expect, idOf) {
   if (!BEST_SET_SIZES.includes(k) || (expect.k !== undefined && k !== expect.k)) throw badReply("the result is for another size of set than was asked for");
   const acquired = denseList(given.get("acquired"), "the additions", k).map((raw) => {
     const entry = exactFields(raw, ["ident", "kind", "sourceTier", "cost"], "an addition");
-    return readAcquisition(entry.get("ident"), entry.get("kind"), entry.get("sourceTier"), entry.get("cost"), expect.tierMode);
+    return readAcquisition(entry.get("ident"), entry.get("kind"), entry.get("sourceTier"), entry.get("cost"), expect.tierMode, topOfExpect(expect));
   });
   const owned = ownedOf(expect.owned);
   const available = owned === undefined ? undefined : afterAcquiring(owned, acquired);
-  const answer = readAnswer(given, available, KIT_WEAR_MESSAGE);
+  const answer = readAnswer(given, available, KIT_WEAR_MESSAGE, topOfExpect(expect));
   if (answer.kit !== null) {
     // the kit wears what the set acquires, as the kit of a step wears the item it acquired: one copy for each addition of an ident (the least a kit may wear of it)
     const additions = new Map();
@@ -1384,7 +1404,7 @@ function readRow(raw, at, limit, held) {
   const row = exactFields(raw, ["place", "index", "current", "swaps"], "a row");
   if (row.get("index") !== at || row.get("place") !== KIT_PLACE_NAMES[at]) throw badReply("the rows are not the places of a kit, in the order of a kit");
   const current = row.get("current");
-  if (current !== null && !isItemIdent(current)) throw badReply("the item worn in a place is an ident or nothing");
+  if (current !== null && !isItemIdent(current, held.top)) throw badReply("the item worn in a place is an ident or nothing");
   if (held.kit !== undefined && current !== held.kit[at]) throw badReply("the item worn in a place is not the one the request's kit has there");
   const swaps = [];
   const seen = new Set();
@@ -1394,7 +1414,7 @@ function readRow(raw, at, limit, held) {
     checkKeys(swap, SWAP_KEYS, ["ident", "delta", "deltaValue"], "a swap");
     if (swap.has("belowHaste") && swap.get("belowHaste") !== true) throw badReply("a swap that says it is below the best haste says it with true, and a swap that is not says nothing");
     const ident = swap.get("ident");
-    if (!isItemIdent(ident)) throw badReply("a swap does not name an item by an ident of the form key@tier");
+    if (!isItemIdent(ident, held.top)) throw badReply("a swap does not name an item by an ident of the form key@tier");
     if (ident === current || seen.has(ident)) throw badReply("a place offers an item once, and not the one worn in it");
     if (held.owned !== undefined && held.tierMode !== undefined && !tierFits(held.tierMode, splitIdent(ident).tier)) {
       if (!held.owned.has(ident)) throw badReply("a swap offers an item that the visitor does not own, at a tier that the tier mode of the request does not give");
@@ -1422,7 +1442,7 @@ function checkEverySlotReply(given, expect, idOf) {
   const raw = denseList(given.get("rows"), "the rows", KIT_PLACES);
   if (raw.length !== KIT_PLACES) throw badReply(`Every slot has ${KIT_PLACES} rows`);
   const limit = expect.limit === undefined ? LIMITS.maxSwaps : expect.limit;
-  const held = { kit: expect.kit, worn: Array.isArray(expect.kit) ? wornOf(expect.kit) : undefined, owned: ownedOf(expect.owned), tierMode: expect.tierMode };
+  const held = { kit: expect.kit, worn: Array.isArray(expect.kit) ? wornOf(expect.kit) : undefined, owned: ownedOf(expect.owned), tierMode: expect.tierMode, top: topOfExpect(expect) };
   const rows = raw.map((entry, at) => readRow(entry, at, limit, held));
   return { v: PROTOCOL_VERSION, type: "result", id, kind: "scenario", mode: EVERY_SLOT, rows, elapsedMs: readElapsed(given) };
 }
@@ -1453,7 +1473,7 @@ function checkBestKitReply(given, expect, idOf) {
   checkKeys(given, new Set([...EQUIP_NOW_RESULT_KEYS, "stats"]), EQUIP_NOW_RESULT_KEYS, "the result"); // (the answer to a best kit may say more than Equip now: the stats of a player who has reincarnated, and nothing else)
   const id = idOf();
   if (given.get("mode") !== BEST_KIT || expect.kind !== "scenario" || expect.mode !== BEST_KIT) throw badReply("the result is not for a best kit request");
-  const answer = readAnswer(given, undefined, "");
+  const answer = readAnswer(given, undefined, "", topOfExpect(expect));
   checkOneTier(answer.kit, expect.tier);
   const stats = given.has("stats") ? readStats(given.get("stats")) : null;
   const elapsedMs = readElapsed(given);

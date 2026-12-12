@@ -5,8 +5,8 @@
     python -m trioforge.precompute --trio pal-mnk-ber --out build/results [--seen PATH] [--processes N] [--limit K]
         [--tiers 0,4,10] [--races OGR,TRL] [--roles tank] [--evidence wiki] [--buffs own] [--no-robustness]
 
-:func:`run` is the same thing as a function. **The tiers are the scope of the run** (``--tiers``, default +0, +4 and +10, and every
-tier for the milestone trio PAL/MNK/BER: :func:`default_tiers`, in :mod:`trioforge.scope`): the grid of the run is every race, role, weapon setup,
+:func:`run` is the same thing as a function. **The tiers are the scope of the run** (``--tiers``, default +0, +4 and +10 (and the top tier, +11, where the rules of the
+world have one), and every tier for the milestone trio PAL/MNK/BER: :func:`default_tiers`, in :mod:`trioforge.scope`): the grid of the run is every race, role, weapon setup,
 evidence level and buff set at those tiers, the result files record them (``tiers``) and a run that has all of it is **not** partial. It must have
 +4, the tier of the default view (the run is refused without it), and an indexable build of the site holds each trio to the scope of a full run of
 it, so a run of other tiers makes a preview only. The other four lists
@@ -78,6 +78,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from trioforge import rules as rules_module
 from trioforge.model import tables as tables_module
 from trioforge.model import weapons as wp
 from trioforge.model.roles import ROLES, opening_role, roles_for
@@ -88,7 +89,7 @@ from trioforge.solver.solve import ExactnessError
 
 __all__ = ["GRID_TIERS", "MILESTONE_TRIO", "PrecomputeError", "RunSummary", "default_tiers", "grids", "layout_facts", "run"]
 
-ROBUST_TIERS = (4, 10)  # the tiers the robustness labels are made for
+ROBUST_TIERS = (4, 10)  # the tiers the robustness labels are made for (no seals at the top tier +11: the page says seals exist at some tiers only)
 DEFAULT_TIER = 4  # the default view: the trio's opening build (trioforge.model.roles.opening_role), this tier, the evidence level (default_evidence) and own buffs
 PROGRESS_SECONDS = 5.0  # the most often a progress line is given
 
@@ -154,12 +155,12 @@ def grids(
 ) -> tuple[list[grid.Scenario], list[grid.Scenario]]:
     """``(full, plan)``: the grid of the scope of a run, whole, and the grid it works.
 
-    ``tiers`` is the scope (:func:`default_tiers` when None): ``full`` is every race, role, weapon setup, evidence level and buff set at
+    ``tiers`` is the scope (:func:`default_tiers` for the top tier of ``rules`` when None): ``full`` is every race, role, weapon setup, evidence level and buff set at
     those tiers, and ``plan`` is the part of it that ``races``, ``roles``, ``evidence`` and ``buffs`` leave. A run is partial exactly when
     ``plan`` is less than ``full``. ``items`` is what :func:`trioforge.precompute.grid.scenarios` takes (the solve pools, which decide whether
     the shield setup is in the grid of an evidence level). A tier, race, role, evidence level or buff set that does not exist is a ``ValueError``."""
     codes = grid.parse_trio(trio)
-    scope = default_tiers(codes) if tiers is None else tuple(tiers)
+    scope = default_tiers(codes, rules_module.top_tier(rules)) if tiers is None else tuple(tiers)
     full = grid.scenarios(codes, tables, rules, tiers=scope, items=items)
     plan = grid.scenarios(codes, tables, rules, races=races, roles=roles, tiers=scope, evidence=evidence, buffs=buffs, items=items)
     return full, plan
@@ -336,7 +337,7 @@ def run(
     ``processes`` is the number of worker processes (1 works in this process; the default leaves one core free).
     ``catalog`` defaults to :func:`trioforge.precompute.grid.find_catalog`. ``limit`` works only the first chunks.
     ``canonical`` False uses the plain solve instead of the tie stage (faster, and not canonical). ``tiers`` is the scope of the run
-    (:func:`default_tiers` when None); ``races``, ``roles``, ``evidence`` and ``buffs`` narrow the grid of it (the result files are then
+    (:func:`default_tiers` for the top tier of the rules when None); ``races``, ``roles``, ``evidence`` and ``buffs`` narrow the grid of it (the result files are then
     marked ``partial``). ``robustness`` is a hook, ``False`` or None (look for the module). ``code_hash`` is the hash of the code the chunks are made under for a
     caller that has hashed the source files already (the release build does, once, at its start); None, as for the command line, hashes them now. ``procs`` False
     asks for a run with no weapon procs in the score (a test of something else); by default the run needs ``derived/client/effect-spells.json`` and stops, naming it, without it.

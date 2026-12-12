@@ -45,6 +45,19 @@ The model
   the largest absolute pool value over the range and ``B_c = max(0, -min pool_c)``, so that a pool that can fall
   below zero is worth exactly 0 while it is not selected (and its own value, negative or not, while it is).
 * **END** uses an auxiliary average of the four stats, each capped at 510 by its own variable.
+* **Heroic stats** (``ItemVec.heroic``, the Amplification of an item at the top tier; :mod:`trioforge.model.formulas` says what each is worth). The client reads a stat as ``E = min(total, cap) + heroic`` in every
+  term that reads it, so the argument of each curve of an attribute (the stamina curve of the hit points, the bands of the mana, the average of the endurance, the evasion, the attack and the dexterity) is the
+  expression ``E``: the capped total (the column ``cap.<STAT>`` and its row ``cap.<STAT>.max``, which the endurance average already has) plus a coefficient on each item column for its heroic points, with the stop of the
+  curve at the cap taken off (:func:`trioforge.model.formulas.open_curve`). Every such curve is exact with the segments it always had: the stamina curve is concave (a point a point, then half a point); the mana bands and
+  the endurance curve rise and fall as before, so they have the ordering binary they always have where the reach of the stat covers their kinks, and a wider reach (the heroic points a kit can hold) can bring a kink in
+  that was out of reach before. So **no new kind of binary is added** (the two sign binaries below are of the deficit kind: a binary that says a sum is below 0); what is added is the column of the capped stat for a stat that had none, a longer last segment, an ordering binary on a mana or endurance curve whose
+  reach now covers a kink, and the choice of the best two pools where the wider reach lets two pools swap order (``plan_top_pools``: a mixed WIS and INT trio, or pools of near factors); for an attribute that no item
+  gives heroic points the curve is the one it was. The flat terms the client adds besides are coefficients: 10 hit points (STA, once), 10 mana for every mana pool of the trio (WIS or INT, the stat of the pool), 10 times
+  the mean of the four stats for every END pool (one **integer column** ``heroic.end.q`` and its row ``heroic.end.floor``: the sum of the four heroic stats divided by 4 in whole numbers, toward zero, as the client and the
+  window do; a sum that can be on either side of 0 has one **binary** ``heroic.end.b`` and its row ``heroic.end.sign`` besides, so that -1 to -3 is 0), and for a heroic point of agility the term of the Evasion sum
+  (valued with the stance's share) and the avoidance, a whole number never below 0 and valued without the stance (an integer column ``heroic.avoid.v`` with ``10 v <= 3 heroic`` and, where the heroic agility of a kit can be below 0,
+  a binary ``heroic.avoid.c`` that holds it at 0 then). The sheet armor class takes ``E_AGI`` in its X, which is a coefficient of the item
+  columns in the two rows ``sheet.below`` and ``sheet.past`` and not only in the objective. An item with a heroic stat is refused under the legacy objective, which has no such term.
 * **Sheet AC**: ``a <= X`` and ``a <= rate X + (1 - rate) Y``, linear in the gear AC, the off-hand shield AC and the
   capped AGI; the Monk bonus (one binary per whole-stone bin of worn weight, exactly one active) and the Iksar
   constant sit on top of the cap or inside X, as the profile says.
@@ -101,7 +114,7 @@ levels of the truthful solve and their relaxations hold it. The ``bar`` is the h
 is ``haste.q`` and nothing else: the weights are no condition and enter it nowhere). With no ``bar`` the program is what it was, row for row.
 
 ``BuildOptions.mutation`` breaks the builder on purpose (a moved END knee, a dropped ordering binary, a missing
-haste clamp); the brute-force suite must fail on each (``test_milp_bruteforce.py``). It is never set in production.
+haste clamp, and :data:`HEROIC_MUTATIONS`: a heroic term left out); the brute-force suite must fail on each (``test_milp_bruteforce.py``, ``test_heroic_milp.py``). It is never set in production.
 
 ``BuildOptions.legacy`` (``formulas.LegacyTerms``) switches the objective to the legacy one, for the private regression
 of an old profile (``trioforge.solver.compat``); without it nothing above changes. HP, mana and END are then flat (the
@@ -126,11 +139,12 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from trioforge import rules as rules_module
 from trioforge.classes import CLASS_CODES
 from trioforge.model import formulas as fm
 from trioforge.model import weapons as wp
 from trioforge.model.buffs import Buff, BuffSet
-from trioforge.model.items import SLOT_GROUPS, ItemVec
+from trioforge.model.items import HEROIC_AGI_AVOIDANCE, HEROIC_AGI_EVASION, HEROIC_AVOIDANCE_LIMIT, HEROIC_KEYS, HEROIC_POOL_POINTS, SLOT_GROUPS, ItemVec
 from trioforge.model.procs import PER_MINUTE_TO_INDEX, ProcTable
 from trioforge.solver._highs import run_arrays
 
@@ -160,7 +174,13 @@ SETUPS = (None, "1h-shield", "2h", "dw", "stick", "ranged")
 #: the groups whose items the weapons module is asked about (the two hands, and the range place for the bow setup)
 WEAPON_GROUPS = ("PRIMARY", "SECONDARY", "RANGE")
 ANY_RULES = ("all", "explicit")
-MUTATIONS = (None, "end_knee_101", "drop_ordering_binary", "skip_haste_clamp")
+#: the heroic terms a mutation can leave out: the flat points of each pool, the flat terms of the Evasion, the agility in the sheet armor class, the heroic points in the argument of every curve (``skip_heroic_curves``) or of
+#: one stat's curve, and in the endurance average
+HEROIC_MUTATIONS = (
+    "skip_heroic_hp", "skip_heroic_mana", "skip_heroic_end", "skip_heroic_evasion", "skip_heroic_sheet", "skip_heroic_curves", "skip_heroic_end_average", "skip_heroic_end_sign", "skip_heroic_avoidance_exact",
+    "skip_heroic_curve_STA", "skip_heroic_curve_WIS", "skip_heroic_curve_INT", "skip_heroic_curve_STR", "skip_heroic_curve_AGI", "skip_heroic_curve_DEX",
+)
+MUTATIONS = (None, "end_knee_101", "drop_ordering_binary", "skip_haste_clamp", *HEROIC_MUTATIONS)
 ATTRIBUTES = fm.ATTRIBUTES
 FLATS = ("HP", "MANA", "END", "ATK", "HPREG", "MANAREG", "ENDREG")
 SCHOOLS = fm.SCHOOLS
@@ -189,7 +209,7 @@ class Csr(NamedTuple):
     shape: tuple[int, int]
 
 
-_IDENT = re.compile(r"[^@]+@(10|[0-9])")
+_IDENT = re.compile(r"[^@]+@(0|[1-9][0-9]*)")  # (the tier has no zero in front; it is held to the ceiling below)
 
 
 def ident(key: str, tier: int) -> str:
@@ -198,8 +218,11 @@ def ident(key: str, tier: int) -> str:
 
 
 def _parse_ident(name: Any, what: str) -> tuple[str, int]:
-    if type(name) is not str or not _IDENT.fullmatch(name):
-        raise ValueError(f"{what}: {name!r} is not an item ident (key@tier, with a tier from 0 to 10)")
+    """The key and the tier of an owned-item ident. The tier is held to the ceiling of a tier in any world (:data:`trioforge.rules.TOP_TIER_CEILING`, the top tier of the live rules): the options carry no rules, and an item of a tier
+    the world does not have is never made (:func:`trioforge.model.items.at_tier` refuses it), so no pool holds an ident that the world's top would have refused."""
+    found = _IDENT.fullmatch(name) if type(name) is str else None
+    if found is None or int(found.group(1)) > rules_module.TOP_TIER_CEILING:
+        raise ValueError(f"{what}: {name!r} is not an item ident (key@tier, with a tier from 0 to {rules_module.TOP_TIER_CEILING})")
     key, _, tier = name.rpartition("@")
     return key, int(tier)
 
@@ -718,6 +741,11 @@ class _Builder:
             for stat in item.stats:
                 if stat not in fm.ITEM_STATS:
                     raise ValueError(f"item {item.key}: unknown stat {stat!r}")
+            for stat in item.heroic:
+                if stat not in HEROIC_KEYS:
+                    raise ValueError(f"item {item.key}: unknown heroic stat {stat!r} (use {' '.join(HEROIC_KEYS)})")
+            if any(item.heroic.values()) and self.legacy is not None:
+                raise ValueError(f"item {item.key}: the legacy terms have no heroic stats")
             for school in item.sv:
                 if school not in SCHOOLS and school != "CORRUPTION":
                     raise ValueError(f"item {item.key}: unknown resist {school!r}")
@@ -960,6 +988,13 @@ class _Builder:
             self._cache[key] = Lin(ZERO, terms)
         return self._cache[key]
 
+    def _heroic(self, name: str) -> Lin:
+        """The heroic points of an attribute of the worn items, with no constant: a term for each item column that has some."""
+        key = ("heroic", name)
+        if key not in self._cache:
+            self._cache[key] = Lin(ZERO, {col: item.heroic[name] for col, _, item in self.item_cols if item.heroic.get(name)})
+        return self._cache[key]
+
     def _buffpart(self, name: str) -> Lin:
         """The buffs' part of a quantity: the always-on constant and one term per optional buff."""
         key = ("buff", name)
@@ -1077,7 +1112,11 @@ class _Builder:
         return Fraction(fm.stat_cap_at(self.p.reincarnations))
 
     def _stat_curve(self, name: str, breaks: Sequence[Any], slopes: Sequence[Any], label: str) -> Conv:
-        """The curve of an attribute that stops at the cap (``fm.lift_curve``: the stop is at the profile's cap, and a profile that has reincarnated goes on past it at a fifth of its last slope)."""
+        """The curve of an attribute that stops at the cap (``fm.lift_curve``: the stop is at the profile's cap, and a profile that has reincarnated goes on past it at a fifth of its last slope). When some item has heroic
+        points of the attribute the curve is laid out over what the client reads, ``E``: the capped (and counted) total plus the heroic points, with the stop at the cap taken off (``fm.open_curve``)."""
+        heroic = self._heroic(name)
+        if heroic.terms and self.opts.mutation not in ("skip_heroic_curves", f"skip_heroic_curve_{name}"):
+            return self._curve(self._counted(name).plus(heroic), *fm.open_curve(breaks, slopes), label)
         lifted_breaks, lifted_slopes = fm.lift_curve(breaks, slopes, self.p.reincarnations)
         return self._curve(self._total(name), lifted_breaks, lifted_slopes, label)
 
@@ -1152,6 +1191,8 @@ class _Builder:
         self._add_lin(self._total("HP"), w)
         if self.legacy is not None:  # flat: the old profile's curves carry the pools
             return
+        if self.opts.mutation != "skip_heroic_hp":
+            self._add_lin(self._heroic("STA"), w * HEROIC_POOL_POINTS)  # (10 hit points a point of heroic stamina, once)
         sta = self._stat_curve("STA", fm.STA_CURVE[0], fm.STA_CURVE[1], "curve.HP.sta")
         specs = [(q.cls, fm.HP_POOL_CONSTANT + q.base, q.fac, sta) for q in self.p.pools["HP"]]
         self._pool_family("HP", specs, w)
@@ -1169,6 +1210,9 @@ class _Builder:
             return
         breaks, slopes = fm.MANA_BANDS if self.p.bands is None else (self.p.bands["breaks"], self.p.bands["slopes"])
         self._add_lin(self._total("MANA"), w)
+        for q in pools:  # (10 mana a point of the heroic WIS or INT a pool reads, for every mana pool of the trio)
+            if self.opts.mutation != "skip_heroic_mana":
+                self._add_lin(self._heroic(q.stat), w * HEROIC_POOL_POINTS)
         convs: dict[str, Conv] = {}
         specs = []
         for q in pools:
@@ -1184,13 +1228,67 @@ class _Builder:
         self._add_lin(self._total("END"), w)
         if self.legacy is not None:  # flat: the old profile's curves carry the pools
             return
+        if self.opts.mutation != "skip_heroic_end":
+            self._heroic_end_points(w)
         average = Lin()
         for stat in ("STR", "STA", "DEX", "AGI"):
             average = average.plus(self._counted(stat), Fraction(1, 4))
+            if self.opts.mutation not in ("skip_heroic_curves", "skip_heroic_end_average"):
+                average = average.plus(self._heroic(stat), Fraction(1, 4))  # (each stat of the average is E: with its heroic points)
         breaks = (101, 201) if self.opts.mutation == "end_knee_101" else fm.END_BREAKS
         conv = self._curve(average, breaks, fm.END_SLOPES, "curve.END.avg")
         specs = [(q.cls, q.base, q.fac, conv) for q in self.p.pools["END"]]
         self._pool_family("END", specs, w)
+
+    def _heroic_end_points(self, w: Fraction) -> None:
+        """10 endurance for every END pool times the mean of the four heroic stats, the sum divided by 4 in whole numbers as the client divides (toward zero) and the window prints. ``q`` is an integer column that the
+        objective (a weight of at least 0 on it) pushes up to ``trunc(sum / 4)``: for a sum that cannot be below 0 it is the floor, ``4 q <= sum``; for one that cannot be above 0 it is the ceiling, ``4 q <= sum + 3``; and
+        for one that can be either, a binary ``b`` (sign: 1 only if the sum is below 0, the row ``sum + (hi + 1) b <= hi``) turns the second on, ``4 q <= sum + 3 b``, so that a sum of -1 to -3 is 0 and not -1 (a binary
+        counted among the ``deficit`` ones: it says that a total is below 0). None of it for a pool whose items have no such heroic point."""
+        total = Lin()
+        for stat in ("STR", "STA", "DEX", "AGI"):
+            total = total.plus(self._heroic(stat))
+        if not total.terms:
+            return
+        lo, hi = self._range(total)
+        floor_only = self.opts.mutation == "skip_heroic_end_sign"  # (a test hook: the floor for every sum, which a negative sum shows)
+        q = self._new("heroic.end.q", math.floor(lo / 4), math.trunc(hi / 4), integer=True)  # (the rows say which whole number it is: the floor of the sum over 4, or toward zero for a sum below 0)
+        row = {q: 4, **{col: -coef for col, coef in total.terms.items()}}
+        if lo >= 0 or floor_only:
+            self._row("heroic.end.floor", row, None, 0)
+        elif hi <= 0:
+            self._row("heroic.end.floor", row, None, 3)
+        else:
+            b = self._new("heroic.end.b", 0, 1, integer=True)
+            self.info["binaries"]["deficit"] += 1
+            self._row("heroic.end.floor", {**row, b: -3}, None, 0)
+            self._row("heroic.end.sign", {**{col: coef for col, coef in total.terms.items()}, b: hi + 1}, None, hi)
+            self._row("heroic.end.worn", {b: 1, **{col: -1 for col, coef in total.terms.items() if coef < 0}}, None, 0)  # (the sum is below 0 only with an item that has a negative one: a tight row, so that no branch is made on b while none is worn)
+        self._add_obj(q, w * HEROIC_POOL_POINTS * len(self.p.pools["END"]))
+        self.info["heroic_end_floor"] = True
+
+    def _heroic_avoidance(self, w: Fraction) -> None:
+        """The item avoidance the client makes of heroic AGI, a whole number that is never below 0 (``fm.heroic_avoidance``: ``min(max(heroic, 0), 1000) x 3 / 10`` floored), valued at the AC weight, with the stance leaving
+        it. ``v`` is an integer column with ``10 v <= 3 heroic``; where the heroic agility of a kit can be below 0 a binary ``c`` (1 only if it is not) holds ``v`` at 0 then, ``10 v - 3 heroic + 3 L c <= 3 L`` with ``L`` the
+        most it can be below 0, and ``v <= U c``. None of it for a pool in which no item has heroic agility."""
+        heroic = self._heroic("AGI")
+        if not heroic.terms:
+            return
+        lo, hi = self._range(heroic)
+        top = min(math.floor(hi * HEROIC_AGI_AVOIDANCE), math.floor(HEROIC_AVOIDANCE_LIMIT * HEROIC_AGI_AVOIDANCE))
+        if top <= 0:
+            return
+        v = self._new("heroic.avoid.v", 0, top, integer=True)
+        scaled = {col: -3 * coef for col, coef in heroic.terms.items()}
+        if lo >= 0:
+            self._row("heroic.avoid.floor", {v: 10, **scaled}, None, 0)
+        else:
+            c = self._new("heroic.avoid.c", 0, 1, integer=True)
+            self.info["binaries"]["deficit"] += 1
+            below = -lo
+            self._row("heroic.avoid.floor", {v: 10, c: 3 * below, **scaled}, None, 3 * below)
+            self._row("heroic.avoid.zero", {v: 1, c: -top}, None, 0)
+        self._add_obj(v, w)
 
     # -- armor class, attack, dexterity, charisma ------------------------------------------------------------------
 
@@ -1266,6 +1364,8 @@ class _Builder:
         )
         if agi_share:
             x = x.plus(self._counted("AGI"), Fraction(1, fm.SHEET_AGI_DIV) * agi_share)
+            if self.opts.mutation != "skip_heroic_sheet":
+                x = x.plus(self._heroic("AGI"), Fraction(1, fm.SHEET_AGI_DIV) * agi_share)
         x = x.plus(inside)
         cap, rate = Fraction(p.softcap[0]), Fraction(p.softcap[1])
         floor = math.floor(cap * (100 + Fraction(p.cs_pct) + Fraction(p.pe_pct)) / 100)
@@ -1274,6 +1374,12 @@ class _Builder:
         if agi_share:
             evasion = self._stat_curve("AGI", (fm.STAT_CAP,), (1, 0), "curve.AC.agi")
             self._add_lin(evasion.lin, w * fm.AGI_TO_AC * agi_share)
+        if self.opts.mutation != "skip_heroic_evasion":
+            self._add_lin(self._heroic("AGI"), w * HEROIC_AGI_EVASION * agi_share)
+            if self.opts.mutation == "skip_heroic_avoidance_exact":  # (a test hook: the avoidance as a plain 0.3 a point, below 0 as well)
+                self._add_lin(self._heroic("AGI"), w * HEROIC_AGI_AVOIDANCE)
+            else:
+                self._heroic_avoidance(w)  # (what a heroic point of agility adds to the Evasion besides the agility it counts as: the term of the sum, which the stance drops, and the avoidance, which it leaves)
 
     def _term_atk(self) -> None:
         w = self._weight("ATK")

@@ -51,7 +51,9 @@ A strict document holds a rule for every row of ``rules/levels.json`` and the lo
 answer for one that is not there; a document that is not strict is not held to it (the frozen level-50 file lacks the rules added since). ``weapons.listed_bonus`` is a truth value in a strict document and is never held
 by one that is not, which is read as "a listed bonus counts" (:func:`listed_bonus_counts`); ``haste.wear_best`` is a truth value in a strict document, never held by one that is not, which is read as "off"
 (:func:`wears_best_haste`); ``level.spell_knowledge`` is the learn limit of a strict document, and a document that is not strict without it knows the spells of
-its own level (:func:`learn_limit`).
+its own level (:func:`learn_limit`); ``tier.top`` is the highest tier of an item in the world of the document, held by a strict document, and a document that is not strict without it tops out at 10
+(:func:`top_tier`; the loader refuses a value that is not a whole number from 10 to :data:`TOP_TIER_CEILING`); ``tier.amplification`` is the slot that top tier opens, an object of five terms the loader
+checks (its tier is the document's top tier), and a document without it has no such slot (:func:`amplification`).
 
 It also keeps superseded rules out of :meth:`Rules.get`, :meth:`Rules.seal` and
 :meth:`Rules.sources`.
@@ -74,7 +76,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 __all__ = [
-    "CLASSES", "DEFAULT_LEVEL", "LEVELS_PATH", "LEVELS_SCHEMA_PATH", "LISTED_BONUS", "RULES_PATH", "SCHEMA_PATH", "WEAR_BEST_HASTE", "Rules", "RulesError", "RulesLevelError", "learn_limit", "listed_bonus_counts", "load", "load_classes", "wears_best_haste", "world_difference",
+    "AMPLIFICATION", "AMPLIFICATION_STAT_KEYS", "CLASSES", "DEFAULT_LEVEL", "DEFAULT_TOP_TIER", "LEVELS_PATH", "LEVELS_SCHEMA_PATH", "LISTED_BONUS", "RULES_PATH", "SCHEMA_PATH", "TOP_TIER", "TOP_TIER_CEILING", "WEAR_BEST_HASTE", "Rules", "RulesError", "RulesLevelError", "amplification", "learn_limit", "listed_bonus_counts", "load", "load_classes", "top_tier", "wears_best_haste", "world_difference",
 ]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -93,6 +95,20 @@ PER_LEVEL = "per-level"
 LISTED_BONUS = "weapons.listed_bonus"
 #: the rule that says whether a kit for a build that swings a weapon must wear the highest worn haste it can use (see :func:`wears_best_haste`)
 WEAR_BEST_HASTE = "haste.wear_best"
+
+#: the rule that says the highest tier an item reaches in the world of a document (see :func:`top_tier`), and the rule of the slot that tier opens (see :func:`amplification`)
+TOP_TIER = "tier.top"
+AMPLIFICATION = "tier.amplification"
+#: the highest tier a document may hold as its top: the game's tier table and its slot test reach 11 (the formats of the browser's side take the same ceiling)
+TOP_TIER_CEILING = 11
+#: the top tier of a document that is not strict and holds no ``tier.top``: the tier the game had before the rule (the item model's ``MAX_TIER``, which a test ties to this)
+DEFAULT_TOP_TIER = 10
+#: the stats the amplification may name: the six attributes that have a heroic form in the item model (``trioforge.model.items.HEROIC_KEYS``, which a test ties to this). The client's own getter adds a fifth of every field
+#: of the donor to the same field of the host, but the model counts only the heroic stats, so a rule that named another stat (armor class, hit points, mana, endurance, attack) would be one the model does not implement:
+#: the loader refuses it and no reader has to
+AMPLIFICATION_STAT_KEYS = ("STR", "STA", "AGI", "DEX", "WIS", "INT")
+#: the five terms of the value of ``tier.amplification``, in the order the live document writes them
+_AMPLIFICATION_TERMS = ("tier", "divisor", "stats", "haste", "damage")
 
 #: what the earlier rule of reading takes for a read that names no level, and the highest level a document read by that rule may be for
 DEFAULT_LEVEL = 50
@@ -385,6 +401,25 @@ def learn_limit(rules: "Rules", level: int | None = None) -> int:
     return min(rules.get("level.spell_knowledge"), level)
 
 
+def top_tier(rules: "Rules") -> int:
+    """The highest tier an item reaches in the world of ``rules``: the rule ``tier.top`` of a strict document (the loader refuses one that does not hold it, and one whose value is not a whole number from 10 to
+    :data:`TOP_TIER_CEILING`), and 10 for a document that is not strict and holds none (the tier the game had before the rule, which the frozen level-50 world keeps). A strict document never falls back: a read of the
+    rule that finds none, or finds it superseded, raises. The item model's own ``MAX_TIER`` stays 10, as the top of a document that does not say."""
+    if not rules.strict and not rules.has("tier.top"):
+        return DEFAULT_TOP_TIER
+    return rules.get("tier.top")
+
+
+def amplification(rules: "Rules") -> dict[str, Any] | None:
+    """The slot that the top tier of ``rules`` opens, or None when the document has no such rule (the frozen level-50 world has none, and a retired rule is no slot). A dict of five terms, a copy the caller may change:
+    ``tier`` (the tier that opens the slot: the document's top tier), ``divisor`` (the item's own exaltation adds the untiered value of each of its ``stats`` divided by this, as heroic stats), ``stats`` (a list of the six
+    attributes that have a heroic form, never charisma), ``haste`` (an **amount** of worn haste the slot adds to an item with haste) and ``damage`` (a **divisor**, not an amount: the untiered damage of a weapon over it, rounded half up,
+    is added to the weapon's damage; the client's term for an item that is its own donor is the damage over 5), the last two held at 0 (nothing added) until they are read in the game. The loader refuses a value of another shape."""
+    if not rules.has("tier.amplification"):
+        return None
+    return rules.get("tier.amplification")
+
+
 def world_difference(mine: "Rules", theirs: "Rules") -> tuple[str, Any, Any] | None:
     """What makes two rules documents two worlds, or None when they are one: ``(what, mine, theirs)`` for the first of the level (``level.current``) and the reading (``"strict"`` or ``"not strict"``) that differ.
     The loader of a document that is not strict answers any level, because the fixture generators of the frozen level-50 world need that; a production command that pairs two documents (a rules file with the rules of
@@ -424,6 +459,7 @@ def _problems(data: Any, table: Mapping[str, str] | None = None) -> list[str]:
     problems.extend(_strict_problems(data))
     problems.extend(_curve_problems(data))
     problems.extend(_level_problems(data, load_classes() if table is None else table))
+    problems.extend(_tier_problems(data))
     # A malformed date breaks both the 'pattern' and the 'format' keyword of the schema.
     return list(dict.fromkeys(problems))
 
@@ -501,6 +537,77 @@ def _level_problems(data: Any, table: Mapping[str, str]) -> list[str]:
                     f"rules[{index}] {rule['id']!r}: has alternatives, but is a per-level rule: an alternative of such a rule would have to say its level, and none is supported "
                     "(the alternatives of a rule are read with no level)"
                 )
+    return problems
+
+
+def _is_whole(value: Any) -> bool:
+    """A whole number as JSON writes one: an integer that is no truth value (5.0, '5' and true are not)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _tier_problems(data: Any) -> list[str]:
+    """What the two rules of the top tier ask of a document, strict or not: ``tier.top`` is a whole number from :data:`DEFAULT_TOP_TIER` to :data:`TOP_TIER_CEILING`; ``tier.amplification`` is an object of exactly the five
+    terms of :data:`_AMPLIFICATION_TERMS`, its ``tier`` equal to the top tier of the document (the value of ``tier.top``, or 10 in a document that is not strict and holds none), its ``divisor`` a positive whole number, its
+    ``stats`` a list of distinct stats of :data:`AMPLIFICATION_STAT_KEYS` (the six heroic attributes: no charisma, no plain stat), its ``haste`` (an amount) and ``damage`` (a divisor) whole numbers from 0; and neither rule has ``levels`` in a document that is not strict (a read with no level takes the entry for
+    level 50, which none of these checks would have seen; a strict document refuses ``levels`` on a rule that is not per-level already). A rule that is superseded is history and is not held to any of it. Malformed shapes are skipped here; the schema reports them."""
+    rules = data.get("rules") if isinstance(data, dict) else None
+    if not isinstance(rules, list):
+        return []
+    strict = data.get("strict_levels") is True
+    problems: list[str] = []
+    live: dict[str, Any] = {}  # the rules of these two ids that are not superseded
+    for index, rule in enumerate(rules):
+        if not isinstance(rule, dict) or rule.get("id") not in (TOP_TIER, AMPLIFICATION):
+            continue
+        if not strict and "levels" in rule:
+            problems.append(f"{_label(data, ('rules', index))}: has levels, but the top tier and the slot it opens are the same at any level (a read with no level takes the entry for level {DEFAULT_LEVEL}, which no check of the value sees)")
+        if rule.get("status") != "superseded":
+            live[rule["id"]] = rule
+    top: int | None = None if strict else DEFAULT_TOP_TIER  # what top_tier answers for this document; None where it cannot be told
+    if TOP_TIER in live:
+        value = live[TOP_TIER].get("value")
+        if _is_whole(value) and DEFAULT_TOP_TIER <= value <= TOP_TIER_CEILING:
+            top = value
+        else:
+            top = None
+            problems.append(f"{TOP_TIER} is {value!r}: the highest tier of an item is a whole number from {DEFAULT_TOP_TIER} to {TOP_TIER_CEILING}")
+    if AMPLIFICATION in live:
+        problems.extend(_amplification_problems(live[AMPLIFICATION].get("value"), top))
+    return problems
+
+
+def _amplification_problems(value: Any, top: int | None) -> list[str]:
+    """What is wrong with the value of ``tier.amplification``; ``top`` is the top tier of the document, or None where it cannot be told (then the tier is held to be a whole number and no more)."""
+    head = AMPLIFICATION
+    if not isinstance(value, dict):
+        return [f"{head} is {value!r}: it is an object of the terms {', '.join(_AMPLIFICATION_TERMS)}"]
+    problems = [f"{head} lacks the term {term!r}" for term in _AMPLIFICATION_TERMS if term not in value]
+    problems.extend(f"{head} has the term {str(term)!r}, which is not one of {', '.join(_AMPLIFICATION_TERMS)}" for term in value if term not in _AMPLIFICATION_TERMS)
+    tier = value.get("tier")
+    if "tier" in value:
+        if not _is_whole(tier):
+            problems.append(f"{head}: tier is {tier!r}, a whole number (the tier that opens the slot)")
+        elif top is not None and tier != top:
+            problems.append(f"{head}: tier is {tier}, not the top tier of the document, {top} (the slot is the one the top tier opens)")
+    divisor = value.get("divisor")
+    if "divisor" in value and not (_is_whole(divisor) and divisor > 0):
+        problems.append(f"{head}: divisor is {divisor!r}, a positive whole number (the item's own stats are divided by it)")
+    stats = value.get("stats")
+    if "stats" in value:
+        if not isinstance(stats, list):
+            problems.append(f"{head}: stats is {stats!r}, a list of item stats")
+        else:
+            for key in stats:
+                if not isinstance(key, str) or key not in AMPLIFICATION_STAT_KEYS:
+                    note = "no heroic stat is charisma" if key == "CHA" else f"a stat with a heroic form: {', '.join(AMPLIFICATION_STAT_KEYS)}"
+                    problems.append(f"{head}: stats names {key!r}, which is not allowed ({note})")
+            repeated = sorted({key for key in stats if isinstance(key, str) and stats.count(key) > 1})
+            if repeated:
+                problems.append(f"{head}: stats names {', '.join(repeated)} more than once")
+    for term, meaning in (("haste", "the amount of worn haste the slot adds"), ("damage", "the divisor of the weapon damage term: the untiered damage over it is added")):
+        number = value.get(term)
+        if term in value and not (_is_whole(number) and number >= 0):
+            problems.append(f"{head}: {term} is {number!r}, a whole number from 0 ({meaning}; 0 until it is read in the game)")
     return problems
 
 

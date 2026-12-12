@@ -15,7 +15,7 @@
  *   varint     slot count n  0..22
  *   n times    varint slotIndex  0..21, strictly ascending
  *              varint pageId     1..2^31-1, the number in a catalog key "w<pageId>"
- *              varint tier       0..10
+ *              varint tier       0..11
  *
  * The bytes travel as base64url (RFC 4648 section 5) with no padding. A kit is at most 160 bytes (161 with
  * the setup marker below), so at most 216 characters; a link may be up to 2,048. There is no compression: nothing here inflates.
@@ -86,7 +86,8 @@ export const KIT_VERSION_SETUP = 2;
 export const SETUP_CODES = Object.freeze(["ranged"]);
 export const MAX_FRAGMENT_LENGTH = 2048;
 export const MAX_SLOTS = SLOT_ORDER.length;
-export const MAX_TIER = 10;
+/** The highest tier a kit link takes: the ceiling of the formats, the highest tier that any world has (tiers.js TIER_CEILING and rules.py TOP_TIER_CEILING, which a test holds this to). A tier is one byte of the link from 0 to 127, so an old link reads as it did. */
+export const MAX_TIER = 11;
 export const MAX_LEVEL = 65;
 export const MAX_PAGE_ID = 2147483647; // 2^31 - 1
 

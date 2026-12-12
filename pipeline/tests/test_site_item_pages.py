@@ -232,13 +232,14 @@ WEAPON_KEYS = ("w80113", "w80524", "w80923", "w80988", "w90038")  # (the weapons
 
 @pytest.fixture(scope="module")
 def strict_built(tmp_path_factory):
-    """The fixture built against a document in which a listed bonus does not count (the frozen rules made strict: the rule of the live document, false): a root of its own, as a changed rules file needs."""
+    """The fixture built against a document in which a listed bonus does not count (the frozen rules made strict: the rule of the live document, false): a root of its own, as a changed rules file needs. The results are the
+    frozen world's, whose bundles hold ten tiers, so the document says a top of 10 (the build refuses a document of 11 over them: ``test_top_tier.py``)."""
     need_node()
     tmp = tmp_path_factory.mktemp("item-pages-strict")
     root = tmp / "root"
     shutil.copytree(frozen.ROOT, root)
     document = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
-    (root / "rules" / "rules.json").write_text(json.dumps(levels.make_strict(document)), encoding="utf-8")
+    (root / "rules" / "rules.json").write_text(json.dumps(levels.make_strict(document, top=10)), encoding="utf-8")
     out = tmp / "dist"
     run_build(out, tmp, rules=root / "rules" / "rules.json", engine="remote")  # (the browser engine is frozen at the frozen rules, byte for byte: a changed document is built for the kit service)
     return SimpleNamespace(out=out)
@@ -884,7 +885,8 @@ def test_the_sources_page_names_eqlegendstools_with_a_link_and_lists_its_items_a
     html = page(out, "sources/index.html")
     hrefs = {a.get("href") for a in html.find_all("a")}
     assert {"https://eqlegendstools.com/", "https://eqlegendstools.com/zones/nektropos-castle/", "https://eqlegendstools.com/items/moon-cap/"} <= hrefs
-    assert "the source of the Nektropos Castle items" in text and "not covered by the wiki" in text
+    assert "the source of the items listed on its zone pages (" in text and "and the zones of Rulers of Kunark)" in text and "not covered by the wiki" in text  # (the zone pages, not the one page of Nektropos Castle)
+    assert "the source of the Nektropos Castle items" not in text and "items listed on its page" not in text
     rows = html.by_id("eqlt-items").find_all("tr")
     assert len(rows) == 3  # a header row and the two items
     assert build.ATTRIBUTION in text and text.count(build.ATTRIBUTION) == 1  # the wiki's attribution, word for word (and the footer's is the same text, in its own page element)

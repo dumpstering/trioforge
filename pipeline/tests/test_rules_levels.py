@@ -19,6 +19,7 @@ from jsonschema import Draft202012Validator
 
 import frozen
 import levels
+import trioforge.model.items as items_module
 import trioforge.rules as rules_module
 from trioforge.rules import Rules, RulesError, RulesLevelError
 
@@ -108,7 +109,7 @@ def test_the_loader_refuses_a_second_row_for_an_id_and_a_table_that_breaks_its_s
 
 def test_the_counts_of_the_classes_are_the_ones_the_table_documents():
     counts = {name: len(ids_of_class(name)) for name in CLASSES}
-    assert counts == {"free": 30, "per-level": 2, "carried": 41, "display": 21}
+    assert counts == {"free": 30, "per-level": 2, "carried": 43, "display": 21}
     assert ids_of_class("per-level") == ["monk.weight_curve", "weapons.dual_wield_factor"]
 
 
@@ -341,7 +342,7 @@ def test_a_rule_that_is_superseded_is_a_rule_of_the_document_and_reading_it_rais
 def test_a_document_that_is_not_strict_is_not_held_to_it_and_the_frozen_document_still_loads():
     frozen = Rules(frozen_data())
     assert frozen.strict is False
-    assert {"level.spell_knowledge", "weapons.listed_bonus", "haste.wear_best"} == set(table()) - {rule["id"] for rule in frozen_data()["rules"]}  # (the three rules added since)
+    assert {"level.spell_knowledge", "weapons.listed_bonus", "haste.wear_best", "tier.top", "tier.amplification"} == set(table()) - {rule["id"] for rule in frozen_data()["rules"]}  # (the five rules added since)
     assert Rules(without(frozen_data(), "stats.hard_cap", "mana.base_l50")).strict is False  # (no strict field: any row may be missing)
 
 
@@ -349,7 +350,7 @@ def test_the_helper_that_makes_a_frozen_document_strict_adds_the_rules_the_froze
     made = levels.make_strict(frozen_data())
     assert {rule["id"] for rule in made["rules"]} == set(table())
     assert [rule["id"] for rule in made["rules"][: len(frozen_data()["rules"])]] == [rule["id"] for rule in frozen_data()["rules"]]
-    assert {rule["id"] for rule in made["rules"][len(frozen_data()["rules"]) :]} == {"weapons.listed_bonus", "level.spell_knowledge", "haste.wear_best"}
+    assert {rule["id"] for rule in made["rules"][len(frozen_data()["rules"]) :]} == {"weapons.listed_bonus", "level.spell_knowledge", "haste.wear_best", "tier.top", "tier.amplification"}
     assert Rules(made).strict is True
     for rule in made["rules"][len(frozen_data()["rules"]) :]:
         live = rule_of(live_data(), rule["id"])
@@ -383,6 +384,267 @@ def test_the_learn_limit_is_never_above_the_level():
     rule_of(data, "level.spell_knowledge")["value"] = rule_of(data, "level.current")["value"] + 1
     with pytest.raises(RulesError, match="spell_knowledge"):
         Rules(data)
+
+
+# ---- the top tier of an item and the slot it opens --------------------------------------------------------------------------------------------------------
+
+TOP = "tier.top"
+AMPLIFICATION = "tier.amplification"
+LIVE_AMPLIFICATION = {"tier": 11, "divisor": 5, "stats": ["STR", "STA", "AGI", "DEX", "WIS", "INT"], "haste": 0, "damage": 0}
+
+
+def not_strict_with_the_tier_rules(top=11, **amplification):
+    """The frozen document (not strict, level 50) given the two rules of the top tier from the live one; ``top`` is the value of ``tier.top`` and the keywords change the value of ``tier.amplification`` (its tier follows ``top``)."""
+    data = frozen_data()
+    for rule_id in (TOP, AMPLIFICATION):
+        data["rules"].append(copy.deepcopy(rule_of(live_data(), rule_id)))
+    rule_of(data, TOP)["value"] = top
+    rule_of(data, AMPLIFICATION)["value"] = {**LIVE_AMPLIFICATION, "tier": top, **amplification}
+    return data
+
+
+def strict_with_the_tier_rules(top=11, **amplification):
+    """The live document (strict) with ``tier.top`` set to ``top`` and the value of ``tier.amplification`` changed by the keywords (its tier follows ``top``)."""
+    data = live_data()
+    rule_of(data, TOP)["value"] = top
+    rule_of(data, AMPLIFICATION)["value"] = {**LIVE_AMPLIFICATION, "tier": top, **amplification}
+    return data
+
+
+DOCUMENTS = {"strict": strict_with_the_tier_rules, "not strict": not_strict_with_the_tier_rules}
+
+
+def test_the_live_document_holds_the_top_tier_and_the_amplification_and_the_readers_give_them():
+    rules = Rules(live_data())
+    assert rules_module.top_tier(rules) == 11
+    assert rules_module.amplification(rules) == LIVE_AMPLIFICATION
+    assert rules.get(TOP) == 11 and rules.get(AMPLIFICATION) == LIVE_AMPLIFICATION  # (carried rules: read at any level, with no level named)
+    assert (rules.seal(TOP), rules.seal(AMPLIFICATION)) == ("developer", "measured")
+    assert (table()[TOP]["class"], table()[AMPLIFICATION]["class"]) == ("carried", "carried")
+    assert rules_module.amplification(rules)["tier"] == rules_module.top_tier(rules)
+
+
+def test_the_reason_of_the_amplification_row_says_why_the_rule_is_carried():
+    reason = table()[AMPLIFICATION]["reason"]
+    assert "haste" in reason and "damage" in reason and "top tier" in reason  # (the terms held at 0 until they are read in the game, and the tier that follows the top)
+
+
+def test_the_amplification_is_a_copy_the_caller_may_change():
+    rules = Rules(live_data())
+    value = rules_module.amplification(rules)
+    value["stats"].append("CHA")
+    value["divisor"] = 1
+    assert rules_module.amplification(rules) == LIVE_AMPLIFICATION
+
+
+def test_the_ceiling_is_11_the_default_top_is_the_one_of_the_item_model_and_the_stats_are_the_six_heroic_attributes():
+    assert rules_module.TOP_TIER_CEILING == 11
+    assert rules_module.DEFAULT_TOP_TIER == items_module.MAX_TIER == 10  # (the top of a document that does not say, and the constant of the item model that stays 10)
+    assert tuple(rules_module.AMPLIFICATION_STAT_KEYS) == tuple(items_module.HEROIC_KEYS)  # (the item model has a heroic form for those six and no other stat, so the loader allows no other)
+    assert set(LIVE_AMPLIFICATION["stats"]) <= set(rules_module.AMPLIFICATION_STAT_KEYS)
+
+
+def test_a_document_that_is_not_strict_and_holds_neither_rule_tops_out_at_10_and_has_no_amplification():
+    rules = frozen.rules()
+    assert not rules.strict and not rules.has(TOP) and not rules.has(AMPLIFICATION)
+    assert rules_module.top_tier(rules) == 10
+    assert rules_module.amplification(rules) is None
+    with pytest.raises(KeyError):
+        rules.get(TOP)
+
+
+def test_a_document_that_is_not_strict_may_hold_the_rules_and_is_read_by_them():
+    rules = Rules(not_strict_with_the_tier_rules())
+    assert rules.strict is False
+    assert rules_module.top_tier(rules) == 11 and rules_module.amplification(rules) == LIVE_AMPLIFICATION
+    ten = Rules(not_strict_with_the_tier_rules(top=10, haste=5, damage=4))
+    assert rules_module.top_tier(ten) == 10
+    assert rules_module.amplification(ten) == {**LIVE_AMPLIFICATION, "tier": 10, "haste": 5, "damage": 4}  # (the terms of the live document are 0; a document may hold others, once they are read)
+
+
+def test_a_strict_document_holds_the_top_tier_and_the_amplification_and_the_loader_names_the_one_it_lacks():
+    for rule_id in (TOP, AMPLIFICATION):
+        with pytest.raises(RulesError, match=rule_id.replace(".", r"\.")) as error:
+            Rules(without(live_data(), rule_id))
+        assert any("rules/levels.json" in problem and rule_id in problem for problem in error.value.problems)
+
+
+def test_a_strict_document_never_falls_back_to_a_top_of_10_and_a_retired_rule_is_not_answered_for():
+    rules = Rules(live_data())
+    del rules._by_id[TOP]  # (a loaded strict document cannot lack it: this is what the answer would be if one did)
+    with pytest.raises(KeyError):
+        rules_module.top_tier(rules)
+    data = live_data()
+    rule_of(data, TOP)["status"] = "superseded"
+    with pytest.raises(KeyError):
+        rules_module.top_tier(Rules(data))  # (retired: the same, and nothing falls back to 10)
+    rule_of(data, TOP)["status"] = "active"
+    rule_of(data, AMPLIFICATION)["status"] = "superseded"
+    assert rules_module.amplification(Rules(data)) is None  # (a retired amplification is no slot)
+
+
+def test_a_retired_top_tier_of_a_document_that_is_not_strict_is_not_read_and_it_tops_out_at_10():
+    data = not_strict_with_the_tier_rules()
+    rule_of(data, TOP)["status"] = "superseded"
+    rule_of(data, TOP)["value"] = 9  # (history: a retired rule keeps whatever it said)
+    rule_of(data, AMPLIFICATION)["value"]["tier"] = 10
+    rules = Rules(data)
+    assert rules_module.top_tier(rules) == 10
+    assert rules_module.amplification(rules)["tier"] == 10
+
+
+@pytest.mark.parametrize("top", [10, 11])
+@pytest.mark.parametrize("kind", sorted(DOCUMENTS))
+def test_a_top_tier_from_10_to_the_ceiling_is_loaded(kind, top):
+    assert rules_module.top_tier(Rules(DOCUMENTS[kind](top=top))) == top
+
+
+@pytest.mark.parametrize("value", [9, 12, 0, -1, 100, 10.0, 11.0, 10.5, "11", True, False, [11], {"top": 11}], ids=repr)
+@pytest.mark.parametrize("kind", sorted(DOCUMENTS))
+def test_a_top_tier_that_is_not_a_whole_number_from_10_to_the_ceiling_is_refused(kind, value):
+    data = DOCUMENTS[kind]()
+    rule_of(data, TOP)["value"] = value
+    with pytest.raises(RulesError, match=r"tier\.top"):
+        Rules(data)
+
+
+@pytest.mark.parametrize("kind", sorted(DOCUMENTS))
+def test_a_top_tier_above_the_ceiling_is_refused_by_the_ceiling_the_module_names(kind):
+    data = DOCUMENTS[kind]()
+    rule_of(data, TOP)["value"] = rules_module.TOP_TIER_CEILING + 1
+    with pytest.raises(RulesError, match=r"tier\.top is 12.*10 to 11"):
+        Rules(data)
+
+
+@pytest.mark.parametrize("kind", sorted(DOCUMENTS))
+def test_a_top_tier_that_waits_for_a_value_is_refused(kind):
+    data = DOCUMENTS[kind]()
+    rule_of(data, TOP).update({"value": None, "status": "open", "test": "B4"})  # (an open rule may hold null: the top tier may not)
+    with pytest.raises(RulesError, match=r"tier\.top"):
+        Rules(data)
+    rule_of(data, TOP).update({"value": None, "status": "active"})
+    with pytest.raises(RulesError, match=r"tier\.top"):
+        Rules(data)  # (and the schema refuses a null on a rule that is not open)
+
+
+@pytest.mark.parametrize("rule_id", [TOP, AMPLIFICATION])
+@pytest.mark.parametrize("kind", sorted(DOCUMENTS))
+def test_the_top_tier_and_the_amplification_have_no_values_by_level(kind, rule_id):
+    data = DOCUMENTS[kind]()
+    rule = rule_of(data, rule_id)
+    rule["levels"] = {"50": copy.deepcopy(rule["value"])}  # (a read of a document that is not strict with no level means level 50, and would take this: nothing could hold it to the checks of the value)
+    with pytest.raises(RulesError, match=rf"{rule_id.replace('.', r'[.]')}.*levels"):
+        Rules(data)
+
+
+#: a change to the value of the amplification for each way it can be malformed, by the name of the defect
+MALFORMED_AMPLIFICATIONS = {
+    "tier below the top": {"tier": 10},
+    "tier above the top": {"tier": 12},
+    "tier a float": {"tier": 11.0},
+    "tier a text": {"tier": "11"},
+    "tier a truth value": {"tier": True},
+    "divisor zero": {"divisor": 0},
+    "divisor negative": {"divisor": -5},
+    "divisor a float": {"divisor": 5.0},
+    "divisor a text": {"divisor": "5"},
+    "divisor a truth value": {"divisor": True},
+    "stats a text": {"stats": "STR"},
+    "stats an object": {"stats": {"STR": 1}},
+    "stats a key the model does not have": {"stats": ["STR", "LUCK"]},
+    "stats with charisma": {"stats": ["STR", "CHA"]},
+    "stats with armor class": {"stats": ["STR", "AC"]},
+    "stats with hit points": {"stats": ["STR", "HP"]},
+    "stats with mana": {"stats": ["STR", "MANA"]},
+    "stats with endurance": {"stats": ["STR", "END"]},
+    "stats with attack": {"stats": ["STR", "ATK"]},
+    "stats a key in lower case": {"stats": ["str"]},
+    "stats a member that is no text": {"stats": ["STR", 5]},
+    "stats a key twice": {"stats": ["STR", "STR"]},
+    "haste negative": {"haste": -1},
+    "haste a float": {"haste": 1.5},
+    "haste a whole float": {"haste": 5.0},
+    "haste a text": {"haste": "5"},
+    "haste a truth value": {"haste": True},
+    "damage negative": {"damage": -1},
+    "damage a float": {"damage": 0.5},
+    "damage a text": {"damage": "4"},
+    "damage a truth value": {"damage": False},
+}
+
+
+@pytest.mark.parametrize("defect", sorted(MALFORMED_AMPLIFICATIONS))
+@pytest.mark.parametrize("kind", sorted(DOCUMENTS))
+def test_a_malformed_amplification_is_refused(kind, defect):
+    data = DOCUMENTS[kind]()
+    rule_of(data, AMPLIFICATION)["value"].update(MALFORMED_AMPLIFICATIONS[defect])
+    with pytest.raises(RulesError, match=r"tier\.amplification"):
+        Rules(data)
+
+
+@pytest.mark.parametrize("kind", sorted(DOCUMENTS))
+def test_an_amplification_with_a_key_missing_or_one_more_or_that_is_no_object_is_refused(kind):
+    for key in LIVE_AMPLIFICATION:
+        data = DOCUMENTS[kind]()
+        del rule_of(data, AMPLIFICATION)["value"][key]
+        with pytest.raises(RulesError, match=rf"tier\.amplification.*{key}"):
+            Rules(data)
+    data = DOCUMENTS[kind]()
+    rule_of(data, AMPLIFICATION)["value"]["hast"] = 5  # (a misspelled term would be dropped without a word)
+    with pytest.raises(RulesError, match=r"tier\.amplification.*hast"):
+        Rules(data)
+    for value in ([], [11], 5, "11", True, {}):
+        data = DOCUMENTS[kind]()
+        rule_of(data, AMPLIFICATION)["value"] = value
+        with pytest.raises(RulesError, match=r"tier\.amplification"):
+            Rules(data)
+    data = DOCUMENTS[kind]()
+    rule_of(data, AMPLIFICATION).update({"value": None, "status": "open", "test": "B4"})
+    with pytest.raises(RulesError, match=r"tier\.amplification"):
+        Rules(data)
+
+
+@pytest.mark.parametrize("kind", sorted(DOCUMENTS))
+def test_the_amplification_tier_must_be_the_top_tier_of_the_same_document(kind):
+    for top in (10, 11):
+        for tier in (10, 11):
+            data = DOCUMENTS[kind](top=top)
+            rule_of(data, AMPLIFICATION)["value"]["tier"] = tier
+            if tier == top:
+                assert rules_module.amplification(Rules(data))["tier"] == top
+            else:
+                with pytest.raises(RulesError, match=rf"tier\.amplification.*{tier}.*top.*{top}"):
+                    Rules(data)
+
+
+def test_the_amplification_of_a_document_that_is_not_strict_without_a_top_tier_rule_is_held_to_the_default_top_of_10():
+    data = not_strict_with_the_tier_rules(top=10)
+    data["rules"] = [rule for rule in data["rules"] if rule["id"] != TOP]
+    assert rules_module.amplification(Rules(data))["tier"] == 10 and rules_module.top_tier(Rules(data)) == 10
+    rule_of(data, AMPLIFICATION)["value"]["tier"] = 11
+    with pytest.raises(RulesError, match=r"tier\.amplification.*11.*top.*10"):
+        Rules(data)
+
+
+@pytest.mark.parametrize("kind", sorted(DOCUMENTS))
+def test_an_amplification_with_other_terms_that_are_well_formed_is_loaded(kind):
+    value = rules_module.amplification(Rules(DOCUMENTS[kind](haste=5, damage=4, divisor=10, stats=["STR", "STA"])))
+    assert value == {"tier": 11, "divisor": 10, "stats": ["STR", "STA"], "haste": 5, "damage": 4}
+
+
+def test_a_retired_amplification_is_not_held_to_the_top_tier_it_was_made_for():
+    data = strict_with_the_tier_rules(top=11)
+    rule_of(data, AMPLIFICATION)["status"] = "superseded"
+    rule_of(data, AMPLIFICATION)["value"] = {"tier": 10, "divisor": 5, "stats": ["STR"], "haste": 0, "damage": 0}  # (history: the rule of an earlier top)
+    assert rules_module.amplification(Rules(data)) is None
+
+
+def test_the_error_names_every_problem_of_the_two_rules_at_once():
+    data = strict_with_the_tier_rules(top=12, divisor=0, haste=-1)
+    with pytest.raises(RulesError) as error:
+        Rules(data)
+    text = "\n".join(error.value.problems)
+    assert "tier.top" in text and "divisor" in text and "haste" in text
 
 
 # ---- every read of a per-level rule names the level; a display rule is read by nothing in the engine ----------------------------------------------------

@@ -1132,11 +1132,11 @@ describe("item names", () => {
     expect(warnsOf("Plain Hood")).toEqual([]);
   });
 
-  it("a tier above +10 is read as +10 with a warning", () => {
-    expect(nameOf("Plain Hood +11")).toMatchObject({ name: "Plain Hood", tier: 10 });
-    expect(warnsOf("Plain Hood +11")).toEqual(["Line 2: tier +11 is above +10, so it is read as +10."]);
-    expect(nameOf("Plain Hood +99").tier).toBe(10);
-    expect(nameOf("Plain Hood +999").tier).toBe(10);
+  it("a tier above +11 is read as +11 with a warning", () => {
+    expect(nameOf("Plain Hood +12")).toMatchObject({ name: "Plain Hood", tier: 11 });
+    expect(warnsOf("Plain Hood +12")).toEqual(["Line 2: tier +12 is above +11, so it is read as +11."]);
+    expect(nameOf("Plain Hood +99").tier).toBe(11);
+    expect(nameOf("Plain Hood +999").tier).toBe(11);
   });
 
   it("anything else stays part of the name: no space, +0, leading zero, four digits", () => {

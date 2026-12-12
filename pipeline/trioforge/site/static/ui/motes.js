@@ -2,7 +2,8 @@
 //
 //   createMotes(root, {records, listed, trio, level, view, onView, words, announce, doc, win, fetchImpl, base, stallMs, bodyMs, loadEngine, track, reload, onUpdated}) -> {setGear(source, pending), destroy()} | null
 //
-// A void-touched mote raises any one item by one whole tier, at any tier, up to +10, with no limit on the motes one item takes (the rule `tier.void_mote`). The order is greedy: each line
+// A void-touched mote raises any one item by one whole tier, at any tier, up to +10, with no limit on the motes one item takes (the rule `tier.void_mote`). In a world whose top is +11 (the manifest's `top_tier`) the panel
+// says that the step past +10 is no mote: it needs one Void Fragment of the Beyond for each item, a raid drop; and the kit it reads from the page may be at +11. The order is greedy: each line
 // is the best run after the lines before it, never a proven best plan for the motes a visitor has; the panel says so. A line is a RUN of motes on one item: usually one mote, but a gain can sit
 // more than one mote away on one item (a weapon whose damage rises every second tier, a haste that counts only once it passes the best worn one), and then the line is the fewest motes that
 // gain something, with their count ("+0 to +6, 6 motes"); the lines are numbered by the list and the motes spent so far are said on the lines once they differ from the number of the line. The
@@ -31,6 +32,7 @@
 // Everything is text (textContent, never markup). The panel has no live region of its own. The focus is never moved.
 
 import { ImportTimeout, fetchBytes, importWithin, sameOriginUrl, sha256Hex } from "../engine/download.js";
+import { FRAGMENT_WORDS, MOTE_TOP, topOf } from "../engine/tiers.js";
 import { FALLBACK, isRemote, readGate } from "./gate.js";
 
 const PLACES = 22;
@@ -86,6 +88,8 @@ const split = (ident) => {
 
 export function createMotes(root, env) {
   const { records, listed, trio, level, view, onView, words, announce, fetchImpl, base, stallMs, bodyMs, track } = env;
+  const top = topOf(listed?.topTier); // (the highest tier of the world: 10 when the manifest says none)
+  const topWords = top > MOTE_TOP ? `+${MOTE_TOP} or above` : `+${MOTE_TOP}`;
   const doc = env.doc ?? root.ownerDocument;
   const win = env.win ?? doc.defaultView;
   const importModule = env.loadEngine ?? ((url) => import(url));
@@ -127,6 +131,7 @@ export function createMotes(root, env) {
     heading,
     el("p", { class: "note", text: LEAD }),
     el("p", { class: "note", text: SAVES }),
+    ...(top > MOTE_TOP ? [el("p", { id: "upgrade-motes-fragment", class: "note", text: `A mote does not go past +${MOTE_TOP}. ${FRAGMENT_WORDS}` })] : []),
     el("p", { id: "upgrade-motes-buffs", class: "note", text: BUFFS }),
     el("p", { class: "rules" }, "Rule: ", el("a", { href: "/rules/#tier.void_mote", text: "Void-touched mote" })),
     sources,
@@ -215,7 +220,7 @@ export function createMotes(root, env) {
       }
       const key = /\/item\/([^/?#]+)\/?$/.exec(link.getAttribute("href") ?? "")?.[1];
       const tier = /^\+(\d{1,2})$/.exec((rows[slotIndex].querySelector('[data-f="tier"]')?.textContent ?? "").trim());
-      if (key === undefined || !records.has(key) || tier === null || Number(tier[1]) > 10) return null;
+      if (key === undefined || !records.has(key) || tier === null || Number(tier[1]) > top) return null;
       places.push({ slotIndex, key, tier: Number(tier[1]) });
     }
     return places;
@@ -338,8 +343,8 @@ export function createMotes(root, env) {
         ? `No mote adds any kit value: ${run.left} could be spent, and none of them gains anything.`
         : `After these, no mote adds any kit value: ${run.left} could still be spent, and none of them gains anything.`;
     }
-    if (lines === 0) return session.items === 0 ? "There is no item in this kit, so there is nothing to spend a mote on." : "Every item is at +10, so there is nothing to spend a mote on.";
-    return "That is every mote there is to spend: every item is then at +10.";
+    if (lines === 0) return session.items === 0 ? "There is no item in this kit, so there is nothing to spend a mote on." : `Every item is at ${topWords}, so there is nothing to spend a mote on.`;
+    return `That is every mote there is to spend: every item is then at ${topWords}.`;
   }
 
   /** What the page says of the order that is shown (the same words as the line under the list, with how many motes and lines and the first of them). */

@@ -1150,6 +1150,7 @@ EVERY_PICK_RULES = {
     "effects.focus_value", "effects.spell_weight", "effects.cast_categories", "effects.cast_mass_full", "effects.late_level", "effects.click_relevance",
     "effects.dispel_relevance", "effects.gap_categories", "effects.own_compare", "effects.instant_categories", "effects.instant_bonus", "effects.near_best",
     "effects.access_cost", "effects.raid_zones", "effects.one_off_spas", "effects.rows_kept",
+    "tier.top", "tier.amplification",
 }  # fmt: skip
 NEVER_READ_RULES = {
     "naked.cap", "naked.rule", "hp.pools_counted", "hp.sta_curve", "mana.pools_counted", "mana.base_l50", "mana.per_stat_l50", "end.formula",

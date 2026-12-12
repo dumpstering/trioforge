@@ -143,7 +143,7 @@ export function problemsIn(r) {
     if (typeof row.location !== "string" || row.location.length < 1 || row.location.length > 64) out.push(`row ${i} location`);
     if (row.slot !== null && !wornSlotKeys.has(row.slot)) out.push(`row ${i} slot`);
     if (!Number.isInteger(row.id) || row.id < 1 || row.id > 2147483647) out.push(`row ${i} id`);
-    if (!Number.isInteger(row.tier) || row.tier < 0 || row.tier > 10) out.push(`row ${i} tier`);
+    if (!Number.isInteger(row.tier) || row.tier < 0 || row.tier > 11) out.push(`row ${i} tier`); // (0 to 11: the highest tier that any world has)
     if (!Number.isInteger(row.count) || row.count < 1 || row.count > 99999) out.push(`row ${i} count`);
     if (typeof row.name !== "string" || row.name.length < 1 || row.name.length > 96) out.push(`row ${i} name length`);
     else {

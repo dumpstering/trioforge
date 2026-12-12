@@ -106,6 +106,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Any
 
+from trioforge import rules as rules_module
 from trioforge.classes import CLASS_CODES
 from trioforge.model import formulas as fm
 from trioforge.model import weapons as wp
@@ -927,15 +928,16 @@ def every_slot(
 def scored_candidates(
     records: Iterable[Mapping[str, Any]], mode: str, rules: Any, D: int = 4, N: int | None = None, *, weapon_pct: int | None = None
 ) -> list[ItemVec]:
-    """Catalog records as candidates, each at the tier its tier mode gives it (:func:`tier_for_mode`)."""
-    return [at_tier(record, tier_for_mode(record, mode, D, N), rules, weapon_pct=weapon_pct) for record in records]
+    """Catalog records as candidates, each at the tier its tier mode gives it (:func:`tier_for_mode`, with the top tier of the world of ``rules``)."""
+    top = rules_module.top_tier(rules)
+    return [at_tier(record, tier_for_mode(record, mode, D, N, top), rules, weapon_pct=weapon_pct) for record in records]
 
 
 def mode_candidates(
     items: Iterable[Mapping[str, Any]], levels: Mapping[str, str], evidence: str, mode: Mapping[str, Any], rules: Any, *, weapon_pct: int | None = None
 ) -> list[ItemVec]:
     """The candidates of a scenario under a tier mode: the catalog ``items`` whose evidence level (``levels``, by key: ``strict`` or ``wiki``) is in the scenario's set (``strict`` takes the strict ones, any other
-    level the strict and the wiki ones), each at the tier its tier mode gives it. ``mode`` is ``{"mode": "ready4"}``, ``{"mode": "arrives", "D": 0 to 4}`` or ``{"mode": "fixed", "N": 0 to 10}`` (:func:`tier_for_mode`
+    level the strict and the wiki ones), each at the tier its tier mode gives it. ``mode`` is ``{"mode": "ready4"}``, ``{"mode": "arrives", "D": 0 to 4}`` or ``{"mode": "fixed", "N": 0 to the top tier of the world}`` (:func:`tier_for_mode`
     checks the numbers). ``items`` are the items a precompute offers for the trio (:func:`trioforge.precompute.grid.select_items`: no item marked not for best in slot, none that no class of the trio can wear,
     none hidden), deity-locked ones included, as ``Context.candidates`` has them; a key has one candidate."""
     wanted = ("strict",) if evidence == "strict" else ("strict", "wiki")

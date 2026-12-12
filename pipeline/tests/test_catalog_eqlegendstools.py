@@ -23,16 +23,17 @@ PAGES = {
 ZONE = '<html><body><a href="/items/checkmate/">Checkmate</a> <a href="/items/worn-great-blade/">Blade</a> <a href="/items/checkmate/">again</a></body></html>'
 
 
-def snapshot(root: Path) -> Path:
-    """A finished fetch of a zone page that lists two items, made by the fetcher itself on a fake transport."""
+def snapshot(root: Path, empty_zones: tuple[str, ...] = ()) -> Path:
+    """A finished fetch of a zone page that lists two items (and, when asked, of zone pages that list none), made by the fetcher itself on a fake transport."""
     pages = {eqlt.zone_url("nektropos-castle"): ZONE, **{eqlt.item_url(slug): html for slug, html in PAGES.items()}}
+    pages.update({eqlt.zone_url(zone): f'<html><head><link rel="canonical" href="{eqlt.zone_url(zone)}"></head><body>nothing is listed</body></html>' for zone in empty_zones})
 
     def transport(url, headers):
         return 200, {}, gzip.compress(pages[url].encode("utf-8"))
 
     client = PoliteClient(eqlt.USER_AGENT, transport=transport, sleep=lambda s: None, clock=lambda: 0.0, min_interval=0, honour_robots=False)
     out = root / "2026-10-25"
-    eqlt.run_fetch(client, out, date(2026, 10, 25), say=lambda text: None)
+    eqlt.run_fetch(client, out, date(2026, 10, 25), zones=("nektropos-castle", *empty_zones), say=lambda text: None)  # (the zones this fake site answers: not every zone of ZONES)
     return out
 
 
@@ -81,6 +82,17 @@ def test_the_provenance_names_the_zone_page_and_the_manifest_lists_the_items_rea
         "rlt-worn-great-blade": {"title": "Worn Great Blade", "slug": "worn-great-blade"},
         "w73036": {"title": "Checkmate", "slug": "checkmate"},
     }
+
+
+def test_the_provenance_names_every_zone_page_of_the_fetch_the_empty_ones_too(tmp_path, quests_file):  # noqa: F811
+    folder = snapshot(tmp_path, empty_zones=("cabilis", "kaesora"))
+    summary, out = build(tmp_path, [WIKI_CHECKMATE], quests_file, eqlegendstools_dir=folder)
+    sha = json.loads((folder / "manifest.json").read_text(encoding="ascii"))["sha256"]
+    inputs = {record["file"]: record for record in read_json(out / "catalog.json")["provenance"]["inputs"]}
+    for zone in ("nektropos-castle", "cabilis", "kaesora"):  # (one record for each zone page: the check of the release asks for every zone of the fetch, a zone with no item included)
+        assert inputs[eqlt.zone_url(zone)]["sha256"] == sha and inputs[eqlt.zone_url(zone)]["date"] == "2026-10-25", zone
+    assert sum(1 for file in inputs if file.startswith("https://eqlegendstools.com/zones/")) == 3
+    assert summary["eqlegendstools"]["pages"] == 2  # (the items read: a zone that lists none adds none)
 
 
 def test_without_the_option_the_catalog_is_the_wikis_alone(tmp_path, quests_file):  # noqa: F811
@@ -164,15 +176,17 @@ def test_a_name_on_two_wiki_pages_stops_the_build_and_names_the_item(tmp_path, q
 @pytest.mark.skipif(not (REPO / "derived" / "catalog.json").is_file(), reason="derived/catalog.json is not built")
 def test_the_committed_catalog_keeps_the_tools_items_and_none_of_its_reasons_says_the_client_does_not_flag_their_zone():
     """The client flags Nektropos Castle since the zone names of 2026-11-09 and the hand list no longer says the zone is unflagged: the 47 items of the zone page (46 until the fetch of 2026-12-09) are live by the client's flag, at the wiki level,
-    and no public reason of any item says that the client does not flag that zone."""
+    and no public reason of any item says that the client does not flag that zone. The pages of Rulers of Kunark add 129 items, 176 in all (two of them are hidden: they have no known source)."""
     items = read_json(REPO / "derived" / "catalog.json")["items"]
     tools = [item for item in items if (item.get("origin") or {}).get("source") == "eqlegendstools"]
-    assert len(tools) == 47
+    assert len(tools) == 176 and all("source-eql-tools" in [reason["code"] for reason in item["evidence"]["reasons"]] for item in tools)
+    castle = [item for item in tools if any(drop["zone"] == "Nektropos Castle" for drop in item["sources"]["drops"])]  # (the items of the page of that zone)
+    assert len(castle) == 47
     assert not [item["key"] for item in items if item["evidence"]["level"] == "strict"]
     for item in items:
         for reason in item["evidence"]["reasons"]:
             assert not ("Nektropos Castle" in reason["text"] and "does not flag" in reason["text"]), item["key"]
-    for item in tools:
+    for item in castle:
         live = [reason for reason in item["evidence"]["reasons"] if reason["code"] == "live-source:Nektropos Castle"]
         assert item["evidence"]["level"] == "wiki" and [reason["seal"] for reason in live] == ["client"], item["key"]
         assert "source-eql-tools" in [reason["code"] for reason in item["evidence"]["reasons"]], item["key"]

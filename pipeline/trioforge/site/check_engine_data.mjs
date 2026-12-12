@@ -1,24 +1,35 @@
 // The browser engine's own readers, run on the data files that the site build is about to publish (site/build.py, check_engine_data). The build reads the item table
 // and the bundles with its own reader (site/data.py) and holds them to the limits of the engine's; this script is the other half: it asks the engine itself.
 //
-//   * the item table: readItemTable (items.js), and then atTier at every tier from 0 to 10 for every record, under the rules of the first bundle that is read;
+//   * the item table: readItemTable (items.js), and then atTier at every tier from 0 to 10 for every record, under the rules of the first bundle that is read (the twin stops at +10);
 //   * each bundle: readBundle (profile.js), the compilation of its tier and weapon rules (checkTierRules), and assembleProfile for every race, role, buff set and
 //     evidence level that the bundle lists. The tier and weapon rules of all the bundles must be the same: the item table is worked out under one set.
 //
-// It reads one JSON document from the standard input, `{items: {name, text}, bundles: [{name, text}]}` (the names are those of the results: `items.json`,
-// `pal-mnk-ber/engine-l50.json`; the texts are the files as they will be published), and writes one JSON document to the standard output,
+// It reads one JSON document from the standard input, `{items: {name, text}, bundles: [{name, text}], top?}` (the names are those of the results: `items.json`,
+// `pal-mnk-ber/engine-l50.json`; the texts are the files as they will be published; `top` is the highest tier of the world of the release, a whole number from 10 to 11, and 10 when the job has none),
+// and writes one JSON document to the standard output,
 // `{problems: [{file, record, message}], more, checked: {records, tiers, bundles, profiles}}`: a refusal names the file and, when it is about one, the record
 // (an item key, or the race, role, buff set and evidence level of a profile). It exits with a status other than 0 only if it cannot do its work. It reads nothing else and
 // writes nothing.
+//
+// The top of the world. The twin is frozen at +10 and is never taught more (a site for a world that goes higher is a remote build, which asks the server), but this check runs in every build, so it has to
+// read what such a world publishes. For a `top` above 10 the bundles must say that top (`tier_rules.max_tier`), and the twin's readers are run on the same data with that one number read as 10: its own readers
+// and `atTier` at every tier from 0 to 10, and no tier above, which Python and the service own. A job with no `top` is the world of +10, as it was, and the twin's own refusal of any other `max_tier` stands.
 
 import { readFileSync } from "node:fs";
+import { Rational } from "./static/engine/rational.js";
 import { atTier, checkTierRules, readItemTable } from "./static/engine/items.js";
 import { assembleProfile, readBundle } from "./static/engine/profile.js";
+import { MAX_TIER, TIER_CEILING } from "./static/engine/tiers.js";
 
-const MAX_TIER = 10;
 const MAX_PROBLEMS = 20;
 
 const input = JSON.parse(readFileSync(0, "utf8"));
+const top = input.top === undefined ? MAX_TIER : input.top;
+if (!Number.isInteger(top) || top < MAX_TIER || top > TIER_CEILING) {
+  process.stderr.write(`the job's top is not a whole number from ${MAX_TIER} to ${TIER_CEILING}\n`);
+  process.exit(2);
+}
 const problems = [];
 let more = 0;
 const checked = { records: 0, tiers: MAX_TIER + 1, bundles: 0, profiles: 0 };
@@ -30,13 +41,32 @@ const note = (file, record, message) => {
 /** What an error says, on one line and not too long: a message of the engine names the part, never the file. */
 const said = (error) => String(error?.message ?? error).replace(/\s+/g, " ").slice(0, 300);
 
+/**
+ * For a world whose top is above the twin's: the bundle must name that top (`tier_rules.max_tier`, an exact "p/q" text), and the twin reads it with that one number written as its own 10, which is what
+ * it checks the rest of the rules and the items under. The document is changed in place, and only here: what the build publishes is the text it was given.
+ */
+function twinView(document, wanted) {
+  const rules = document?.tier_rules;
+  if (rules === null || typeof rules !== "object" || typeof rules.max_tier !== "string") throw new Error("bundle.tier_rules.max_tier is missing");
+  let said;
+  try {
+    said = Rational.parse(rules.max_tier);
+  } catch {
+    throw new Error("bundle.tier_rules.max_tier is not a rational p/q");
+  }
+  if (!said.isInteger() || said.numerator !== BigInt(wanted)) throw new Error(`bundle.tier_rules.max_tier is not the highest tier of the world of the release (${wanted})`);
+  rules.max_tier = `${MAX_TIER}/1`;
+}
+
 let rules = null; // the first bundle that was read: the item table is worked out under its tier and weapon rules
 let rulesText = null;
 
 for (const { name, text } of input.bundles) {
   let bundle;
   try {
-    bundle = readBundle(JSON.parse(text));
+    const document = JSON.parse(text);
+    if (top > MAX_TIER) twinView(document, top);
+    bundle = readBundle(document);
   } catch (error) {
     note(name, null, said(error));
     continue;

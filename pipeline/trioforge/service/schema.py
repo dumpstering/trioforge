@@ -7,7 +7,7 @@ A request is what the page asks of the browser's engine when a visitor changes a
      "budget_ms": 60000, "expect_release": "data-2026-11-24"}
 
 ``trio``, ``level``, ``race``, ``role``, ``setup``, ``tier``, ``evidence`` and ``buffs`` are required; the rest may be left out (no reincarnation, no backstab weapon, no deity, the role's own weights, the
-longest budget, no release expected). The limits are the browser's: a trio of three class codes, a level from 1 to 100, short plain names, a tier from 0 to 10, one of the eight buff keys, a whole number of
+longest budget, no release expected). The limits are the browser's: a trio of three class codes, a level from 1 to 100, short plain names, a tier from 0 to 11 (the syntax; the engine holds a request to the top tier of its own world), one of the eight buff keys, a whole number of
 reincarnations from 0 to 49 (:data:`trioforge.model.reincarnation.MOST_ON_THE_PAGE`), a backstab requirement that is ``any`` or ``main`` and only for a trio with a Rogue, and weights of at most 32 entries a table whose
 numbers are zero or at least 0.000001 in size with at most six significant digits (so that the exact value of the answer stays short), within what the rules take (a slider at x0.5, x1 or x2, a custom weight from
 0 to 1000, a regen window from 0 to 60 minutes). ``budget_ms`` is at most 60,000. A whole number may be written with a point (``4.0``), as the browser reads it; a bool is never a number.
@@ -36,6 +36,7 @@ from typing import Any
 
 from trioforge.model import reincarnation, roles, tiers, weapons
 from trioforge.model.buffs import ALL_BUFF_SETS, HASTE_SUFFIX
+from trioforge.scope import DEFAULT_TOP
 
 __all__ = [
     "CODES",
@@ -65,7 +66,9 @@ __all__ = [
 # ---- the limits ---------------------------------------------------------------------------------------------------------------
 
 MAX_LEVEL = 100
-MAX_TIER = 10
+#: the ceiling of a tier in a request: the highest top tier any world has (``trioforge.rules.TOP_TIER_CEILING``, which a test holds this to). The syntax of a request takes a tier to here; the engine refuses a tier above the top tier of
+#: its own world (:func:`trioforge.service.engine.check_tiers`: 10 for a world whose rules say none, 11 where they say so), with the words of that top (:func:`tier_words`)
+MAX_TIER = 11
 MOST_REINCARNATIONS = reincarnation.MOST_ON_THE_PAGE
 MAX_BUDGET_MS = 60_000
 #: the longest a job waits for a worker, in seconds (``ServiceSettings.max_wait_s``): with the longest job, ``MAX_BUDGET_MS`` and the 5 seconds a worker has past it (``WorkerPool.HARD_EXTRA_S``), it makes the 85 seconds the
@@ -92,8 +95,8 @@ DEFAULT_SWAPS = 3
 KIT_PLACES = 22
 MAX_BUFF_IDS = 1000
 MAX_IDENT_LENGTH = 110
-#: the key of an item of the item table (the pattern of the catalog's schema and of engine/protocol.js: a page id has no zero in front, so that w07 is not another way of writing w7), and an ident: the key, @, a tier from 0 to 10
-ITEM_IDENT = re.compile(r"(?:w[1-9][0-9]{0,14}|r[a-z0-9][a-z0-9-]{0,99})@(?:0|[1-9]|10)")
+#: the key of an item of the item table (the pattern of the catalog's schema and of engine/protocol.js: a page id has no zero in front, so that w07 is not another way of writing w7), and an ident: the key, @, a tier from 0 to 11 (:data:`MAX_TIER`)
+ITEM_IDENT = re.compile(r"(?:w[1-9][0-9]{0,14}|r[a-z0-9][a-z0-9-]{0,99})@(?:0|[1-9]|1[01])")
 SCENARIO_FIELDS = ("race", "role", "buffs", "evidence", "setup", "deity", "reincarnations")
 UPGRADE_COMMON = ("mode", "trio", "level", "budget_ms", "expect_release", "scenario", "owned", "tier_mode", "weights")
 UPGRADE_FIELDS = {
@@ -105,7 +108,7 @@ UPGRADE_FIELDS = {
 KIT_WANTS = ("value", "best_buffs", "rates")
 MAX_MOTES = 2**53 - 1
 #: the sentence of a bad kit of the kit endpoints, which is not the one of Every slot (the code ``bad-kit`` has that one in :data:`WORDS`: a kit of owned items with the ids of its buffs)
-KIT_WORDS = f"The kit is {KIT_PLACES} places, each empty or an item as key@tier (a tier from 0 to 10)."
+KIT_WORDS = f"The kit is {KIT_PLACES} places, each empty or an item as key@tier (a tier from 0 to {MAX_TIER})."
 #: the field of the first part of an Upgrade stream (Equip now, step 0, in every mode) that names the owned items the service left out because the held list keeps them out of every kit (``rules/held.json``): their item
 #: keys (``w1234``, no tier), each once, in the order of the owned list. It is there only when some were left out, so that every answer that left nothing out is the answer it was; a page that does not know it ignores it,
 #: and a page that knows it takes its absence as none (a service that is older). The owned items named are not in the answer's kit, and count toward no value
@@ -147,7 +150,7 @@ WORDS = {
     "bad-race": "The race is a short name of plain letters and digits that the game has.",
     "bad-role": "The role is one the trio is offered.",
     "bad-setup": "The weapon setup is one the role plays.",
-    "bad-tier": f"The tier is a whole number from 0 to {MAX_TIER}.",
+    "bad-tier": f"The tier is a whole number from 0 to {MAX_TIER}.",  # (the sentences that name a tier are made by tier_words for a world whose top is lower)
     "bad-evidence": "The evidence level is strict or wiki.",
     "bad-buffs": "The buffs are one of the eight buff keys.",
     "bad-reincarnations": f"The reincarnations are a whole number from 0 to {MOST_REINCARNATIONS}.",
@@ -158,9 +161,9 @@ WORDS = {
     "bad-expect-release": "The release expected is a data release such as data-2026-11-24.",
     "bad-mode": "The mode is farm-path, best-sets or every-slot.",
     "bad-scenario": "The scenario is an object of a race, a role, a buff set, an evidence level and a weapon setup, and perhaps a deity and reincarnations.",
-    "bad-owned": f"The owned items are at most {MAX_OWNED} entries of an ident (key@tier, a tier from 0 to 10) and a count from 1 to {MAX_OWNED_COUNT}, no ident twice.",
+    "bad-owned": f"The owned items are at most {MAX_OWNED} entries of an ident (key@tier, a tier from 0 to {MAX_TIER}) and a count from 1 to {MAX_OWNED_COUNT}, no ident twice.",
     "unknown-item": "An owned item is not in the item table.",
-    "bad-tier-mode": "The tier mode is ready4, arrives with D from 0 to 4, or fixed with N from 0 to 10.",
+    "bad-tier-mode": f"The tier mode is ready4, arrives with D from 0 to 4, or fixed with N from 0 to {MAX_TIER}.",
     "bad-steps": f"The steps of a farm path are a whole number from 1 to {MAX_STEPS}.",
     "bad-k": "The size of a best set is 2 or 3.",
     "bad-limit": f"The swaps of a place are a whole number from 1 to {MAX_SWAPS}.",
@@ -182,6 +185,21 @@ WORDS = {
     "timeout": "The service did not finish this in time.",
     "internal": "The service could not answer this request.",
 }
+
+
+def tier_words(top: int) -> dict[str, str]:
+    """The sentences of the refusals that name a tier (``bad-tier``, ``bad-owned``, ``bad-tier-mode`` and ``bad-kit`` of the kit endpoints, which is :data:`KIT_WORDS`), for a world whose top tier is ``top``: the ones of
+    :data:`WORDS` and :data:`KIT_WORDS` when ``top`` is the ceiling, :data:`MAX_TIER`."""
+    return {
+        "bad-tier": WORDS["bad-tier"].replace(f"0 to {MAX_TIER}", f"0 to {top}"),
+        "bad-owned": WORDS["bad-owned"].replace(f"0 to {MAX_TIER}", f"0 to {top}"),
+        "bad-tier-mode": WORDS["bad-tier-mode"].replace(f"N from 0 to {MAX_TIER}", f"N from 0 to {top}"),
+        "bad-kit": KIT_WORDS.replace(f"0 to {MAX_TIER}", f"0 to {top}"),
+    }
+
+
+#: every sentence of :func:`tier_words` for a world of ten tiers up to one of the ceiling: the only sentences about a request that the service sends back besides the fixed ones of :data:`WORDS` (they hold a number and nothing the request said)
+TIER_SENTENCES = frozenset(text for top in range(DEFAULT_TOP, MAX_TIER + 1) for text in tier_words(top).values())
 
 
 class RequestError(Exception):
@@ -506,7 +524,7 @@ def _tier_mode(raw: Any) -> dict[str, Any]:
         raise bad()
     if field is None:
         return {"mode": mode}
-    number = _whole(raw[field], 0, tiers.MAX_DIFFICULTY if field == "D" else tiers.MAX_TIER)
+    number = _whole(raw[field], 0, tiers.MAX_DIFFICULTY if field == "D" else MAX_TIER)
     if number is None:
         raise bad()
     return {"mode": mode, field: number}

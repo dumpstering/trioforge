@@ -1,8 +1,9 @@
-"""The real held list (``rules/held.json``) against the real catalog (``derived/catalog.json``) and the real hand-kept rules.
+"""The held list of the first expansion (``fixtures/held-zones/held-2026-12-04.json``, the copy of ``rules/held.json`` of 2026-12-04 to 2026-12-11) against the real catalog (``derived/catalog.json``) and the real hand-kept rules.
 
-Every test here states a fact about the LIVE files and says so (see ``held_helpers.py``): when the catalog is made again after a patch, these are the tests that say what has to be held. The list holds the 27
-zones the patched client flags by their ids, whatever name a source uses for them, the era tags whose items are held, and items by their own keys; a key that matches no item of the catalog fails a test, so that a rename is
-seen. The catalog of today is as it would be without the list, item for item; once the client flags the held zones the list only changes the reason an item of them gives, never a level.
+Every test here states a fact about the MECHANISM of the list on the real data of that expansion (see ``held_helpers.py``: the list is the committed copy, the era tags of the expansion are read as out of era and the items'
+evidence is the one the ladder gives under those rules): when the catalog is made again after a patch, these are the tests that say what has to be held. The list holds the 27 zones the patched client flags by their ids,
+whatever name a source uses for them, the era tags whose items are held, and items by their own keys; a key that matches no item of the catalog fails a test, so that a rename is seen. The catalog of that world is as it
+would be without the list, item for item; once the client flags the held zones the list only changes the reason an item of them gives, never a level. What the LIVE list holds is the business of ``test_held_live.py``.
 """
 
 from __future__ import annotations
@@ -19,9 +20,13 @@ from held_helpers import (  # noqa: F401 (the fixtures)
     EPIC_ERAS,
     EXPANSION_ERAS,
     EXPANSION_ZONES,
+    HELD_AT_THE_BASE,
     PATCHED_TABLE,
+    QUESTS_AT_THE_BASE,
     REPO,
     WEARABLE,
+    base_derived,
+    base_rules,
     catalog,
     classified,
     context_of,
@@ -35,6 +40,7 @@ from held_helpers import (  # noqa: F401 (the fixtures)
     ladder,
     open_source,
     place_context,
+    rules_at_the_base,
     same_but_the_held_reason,
     table,
 )
@@ -58,7 +64,7 @@ def test_the_list_holds_the_27_zones_the_patched_client_flags_and_the_earlier_on
 
 def test_the_notes_of_the_list_name_the_reason_the_ladder_gives_an_item_it_holds():
     """The ladder gives an item that its zones hold ``held-until-real`` and no longer ``zone-unreleased`` (the zones are open in the game from the day of the patch): the notes say so."""
-    notes = " ".join(load_strict(REPO / "rules" / "held.json")["notes"])
+    notes = " ".join(load_strict(HELD_AT_THE_BASE)["notes"])
     assert ev.HELD_CODE in notes and "zone-unreleased" not in notes
 
 
@@ -331,9 +337,9 @@ def test_an_entry_that_matches_no_item_or_names_another_one_is_found(held, catal
 
 
 @pytest.fixture(scope="module")
-def held_set(catalog):
-    """Every item that no kit may hold, as the release check names them (by their zones, their eras and their keys)."""
-    return frozenset(release.held_items(REPO / "rules", REPO / "derived", {"items": catalog}))
+def held_set(catalog, base_rules, base_derived):
+    """Every item that no kit may hold, as the release check names them (by their zones, their eras and their keys), under the rules of the base."""
+    return frozenset(release.held_items(base_rules, base_derived, {"items": catalog}))
 
 
 def what_the_list_does_that_it_must_not(catalog, ladder, held, rows, held_set, hand=None) -> list[str]:
@@ -404,7 +410,7 @@ def test_with_the_frozen_zone_table_the_classification_of_every_item_is_the_same
 def test_every_reward_of_a_class_epic_quest_that_is_not_in_the_default_kits_today_is_held_and_so_is_the_berserkers_axe(catalog, held, ladder):
     """The class epic weapons are out of the default kits by their era tags alone (Epics Era, EpicQuests Era), which the hand lists read as out of era, and the game changed them. A quest the table puts
     in an open zone would let one in as soon as the tags were read as in era, so each is held by its key. The Berserker's axe has a page that links its quest, and the quest table has no row for it."""
-    rewards = {ev.title_key(name) for quest in load_strict(REPO / "derived" / "quests.json")["quests"] if quest["title"].endswith("Epic Quest") for name in quest["rewards"]}
+    rewards = {ev.title_key(name) for quest in load_strict(QUESTS_AT_THE_BASE)["quests"] if quest["title"].endswith("Epic Quest") for name in quest["rewards"]}
     epics = {item["key"] for item in catalog if ev.title_key(item["name"]) in rewards and WEARABLE & set(item["slots"]) and item["evidence"]["level"] not in ("strict", "wiki")}
     axe = next(item for item in catalog if item["name"] == "Kerasian Axe of Ire")
     assert len(epics) >= 25 and "w56873" == axe["key"] and axe["classes"] == ["BER"] and axe["sources"]["quests"] == ["Berserker Epic Quest"]
@@ -412,7 +418,7 @@ def test_every_reward_of_a_class_epic_quest_that_is_not_in_the_default_kits_toda
 
 
 def test_a_held_item_is_named_for_why_it_is_held_and_is_a_wearable_dated_in_the_life_of_the_list(held, catalog):
-    version = load_strict(REPO / "rules" / "held.json")["version"]
+    version = load_strict(HELD_AT_THE_BASE)["version"]
     for key, entry in held.items.items():
         assert entry["seal"] == "model" and entry["note"].strip() and entry["source"], key
         assert "2026-12-04" <= entry["date"] <= version, key  # (an entry is dated by the day its key went on the list; a mended note changes neither that date nor the version)
@@ -420,15 +426,14 @@ def test_a_held_item_is_named_for_why_it_is_held_and_is_a_wearable_dated_in_the_
     assert all(WEARABLE & set(items[key]["slots"]) for key in held.items)  # (only what a kit can hold is on the list)
 
 
-def test_no_entry_is_a_zone_item_in_disguise_and_the_only_keys_that_the_zones_hold_as_well_are_class_epic_rewards(held, catalog, ladder, tmp_path):
+def test_no_entry_is_a_zone_item_in_disguise_and_the_only_keys_that_the_zones_hold_as_well_are_class_epic_rewards(held, catalog, ladder, base_derived, tmp_path):
     """A key is for an item that no zone holds. The zone way of the release check (``release.held_items``) names an item that its zones hold, and is asked here with the era tags of the expansion
     read as in era (the day the zones open, when the second gate opens as well). A key that it names too is redundant while its zones are held. The two items of the quest record "Scholar Darnath's Help" and the
     four items that drop in a held zone and are linked by an epic quest are keys because an OPEN quest links them: the zones do not hold them. The class epic rewards whose quest giver stands in a held zone are
     held by the zones as well, and keep their keys for the rework of the epics."""
-    rules = tmp_path / "rules"
-    shutil.copytree(REPO / "rules", rules)
+    rules = rules_at_the_base(tmp_path / "rules")
     (rules / "hand-lists.json").write_text(json.dumps(hand_data_with(ladder, era_in=EXPANSION_ERAS + EPIC_ERAS + CHARDOK_ERAS)), encoding="utf-8")
-    named = release.held_items(rules, REPO / "derived", {"items": catalog})
+    named = release.held_items(rules, base_derived, {"items": catalog})
     by_zones = {key for key, why in named.items() if why.startswith("held by its zones")}
     assert not by_zones & {"w17734", "w648", "w34294", "w42726", "w43072", "w43465"}
     redundant = set(held.items) & by_zones
@@ -466,7 +471,7 @@ PINNED_VERSION_AND_CONTENT = ("2026-12-04", "d446c4d82edd1a2b96cc8c50eb0581c05fc
 
 
 def test_the_version_of_the_list_and_the_hash_of_what_it_holds_move_together(held):
-    version = load_strict(REPO / "rules" / "held.json")["version"]
+    version = load_strict(HELD_AT_THE_BASE)["version"]
     assert (version, held_content_sha256(held)) == PINNED_VERSION_AND_CONTENT
     # (the controls: what the list says does not move the hash, and what it holds does)
     noted = ev.HeldLists(zones={zone_id: "Another Name" for zone_id in held.zones}, items={key: {**entry, "name": "Another", "note": "another note", "date": "2027-01-01"} for key, entry in held.items.items()}, eras=held.eras)
@@ -487,7 +492,7 @@ def test_the_version_note_says_what_moves_the_version_and_what_a_note_mend_leave
 
 def top_note(name: str, after: str = ":") -> str:
     """The note of ``rules/held.json`` that begins ``<name>`` and ``after`` (they are what a reader of the file is told, and the file is part of the catalog's hash)."""
-    return next(note for note in load_strict(REPO / "rules" / "held.json")["notes"] if note.startswith(f"{name}{after} "))
+    return next(note for note in load_strict(HELD_AT_THE_BASE)["notes"] if note.startswith(f"{name}{after} "))
 
 
 def era_held_keys(catalog, ladder, held, flagged, tags) -> set[str]:

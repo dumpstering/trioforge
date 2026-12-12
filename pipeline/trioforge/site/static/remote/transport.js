@@ -142,7 +142,7 @@ export function createService(options = {}) {
       }
       const address = serviceAddress(listed.service);
       if (address === null) throw unavailable("this site was not built to ask a server");
-      return Object.freeze({ address });
+      return Object.freeze({ address, top: listed.topTier }); // (the highest tier of an item in this release's world: the manifest's `top_tier`, 10 when it says none)
     })();
     entry.promise.then(
       () => {
@@ -157,7 +157,7 @@ export function createService(options = {}) {
   }
 
   /**
-   * The address of the service, from the manifest of the site (read once; a manifest that cannot be read is a service that is not there, and is read again by the next call), and the release and the rules version of the
+   * The address of the service and the top tier of the world (`top`, a whole number from 10 to 11), from the manifest of the site (read once; a manifest that cannot be read is a service that is not there, and is read again by the next call), and the release and the rules version of the
    * page (`pageOf`: the page's own, never the manifest's). A page that does not say which release it was built for asks nothing and is told that the calculation is not available; a page that says its release and no rules
    * version (one made before the version was stamped) asks nothing either and is told to reload, which brings a page that has both. `signal` is the signal of the call that asks (which carries its time
    * limit): when it ends while the list is awaited, the call ends with an AbortError at once, and the read of the list is ended with the last call that waited for it.

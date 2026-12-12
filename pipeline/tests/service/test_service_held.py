@@ -18,6 +18,7 @@ import frozen
 import pytest
 from service_helpers import REPO, read
 
+from trioforge.data import heldset
 from trioforge.precompute import release
 from trioforge.service import engine as engine_module
 from trioforge.service import schema
@@ -95,7 +96,7 @@ def test_the_set_of_the_committed_tree_is_the_set_the_release_check_names():
     held = made.held()
     data = made._data()
     named = release.held_items(data.root / "rules", data.root / "derived", data.document)
-    assert held == frozenset(named) and len(held) > 1000
+    assert held == frozenset(named) == frozenset({"w41", "w42"})  # (the live list holds no zone and no era and two keys: the set is theirs, which the release check names too)
     levels = {item["key"]: (item.get("evidence") or {}).get("level") for item in data.document["items"]}
     assert {levels[key] for key in held} <= {"hidden", "disputed"}
 
@@ -307,7 +308,69 @@ def test_a_service_made_of_the_files_of_the_image_alone_works_the_held_set_out_o
     assert done.returncode == 0, done.stderr[-1500:]
     found = json.loads(done.stdout)
     here = Engine(Settings(held_from="list")).held()
-    assert len(found) == len(set(found)) and set(found) == here and len(here) > 1000, "the very set, not its count and its ends"
+    assert len(found) == len(set(found)) and set(found) == here == {"w41", "w42"}, "the very set, not its count and its ends"
+
+
+#: the held zone of the next tests: a zone of the first expansion, in the client's table (the Dreadlands, client zone id 86), with a held list that holds it beside the two keys of the live list
+ONE_ZONE = {"id": 86, "name": "The Dreadlands"}
+#: what the image's own process does with a held list that holds a zone: the service's engine over the files of the folder it runs in, and the release check's function over its rules, its client tables and its catalog (the
+#: evidence level of the catalog's items is not asked here: it moves with each catalog, and is what ``Engine.held`` checks after this function)
+WORK_THE_SET_OUT = (
+    "import json; from trioforge.data import heldset; from trioforge.service.engine import Engine, Settings; "
+    "data = Engine(Settings(held_from='list'))._data(); "
+    "print(json.dumps(sorted(heldset.held_items(data.root / 'rules', data.root / 'derived', data.document))))"
+)
+
+
+def the_image_with_one_zone_held(app, leave_out=()):
+    """The files of the image, and nothing else, copied into ``app`` (but ``leave_out``, a file of the image that the copy lacks), with a held list that holds one zone: the live list and ``ONE_ZONE``."""
+    for name in image_files().files(REPO):
+        if name in leave_out:
+            continue
+        target = app / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / name, target)
+    live = json.loads((REPO / "rules" / "held.json").read_text(encoding="utf-8"))
+    (app / "rules" / "held.json").write_text(json.dumps({**live, "zones": [ONE_ZONE]}), encoding="utf-8")
+
+
+def work_the_set_out_in_the_image(app):
+    """A process that has only the folder ``app`` on its path and the environment the image has, working the held set out; its :class:`subprocess.CompletedProcess`."""
+    import os
+    import subprocess
+    import sys
+
+    environment = {name: value for name, value in os.environ.items() if not name.startswith("TRIOFORGE_")}
+    return subprocess.run([sys.executable, "-c", WORK_THE_SET_OUT], cwd=app, env={**environment, "PYTHONPATH": str(app / "pipeline"), "PYTHONUTF8": "1"}, capture_output=True, text=True, timeout=300, check=False)
+
+
+def test_a_service_made_of_the_files_of_the_image_alone_works_a_held_zone_out_too(tmp_path):
+    """The guard that the test above has only while the live list holds a zone or an era tag: with none held, the set is worked out without ``rules/zone-aliases.json``, ``rules/hand-lists.json``, ``derived/quests.json``
+    and the client's zone table, so a service whose image lacked them would pass that test and be refused on the day the list holds a zone again. Here the copied image holds a list that holds one zone, and the process in
+    it still answers, with the very set that the checkout's own files give for that list (the keys of the live list and the items of the zone)."""
+    app = tmp_path / "app"
+    the_image_with_one_zone_held(app)
+    done = work_the_set_out_in_the_image(app)
+    assert done.returncode == 0, done.stderr[-1500:]
+    found = json.loads(done.stdout)
+    rules = tmp_path / "rules"
+    shutil.copytree(REPO / "rules", rules)
+    shutil.copyfile(app / "rules" / "held.json", rules / "held.json")
+    data = Engine(Settings(held_from="list"))._data()
+    expected = heldset.held_items(rules, data.root / "derived", data.document)
+    assert len(found) == len(set(found)) and set(found) == set(expected), "the very set, not its count and its ends"
+    assert {"w41", "w42"} < set(found), "the zone holds items of its own beside the two keys, so the zone's files were read"
+
+
+@pytest.mark.parametrize("leave_out", ["rules/zone-aliases.json", "rules/hand-lists.json", "derived/quests.json"])
+def test_an_image_that_lacks_a_file_a_held_zone_is_read_with_does_not_start(tmp_path, leave_out):
+    """The same copy without one of the three files that only a held zone or era reads: the process is refused, in the words of the release check, which name the file. This is what an image made of ``scripts/image_files.py``
+    would do if the file were not on its list, and the test above would then fail."""
+    app = tmp_path / "app"
+    the_image_with_one_zone_held(app, leave_out=(leave_out,))
+    done = work_the_set_out_in_the_image(app)
+    assert done.returncode != 0, "the set was worked out without the file"
+    assert leave_out in done.stderr and "a release cannot be held to the held list without it" in done.stderr, done.stderr[-1500:]
 
 
 # ---- the page's reader --------------------------------------------------------------------------------------------------------------

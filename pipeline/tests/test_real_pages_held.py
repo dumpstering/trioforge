@@ -10,7 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from trioforge.data.evidence import Context, classify, load_aliases, load_hand_lists
+from held_helpers import hand_data_at_the_base
+
+from trioforge.data.evidence import Context, HandLists, classify, load_aliases, load_hand_lists
 from trioforge.data.normalize import FLAGS, normalize, validate_item
 from trioforge.sources.eqlwiki import fixture_slug, page_records
 from trioforge.sources.itempage import ParsedPage, parse_page
@@ -45,14 +47,25 @@ def warnings_of(found):
     return [(w["code"], w["field"]) for w in found["parse_warnings"]]
 
 
-@pytest.fixture(scope="module")
-def real_context():
+def context_with(hand):
     zones = {zone["id"]: zone for zone in json.loads((CLIENT / "zones.json").read_text(encoding="utf-8"))["zones"]}
     return Context(
         flagged={i for i, zone in zones.items() if zone["flagged"]},
         aliases=load_aliases(RULES / "zone-aliases.json", zone_ids=set(zones)),
-        hand=load_hand_lists(RULES / "hand-lists.json"),
+        hand=hand,
     )
+
+
+@pytest.fixture(scope="module")
+def real_context():
+    """The real rules with the tags of the expansion and of the class epics read as out of era, as they were while the held list held the expansion (``held_helpers.py``): the tests of the era mechanism on real pages."""
+    return context_with(HandLists.from_data(hand_data_at_the_base(), "the hand lists at the base"))
+
+
+@pytest.fixture(scope="module")
+def live_context():
+    """The real rules as they are: the hand lists read those tags as in era."""
+    return context_with(load_hand_lists(RULES / "hand-lists.json"))
 
 
 def verdict(title, context):
@@ -120,3 +133,14 @@ def test_the_era_names_as_the_wiki_spells_them_are_out_of_era_with_the_real_hand
     assert result["level"] == "disputed" and "out-of-era-tag-live-zone" in [reason["code"] for reason in result["reasons"]]
     nowhere = classify({"key": "w2", "name": "Zorblax Ring", "era_tags": [tag]}, real_context)
     assert (nowhere["level"], [reason["code"] for reason in nowhere["reasons"]]) == ("hidden", ["out-of-era"])
+
+
+def test_with_the_live_hand_lists_the_epic_axe_has_no_known_source_and_the_tags_of_the_expansion_are_in_era(live_context):
+    """The class epic tags and the tags of Kunark and Chardok are read as in era since the expansion counts: the axe, whose quest the quest table has no row for, has no known source and not an era against it, and an item
+    with such a tag and a drop in a live zone is offered. A tag that is still out of era (FearHateRevamp Era) holds an item out as it did."""
+    assert verdict("Kerasian Axe of Ire", live_context) == ("hidden", ["no-known-source"])
+    for tag in ("EpicQuests Era", "Epics Era", "Kunark Era", "Chardok Era", "Chardok Revamp Era"):
+        offered = classify({"key": "w1", "name": "Zorblax Ring", "sources": {"drops": [{"zone": "Plane of Hate", "npcs": []}]}, "era_tags": [tag]}, live_context)
+        assert offered["level"] == "wiki" and [reason["code"] for reason in offered["reasons"]] == ["live-source:Plane of Hate"], tag
+    out = classify({"key": "w1", "name": "Zorblax Ring", "sources": {"drops": [{"zone": "Plane of Hate", "npcs": []}]}, "era_tags": ["FearHateRevamp Era"]}, live_context)
+    assert out["level"] == "disputed" and "out-of-era-tag-live-zone" in [reason["code"] for reason in out["reasons"]]

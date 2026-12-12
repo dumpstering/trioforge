@@ -24,6 +24,8 @@ from trioforge.precompute import shards
 ROOT = Path(__file__).resolve().parents[2]
 FIRST, SECOND, THIRD = "war-clr-pal", "war-clr-rng", "war-clr-shd"
 SCOPE = [0, 4, 10]
+LIVE_RULES = ROOT / "rules" / "rules.json"  # (the world of the checkout: its top tier is 11)
+FROZEN_RULES = ROOT / "fixtures" / "frozen-level-50" / "rules" / "rules.json"  # (a world of ten tiers: no rule tier.top)
 
 
 # ---- a fake gh -------------------------------------------------------------------------------------------------------------------------------------------
@@ -404,8 +406,10 @@ def _write(out, files):
 
 
 def _verify(out, *argv):
+    """``verify`` in a world of ten tiers (the frozen rules) unless the call names the rules: the tests below that do not say are about the scope of such a world, 0, 4, 10 and every tier to 10 for the milestone trio."""
     lines = []
-    code = rr.main(["verify", "--out", str(out), *argv], out=lines.append)
+    rules = [] if "--rules" in argv else ["--rules", str(FROZEN_RULES)]
+    code = rr.main(["verify", "--out", str(out), *rules, *argv], out=lines.append)
     return code, lines
 
 
@@ -478,6 +482,50 @@ def test_verify_takes_every_tier_as_the_scope_of_the_milestone_trio_when_no_tier
     out2 = tmp_path / "other"
     _write(out2, _artifact("pal-mnk-ber", tiers=SCOPE))
     assert _verify(out2, "--trios", "pal-mnk-ber")[0] == 1
+
+
+def test_verify_takes_the_scope_of_the_world_of_the_checkout_when_neither_rules_nor_tiers_are_given(tmp_path):
+    """The live rules say a top of 11, so a trio of the grid is 0, 4, 10 and 11 and the milestone trio every tier to 11: a run of the live world verifies without ``--tiers``."""
+    lines = []
+    ok = _complete(tmp_path, FIRST, "pal-mnk-ber", tiers=[0, 4, 10, 11])
+    _write(ok, {f"pal-mnk-ber/{name}": data for name, data in trio_files("pal-mnk-ber", tiers=range(12)).items()})
+    assert rr.main(["verify", "--out", str(ok), "--trios", FIRST], out=lines.append) == 0
+    assert rr.main(["verify", "--out", str(ok), "--trios", "pal-mnk-ber"], out=lines.append) == 0
+    short = tmp_path / "short"
+    _write(short, _artifact(FIRST, tiers=[0, 4, 10]))
+    _write(short, {f"pal-mnk-ber/{name}": data for name, data in trio_files("pal-mnk-ber", tiers=range(11)).items()})
+    lines = []
+    assert rr.main(["verify", "--out", str(short), "--trios", FIRST], out=lines.append) == 1 and "wiki-own.json has the tiers [0, 4, 10], not [0, 4, 10, 11]" in lines[0]
+    lines = []
+    assert rr.main(["verify", "--out", str(short), "--trios", "pal-mnk-ber"], out=lines.append) == 1 and "not [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]" in lines[0]
+
+
+def test_verify_takes_the_scope_of_the_rules_it_is_given_and_tiers_still_win(tmp_path):
+    out = _complete(tmp_path, FIRST, tiers=[0, 4, 10, 11])
+    assert _verify(out, "--trios", FIRST, "--rules", str(LIVE_RULES))[0] == 0
+    assert _verify(out, "--trios", FIRST, "--rules", str(FROZEN_RULES))[0] == 1  # (a world of ten tiers has no +11 in its scope)
+    assert _verify(out, "--trios", FIRST, "--rules", str(FROZEN_RULES), "--tiers", "0,4,10,11")[0] == 0
+
+
+def test_the_top_of_a_rules_file_is_the_one_that_the_rules_reader_gives():
+    from trioforge import rules as rules_module
+
+    for path in (LIVE_RULES, FROZEN_RULES):
+        assert rr.world_top(path) == rules_module.top_tier(rules_module.load(path)), path
+    assert (rr.world_top(LIVE_RULES), rr.world_top(FROZEN_RULES)) == (11, 10)
+
+
+def test_verify_refuses_rules_that_cannot_be_read_or_whose_top_tier_is_not_one(tmp_path, capsys):
+    out = _complete(tmp_path, FIRST)
+    document = json.loads(LIVE_RULES.read_text(encoding="utf-8"))
+    for rule in document["rules"]:
+        if rule["id"] == "tier.top":
+            rule["value"] = 12
+    bad = tmp_path / "rules-12.json"
+    bad.write_text(json.dumps(document), encoding="utf-8")
+    for path in (bad, tmp_path / "nothing.json"):
+        assert rr.main(["verify", "--out", str(out), "--trios", FIRST, "--rules", str(path)], out=lambda line: None) == 2
+        assert "error:" in capsys.readouterr().err
 
 
 def test_verify_needs_the_item_table_the_chunks_and_a_bundle(tmp_path):

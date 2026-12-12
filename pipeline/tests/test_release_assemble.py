@@ -406,7 +406,7 @@ def test_a_release_json_is_written_and_read_back_as_it_was(tmp_path):
         ({"trios": {}}, "trios"),
         ({"trios": {"pal-mnk-ber": []}}, "tiers"),
         ({"trios": {"pal-mnk-ber": [4, 0]}}, "tiers"),
-        ({"trios": {"pal-mnk-ber": [0, 11]}}, "tiers"),
+        ({"trios": {"pal-mnk-ber": [0, 12]}}, "tiers"),
         ({"trios": {"PAL-MNK-BER": [0, 4]}}, "trios"),
         ({"evidence": {"w1": "gold"}}, "evidence"),
         ({"evidence": {"Not A Key": "wiki"}}, "evidence"),

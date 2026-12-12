@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from trioforge.classes import CLASS_CODES
-from trioforge.scope import ALL_TIERS, MILESTONE_TRIO
+from trioforge.scope import MILESTONE_TRIO, TIER_CEILING
 
 __all__ = [
     "DEFAULT_PER_JOB",
@@ -169,13 +169,13 @@ def parse_tiers(text: str) -> tuple[int, ...] | None:
     if not word:
         return None
     if re.fullmatch(r"[0-9, ]+", word, re.ASCII) is None:
-        raise Refused(f"the tiers are numbers from 0 to 10 joined by commas, such as 0,4,10: not {_shown(word)}")
+        raise Refused(f"the tiers are numbers from 0 to {TIER_CEILING} joined by commas, such as 0,4,10: not {_shown(word)}")
     parts = [part.strip(" ") for part in word.split(",")]
     if any(re.fullmatch(r"(0|[1-9][0-9]*)", part, re.ASCII) is None for part in parts):
-        raise Refused(f"the tiers are numbers from 0 to 10 joined by commas, such as 0,4,10: not {_shown(word)}")
+        raise Refused(f"the tiers are numbers from 0 to {TIER_CEILING} joined by commas, such as 0,4,10: not {_shown(word)}")
     tiers = [int(part) for part in parts]
-    if len(set(tiers)) != len(tiers) or any(tier not in ALL_TIERS for tier in tiers):
-        raise Refused(f"the tiers are different numbers from 0 to 10: not {_shown(word)}")
+    if len(set(tiers)) != len(tiers) or any(tier > TIER_CEILING for tier in tiers):
+        raise Refused(f"the tiers are different numbers from 0 to {TIER_CEILING}: not {_shown(word)}")
     if 4 not in tiers:
         raise Refused("the tiers must include +4, the tier of the default view: the pages and the files of a trio are made at it")
     return tuple(sorted(tiers))
@@ -433,7 +433,7 @@ def _prepare(env: Mapping[str, str]) -> int:
         sys.stdout.write(_annotate(str(error)))
         return 2
     if MILESTONE_SLUG in trios and tiers is None:
-        sys.stdout.write(_warning(f"{MILESTONE_SLUG} has every tier, about four times the work of a trio of the grid: it will not finish inside the time of a job, so run it on the maintainer's computer"))
+        sys.stdout.write(_warning(f"{MILESTONE_SLUG} has every tier, about three times the work of a trio of the grid (twelve tiers against four): it will not finish inside the time of a job, so run it on the maintainer's computer"))
     outputs = {"matrix": json.dumps(matrix, separators=(",", ":")), "trios": str(len(trios)), "jobs": str(len(matrix["include"]))}
     target = env.get("GITHUB_OUTPUT")
     if target:

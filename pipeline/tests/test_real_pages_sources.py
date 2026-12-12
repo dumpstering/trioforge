@@ -156,7 +156,7 @@ def test_morning_dew_has_seven_creatures_and_neither_prose_nor_map_positions_amo
 def test_chilled_tundra_root_is_foraged_in_everfrost_peaks_a_live_zone(real_context):
     found = item("Chilled Tundra Root")
     assert found["sources"]["foraged"] == [{"zone": "Everfrost Peaks"}] and found["tier_rule"] == "fixed0"
-    assert verdict(found, real_context) == ("wiki", ["live-source:foraged"])
+    assert verdict(found, real_context) == ("wiki", ["live-source:foraged", "live-source:quest"])  # (and a quest of the class epics names it: the tag of that quest, Epics Era, is read as in era since the expansion counts)
 
 
 def test_fishing_grubs_are_foraged_in_eight_zones_the_first_written_with_a_label(real_context):

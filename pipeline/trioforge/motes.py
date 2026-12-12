@@ -1,7 +1,8 @@
 """The Python reference of the mote order: in which order to spend void-touched motes on a kit.
 
-A void-touched mote raises any one item by one whole tier, at any tier, up to the top tier (+10), with no limit on the motes an item takes (``tier.void_mote`` in
-``rules/rules.json``). The browser reproduces :func:`mote_order`, and a recorded fixture holds it to this module's output (``fixtures/site/mote-orders.json``). Values are
+A void-touched mote raises any one item by one whole tier, at any tier, up to +10 (:data:`MOTE_TOP`), with no limit on the motes an item takes (``tier.void_mote`` in
+``rules/rules.json``). The step past +10, into the top tier of a world that has +11, is not a mote's: it needs a Void Fragment of the Beyond (:mod:`trioforge.model.tiers`), so an item at +11 is as high as a mote
+takes it, and the order never spends one on it. The browser reproduces :func:`mote_order`, and a recorded fixture holds it to this module's output (``fixtures/site/mote-orders.json``). Values are
 exact (:class:`fractions.Fraction` from the evaluator), never the solver's.
 
 **The kit is fixed.** The kit is the worn items, one for each place that is filled, each at its own tier (the tiers may differ). The same items stay in the same places;
@@ -17,10 +18,10 @@ made with, all held fixed). A step takes the run with the highest rate; of equal
 is not eligible. In this model a one-tier raise never lowers the value (every stat of an item only rises with its tier and its weight only falls, and the value falls with neither a
 stat nor a lighter kit), so every gain is at least nothing; the definition says "more than nothing" all the same, and a loss on the way to a gain is passed over.
 
-**The end.** The order ends when every item is at +10 (``"top"``: there is nothing to spend a mote on; an empty kit ends so too), when the motes asked for are spent or no eligible run fits
+**The end.** The order ends when every item is at +10 or higher (``"top"``: there is nothing to spend a mote on; an empty kit ends so too), when the motes asked for are spent or no eligible run fits
 in what is left (``"motes"``: ``next_run`` is the length of the run that did not fit, or ``None`` when the limit was reached), or when no item has a run (``"no-gain"``: a stat past its
 cap, a haste that cannot pass the best worn one: nothing that is left gains anything, at any length). ``left`` is how many more motes could still be spent (the tiers left under +10 over
-every item): after ``"no-gain"`` that many motes are possible and none of them gains anything. ``spent`` is the motes spent, which is more than the number of steps when a run is longer
+every item below +10): after ``"no-gain"`` that many motes are possible and none of them gains anything. ``spent`` is the motes spent, which is more than the number of steps when a run is longer
 than one.
 
 **It is greedy.** Each step is the best run after the steps before it, by the gain for each mote. That is not a proven best plan for any number of motes, and the page says so.
@@ -39,10 +40,12 @@ from typing import Any
 
 from trioforge.model import formulas as fm
 from trioforge.model.items import SLOT_INSTANCES, ItemVec, at_tier
-from trioforge.model.tiers import MAX_TIER
 from trioforge.solver.model import eval_buff_totals
 
-__all__ = ["MOVED_ORDER", "MoteOrder", "MoteStep", "mote_order"]
+__all__ = ["MOTE_TOP", "MOVED_ORDER", "MoteOrder", "MoteStep", "mote_order"]
+
+#: the highest tier a mote raises an item to (``tier.void_mote``): the world's top tier may be above it (+11, which a Void Fragment opens), and a mote never takes an item there
+MOTE_TOP = 10
 
 #: the stats a step may move, in the order they are listed: the totals of the evaluator, then the damage of a weapon
 MOVED_ORDER: tuple[str, ...] = (
@@ -146,7 +149,7 @@ def mote_order(
     spent = 0
     next_run: int | None = None
     while True:
-        left = sum(MAX_TIER - item.tier for item in slots if item is not None)
+        left = sum(max(0, MOTE_TOP - item.tier) for item in slots if item is not None)  # (an item above +10, which a Fragment raised, has no mote to spend)
         if left == 0:
             ending = "top"
             break
@@ -157,9 +160,9 @@ def mote_order(
         best: tuple[Fraction, int, int, ItemVec, fm.Breakdown] | None = None  # (gain, k, place, raised, result) of the best run that fits
         shortest: int | None = None  # the fewest motes of any run, fitting or not
         for place, item in enumerate(slots):
-            if item is None or item.tier >= MAX_TIER:
+            if item is None or item.tier >= MOTE_TOP:
                 continue
-            for k in range(1, MAX_TIER - item.tier + 1):
+            for k in range(1, MOTE_TOP - item.tier + 1):
                 raised = at_tier(records[item.key], item.tier + k, rules, weapon_pct=weapon_pct)
                 trial = list(slots)
                 trial[place] = raised

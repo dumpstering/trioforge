@@ -81,7 +81,7 @@ links to a repository ("Reports open when the project is public" stands in the f
 OWNER, which the repository files use until the project has an account, is a real account of someone else and is refused in
 every build. **An indexable build refuses partial results**: a narrowed precompute run (a few races or roles; the tiers of a
 run are its scope and not a narrowing) can only make a preview, and a preview says so on every page. **It also refuses a trio whose shards
-have other tiers than a full run of it** (+0, +4 and +10, or every tier for PAL/MNK/BER: :func:`check_scope`), since a run of any tiers is a
+have other tiers than a full run of it** (+0, +4 and +10, +11 too where the rules say it is the top tier, or every tier for PAL/MNK/BER: :func:`check_scope`), since a run of any tiers is a
 full one and nothing else in the results says that it was short; a preview takes any scope. The command line has no option for a scope: only a
 caller of :func:`build` (a test of a sample, the check of a release) can name one.
 """
@@ -632,6 +632,7 @@ def make_env() -> jinja2.Environment:
         keep_trailing_newline=True,
     )
     env.globals["art"] = art  # the pictures a page draws only when the site has them (``art.has("torch")``)
+    env.globals["top_tier"] = rules_module.DEFAULT_TOP_TIER  # the top tier of the world of the build (:func:`build` sets it from the rules): the tiers the picker of the Upgrade tab offers
     env.globals["seal_titles"] = {key: content.SEALS[key][1] for key in content.SEALS_TO_EXPLAIN}  # what the markers whose words say least mean, in the words of the rules page: the title of each, and the key
     return env
 
@@ -669,12 +670,13 @@ class EngineAssets:
 class EngineData:
     """The data files of the optimizer: the item table, and the bundle of each trio at each of its levels (``bundles[slug][level]``), and the
     release of the data they are of (``data_release`` such as ``data-2026-10-14``, ``rules_version`` such as ``2026-10-13``), which every
-    manifest repeats so that the worker can tell the manifest of a trio of another release from the main one's."""
+    manifest repeats so that the worker can tell the manifest of a trio of another release from the main one's. ``top_tier`` is the top tier of an item in the world of the build (10, or 11 where its rules say so)."""
 
     items: EngineFile
     bundles: Mapping[str, Mapping[int, EngineFile]]
     data_release: str
     rules_version: str
+    top_tier: int = rules_module.DEFAULT_TOP_TIER  # the top tier of an item in the world of the build (``tier.top``): the main manifest names it when it is above 10
 
 
 @dataclass(frozen=True)
@@ -1253,9 +1255,13 @@ def render_manifest(engine: EngineAssets, data_files: EngineData) -> bytes:
     def part(file: EngineFile) -> dict[str, object]:
         return {"path": file.path, "bytes": file.bytes, "gzip": file.gzip}
 
+    top = data_files.top_tier
+    if type(top) is not int or not rules_module.DEFAULT_TOP_TIER <= top <= rules_module.TOP_TIER_CEILING:
+        raise BuildError(f"the top tier {top!r} is not one the browser reads ({rules_module.DEFAULT_TOP_TIER} to {rules_module.TOP_TIER_CEILING})")
     document: dict[str, object] = {
         "version": MANIFEST_VERSION,
         **_release(data_files),
+        **({"top_tier": top} if top > rules_module.DEFAULT_TOP_TIER else {}),  # (a manifest without it is a world of ten tiers: every build of one is what it was)
         "client": part(engine.client),
         "kitvalue": {**part(engine.kitvalue), "sha256": evaluator},
         "items": items,
@@ -1326,19 +1332,27 @@ def render_trio_manifest(slug: str, data_files: EngineData) -> bytes:
     return _canonical({"version": TRIO_MANIFEST_VERSION, **_release(data_files), "trio": slug, "bundles": bundles})
 
 
-def check_engine_data(items: data.BrowserFile, trios: Sequence[data.TrioResults]) -> dict[str, int]:
+def engine_check_job(items: data.BrowserFile, trios: Sequence[data.TrioResults], top: int = rules_module.DEFAULT_TOP_TIER) -> dict[str, Any]:
+    """The job handed to ``check_engine_data.mjs``: the item table and the bundle of each trio, and the top tier of the world of the build as ``top`` when it is above 10 (a job without it is a world of ten tiers)."""
+    job: dict[str, Any] = {
+        "items": {"name": items.name, "text": items.raw.decode("utf-8")},
+        "bundles": [{"name": f"{trio.meta.slug}/{trio.bundle.name}", "text": trio.bundle.raw.decode("utf-8")} for trio in trios],
+    }
+    if top > rules_module.DEFAULT_TOP_TIER:
+        job["top"] = top
+    return job
+
+
+def check_engine_data(items: data.BrowserFile, trios: Sequence[data.TrioResults], top: int = rules_module.DEFAULT_TOP_TIER) -> dict[str, int]:
     """Run the browser engine's own readers (``static/engine/items.js`` and ``profile.js``, in Node: ``check_engine_data.mjs``) on the item table and on the
     bundles that are about to be published, so that what the worker would refuse stops the build. The item table is read with ``readItemTable`` and then
     worked out with ``atTier`` at every tier of every record; each bundle is read with ``readBundle``, its tier and weapon rules are compiled, and
     ``assembleProfile`` is run for every race, role, buff set and evidence level it lists. A refusal is a :class:`BuildError` that names the file and the
-    record. Returns what was gone through: ``records``, ``tiers`` (of each), ``bundles`` and ``profiles``."""
+    record. Returns what was gone through: ``records``, ``tiers`` (of each), ``bundles`` and ``profiles``. ``top`` is the top tier of the world of the build (:func:`engine_check_job` hands it on when it is above 10)."""
     node = shutil.which("node")
     if node is None or not CHECK_SCRIPT.is_file():
         raise BuildError("Node is needed to check the engine's data with the engine's own readers: run `npm ci --ignore-scripts` first")
-    job = {
-        "items": {"name": items.name, "text": items.raw.decode("utf-8")},
-        "bundles": [{"name": f"{trio.meta.slug}/{trio.bundle.name}", "text": trio.bundle.raw.decode("utf-8")} for trio in trios],
-    }
+    job = engine_check_job(items, trios, top)
     try:
         done = subprocess.run(
             [node, str(CHECK_SCRIPT)], input=json.dumps(job), capture_output=True, text=True, encoding="utf-8", timeout=600, check=False, cwd=REPO_ROOT
@@ -1363,7 +1377,7 @@ def check_engine_data(items: data.BrowserFile, trios: Sequence[data.TrioResults]
     return {name: int(checked[name]) for name in ("records", "tiers", "bundles", "profiles")}
 
 
-def publish_engine_data(files: dict[str, bytes], items: data.BrowserFile, trios: Sequence[data.TrioResults]) -> EngineData:
+def publish_engine_data(files: dict[str, bytes], items: data.BrowserFile, trios: Sequence[data.TrioResults], top: int = rules_module.DEFAULT_TOP_TIER) -> EngineData:
     """Put the results' item table and the bundle of each trio into ``files`` under hashed names (``assets/engine/data/``), byte for
     byte as the results hold them, and say what was put where. The same bytes always have the same name."""
 
@@ -1380,7 +1394,7 @@ def publish_engine_data(files: dict[str, bytes], items: data.BrowserFile, trios:
     bundles: dict[str, dict[int, EngineFile]] = {}
     for trio in trios:
         bundles.setdefault(trio.meta.slug, {})[trio.meta.level] = put(f"{trio.meta.slug}-l{trio.meta.level}", trio.bundle.raw)
-    return EngineData(put("items", items.raw), bundles, release, rules)
+    return EngineData(put("items", items.raw), bundles, release, rules, top)
 
 
 # ---- headers ---------------------------------------------------------------------------------------------------------------------------
@@ -2096,15 +2110,15 @@ def _tiers_text(tiers: Iterable[int]) -> str:
     return ", ".join(f"+{tier}" for tier in tiers) or "none"
 
 
-def check_scope(slug: str, tiers: Sequence[int], wanted: Sequence[int] | None = None) -> None:
+def check_scope(slug: str, tiers: Sequence[int], wanted: Sequence[int] | None = None, top: int = rules_module.DEFAULT_TOP_TIER) -> None:
     """Hold a trio to the tiers of a full run of it, or refuse it with a :class:`BuildError` that says both lists and the way out.
 
     ``tiers`` are the tiers its shards have. A run of any tiers is a full one (the tiers are the scope of the run), so this is where an indexable
     site is kept from a milestone trio with three tiers, or a trio of the grid with no +10: ``wanted`` is the tiers it must have, which are
-    :func:`trioforge.scope.default_tiers` of the slug when it is None (a sample says which scope it stands for). The check of a release calls this
-    for each trio of the release."""
+    :func:`trioforge.scope.default_tiers` of the slug when it is None (a sample says which scope it stands for), for ``top``, the top tier of the world of the build (+11 is in the scope where it is 11). The check of a
+    release calls this for each trio of the release."""
     try:
-        expected = tier_scope.default_tiers(slug) if wanted is None else tuple(sorted(wanted))
+        expected = tier_scope.default_tiers(slug, top) if wanted is None else tuple(sorted(wanted))
     except ValueError as error:
         raise BuildError(f"{slug}: {error}") from None
     if sorted(tiers) != list(expected):  # (the tiers are a set: the order they are listed in does not matter)
@@ -2114,7 +2128,7 @@ def check_scope(slug: str, tiers: Sequence[int], wanted: Sequence[int] | None = 
         )
 
 
-def check_scopes(trios: Iterable[data.TrioResults], scopes: Mapping[str, Sequence[int]] | None = None) -> None:
+def check_scopes(trios: Iterable[data.TrioResults], scopes: Mapping[str, Sequence[int]] | None = None, top: int = rules_module.DEFAULT_TOP_TIER) -> None:
     """:func:`check_scope` for each trio of the results; ``scopes`` names, by slug, the tiers a trio needs where they are not the default.
 
     A scope named for a trio that is not in the results is a :class:`BuildError` as well: it would otherwise be a mistake that passes."""
@@ -2128,7 +2142,7 @@ def check_scopes(trios: Iterable[data.TrioResults], scopes: Mapping[str, Sequenc
             tiers = trio.tiers  # the one list the shards and the runner-up files all hold, and not the first shard's
         except data.ResultsError as error:
             raise BuildError(str(error)) from None
-        check_scope(trio.meta.slug, tiers, named.get(trio.meta.slug))
+        check_scope(trio.meta.slug, tiers, named.get(trio.meta.slug), top)
 
 
 def page_code_files() -> tuple[str, ...]:
@@ -2453,6 +2467,8 @@ def build(
         raise BuildError(f"no results: {results} has no trio folder with shards")
     owner = check_owner(owner, noindex=noindex)
     book = content.load_rulebook(rules)  # (read first: the results are held to the version of THIS rules file, which --rules may make another than the checkout's)
+    rules_obj = rules_module.load(rules)
+    top = rules_module.top_tier(rules_obj)  # (the top tier of an item in this world: 10 for the frozen level-50 one, 11 for the Kunark release)
     trios = [data.load_trio(results / slug, rules_version=book.version) for slug in slugs]
     items = data.load_items(results, trios)
     partial = tuple(t.meta.slug for t in trios if t.meta.partial)
@@ -2461,8 +2477,12 @@ def build(
             f"{partial[0]} was made from a partial precompute run (a narrowed grid), which can only make a preview: "
             "run the precompute for the whole grid, or build with --noindex"
         )
+    for trio in trios:
+        above = [tier for tier in trio.tiers if tier > top]
+        if above:
+            raise BuildError(f"{trio.meta.slug}: the results have +{above[0]}, but the top tier of the rules {rules.name} is +{top}: run the precompute again")
     if not noindex:
-        check_scopes(trios, scopes)  # a run of any tiers is a full one, so what an indexable site is made of is checked here
+        check_scopes(trios, scopes, top)  # a run of any tiers is a full one, so what an indexable site is made of is checked here
     manifest = content.load_manifest(sources_manifest)
     races = content.load_racials(racials)  # (the racial abilities of each race, read from the race pages of the wiki: shown, never scored)
     blocks = content.load_changelog(changelog)
@@ -2524,7 +2544,6 @@ def build(
     if uncredited:
         raise BuildError(f"{sources_manifest.name} has no wiki page for {len(uncredited)} item(s) with a page of their own, first {uncredited[0]}: an item page credits its wiki page")
     headers_text = render_headers(headers.read_text(encoding="utf-8"), noindex=noindex, analytics=analytics_token is not None, service=service_address if remote else None)
-    rules_obj = rules_module.load(rules)
     no_melee = view.no_melee_roles(rules_obj)  # (the builds that score no weapon damage and no haste: a trio page marks their radios and points them to Melee damage)
     # the stats of an item at a tier, as the model sees it (the same ``at_tier`` the pages of the items use), for the rows of Wear this
     vecs = view.tier_vecs(records, table["defaults"], rules_obj)
@@ -2539,6 +2558,7 @@ def build(
     # 2. the assets, then the pages
     assets, files = bundle_assets(engine=engine, service_address=service_address)
     env = make_env()
+    env.globals["top_tier"] = top  # (the tiers of the picker of the Upgrade tab: +0 to the top tier of this world)
     page_meta = SimpleNamespace(data_date=meta.data_date, game_patch=meta.game_patch, level=meta.level, data_tag=meta.data_tag)
     issues_url = _issues_url(owner)
     credit = credit_of(meta)
@@ -2581,7 +2601,7 @@ def build(
             wearers.setdefault(key, []).append((trio.meta.slug, view.trio_name(trio.meta.trio)))
         caps = view.trio_caps(trio.meta.trio, trio.meta.level, rules_obj, tables_root)
         try:
-            page = view.trio_page(trio, book, caps, with_page, vecs, exalt, races, icons.of_item, no_melee, piercer, remote=remote, tables_root=tables_root)
+            page = view.trio_page(trio, book, caps, with_page, vecs, exalt, races, icons.of_item, no_melee, piercer, remote=remote, tables_root=tables_root, top=top)
         except ValueError as error:  # (an item the page can show has no page of its own: one line, naming the trio and the item)
             raise BuildError(str(error)) from None
         path = f"/trio/{trio.meta.slug}/"
@@ -2724,8 +2744,8 @@ def build(
 
     # 3. everything else, then the budgets
     files.update(pages)
-    engine_data = publish_engine_data(files, items, trios)
-    engine_checked = check_engine_data(items, trios)  # the engine's own readers on what is about to be published
+    engine_data = publish_engine_data(files, items, trios, top)
+    engine_checked = check_engine_data(items, trios, top)  # the engine's own readers on what is about to be published
     files[MANIFEST_FILE] = render_manifest(assets.engine, engine_data)
     for slug in sorted(engine_data.bundles):
         files[trio_manifest_name(slug)] = render_trio_manifest(slug, engine_data)
@@ -2893,7 +2913,7 @@ def main(argv: Sequence[str] | None = None, *, scopes: Mapping[str, Sequence[int
     parser.add_argument(
         "--noindex", action="store_true",
         help="make a preview: tell search engines not to index this build. Only a preview can be made from partial results or from tiers other than "
-        "those of a full run of each trio (+0, +4 and +10; every tier for pal-mnk-ber)",
+        "those of a full run of each trio (+0, +4 and +10, and +11 where the rules say that is the top tier; every tier for pal-mnk-ber)",
     )
     parser.add_argument("--site-url", default=DEFAULT_SITE_URL, help="the address the site is served at (canonical links)")
     parser.add_argument(

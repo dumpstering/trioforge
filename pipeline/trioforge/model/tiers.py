@@ -11,7 +11,7 @@
 
 * ``ready4``: +4 for every item. It is what the item is worth once the visitor has brought it there (the default);
 * ``arrives``: the arrival tier above, with ``D`` from 0 to 4;
-* ``fixed``: +``N`` for every item, ``N`` from 0 to 10.
+* ``fixed``: +``N`` for every item, ``N`` from 0 to the top tier of the world (10, or 11 where the rules say so: ``top``).
 
 **What reaching a tier costs** (:func:`cost_to_reach`). Tier ``N`` needs ``2^N - 1`` experience in all; an item at tier ``M``
 holds ``2^M - 1``. A copy that arrives at +k gives ``2^k``. So going from ``from_tier`` to ``to_tier`` needs
@@ -19,6 +19,9 @@ holds ``2^M - 1``. A copy that arrives at +k gives ``2^k``. So going from ``from
 experience for the 15 needed) or 15 copies that arrive at +0; +10 from +4 is 63 D4 copies (1,008 experience, exactly), and
 +10 from +0 is 64 (1,023 experience, which 63 copies fall short of). ``potentials`` is how many Void-touched Potentials would
 do it alone: each gives one tier. Motes give 1 to 10 experience up to their grade cap and are not counted here.
+
+**The step into the top tier** (+11, where the rules say the world has it) is the one that needs a Void Fragment of the Beyond for each item: the experience of the tier is ``2^11 - 1``, and the last point of it is
+the Fragment's, the only ingredient the game takes past 2,046. So a step that ends at +11 has ``fragments`` 1 (the key is in the answer of no other step), and the copies and the potentials count the rest.
 
 The constants are those of ``rules/rules.json`` (``tier.max_fresh_drop``, ``tier.exp_needed``), which the tests compare.
 """
@@ -30,6 +33,7 @@ from typing import Any
 
 __all__ = [
     "MAX_DIFFICULTY",
+    "FRAGMENT_TIER",
     "MAX_TIER",
     "MODES",
     "READY_TIER",
@@ -41,7 +45,8 @@ __all__ = [
 
 TIER_RULES = ("drop", "fixed0", "spell")
 MODES = ("ready4", "arrives", "fixed")
-MAX_TIER = 10
+MAX_TIER = 10  # the top tier of a world whose rules do not say (the functions below take the world's own as ``top``)
+FRAGMENT_TIER = 11  # the tier whose step needs a Void Fragment of the Beyond: the one above the tiers that experience alone reaches
 MAX_DIFFICULTY = 4  # tier.max_fresh_drop
 READY_TIER = 4  # the tier of the mode "ready4"
 
@@ -74,11 +79,11 @@ def arrival_tier(item: Any, D: int = MAX_DIFFICULTY) -> int:
     return difficulty if rule == "drop" else 0
 
 
-def tier_for_mode(item: Any, mode: str, D: int = MAX_DIFFICULTY, N: int | None = None) -> int:
+def tier_for_mode(item: Any, mode: str, D: int = MAX_DIFFICULTY, N: int | None = None, top: int = MAX_TIER) -> int:
     """The tier a candidate is scored at under a tier mode (see the module docstring).
 
     ``item`` is a catalog record (or anything with a ``tier_rule``, or the rule). ``D`` is the instance difficulty, 0 to 4,
-    checked in every mode; ``N`` is the tier of ``fixed`` mode, 0 to 10, required there. Raises ``ValueError`` for an
+    checked in every mode; ``N`` is the tier of ``fixed`` mode, 0 to ``top`` (the top tier of the world: 10 unless its rules say more), required there. Raises ``ValueError`` for an
     unknown mode or tier rule and a number out of range, ``TypeError`` for a number that is not a whole number."""
     rule = _rule(item)
     difficulty = _whole(D, "D", 0, MAX_DIFFICULTY)
@@ -89,22 +94,25 @@ def tier_for_mode(item: Any, mode: str, D: int = MAX_DIFFICULTY, N: int | None =
     if mode == "arrives":
         return difficulty if rule == "drop" else 0
     if N is None:
-        raise ValueError("the fixed tier mode needs N, the tier (0 to 10)")
-    return _whole(N, "N", 0, MAX_TIER)
+        raise ValueError(f"the fixed tier mode needs N, the tier (0 to {top})")
+    return _whole(N, "N", 0, top)
 
 
-def cost_to_reach(item: Any, from_tier: int, to_tier: int, D: int = MAX_DIFFICULTY) -> dict[str, int]:
-    """What it takes to bring an item from ``from_tier`` to ``to_tier``: ``{exp, copies_at_arrival, potentials}``.
+def cost_to_reach(item: Any, from_tier: int, to_tier: int, D: int = MAX_DIFFICULTY, top: int = MAX_TIER) -> dict[str, int]:
+    """What it takes to bring an item from ``from_tier`` to ``to_tier``: ``{exp, copies_at_arrival, potentials}``, and ``fragments`` for a step that ends at the tier of the Void Fragment (:data:`FRAGMENT_TIER`).
 
     ``exp`` is ``2^to - 2^from``; ``copies_at_arrival`` the fewest copies that arrive at the item's arrival tier
     (:func:`arrival_tier`, with ``D``) whose experience adds up to it; ``potentials`` the Void-touched Potentials that would
-    do it alone, ``to - from``. A tier already reached costs nothing; a lower one is a ``ValueError``, as is a tier outside
-    0 to 10 or a difficulty outside 0 to 4 (a tier that is not a whole number is a ``TypeError``)."""
+    do it alone, ``to - from``. A step that ends at +11 holds the last point of its experience in a Void Fragment of the Beyond, one for each item (``fragments`` is 1), and the copies make up the rest of the
+    experience; no other step has the key. A tier already reached costs nothing; a lower one is a ``ValueError``, as is a tier outside 0 to ``top`` (the top tier of the world: 10 unless its rules say more) or a
+    difficulty outside 0 to 4 (a tier that is not a whole number is a ``TypeError``)."""
     arrives = arrival_tier(item, D)
-    start = _whole(from_tier, "from_tier", 0, MAX_TIER)
-    stop = _whole(to_tier, "to_tier", 0, MAX_TIER)
+    start = _whole(from_tier, "from_tier", 0, top)
+    stop = _whole(to_tier, "to_tier", 0, top)
     if stop < start:
         raise ValueError(f"an item cannot be brought down from +{start} to +{stop}")
     need = 2**stop - 2**start
     per_copy = 2**arrives
-    return {"exp": need, "copies_at_arrival": -(-need // per_copy), "potentials": stop - start}
+    fragments = 1 if stop >= FRAGMENT_TIER > start else 0
+    cost = {"exp": need, "copies_at_arrival": -(-(need - fragments) // per_copy), "potentials": stop - start}
+    return {**cost, "fragments": fragments} if fragments else cost

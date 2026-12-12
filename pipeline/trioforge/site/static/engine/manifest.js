@@ -8,7 +8,10 @@
 //    "client": {"path", "bytes", "gzip"}, "worker": {...}, "wasm": {"path", "bytes", "gzip", "sha256"},
 //    "kitvalue": {"path", "bytes", "gzip", "sha256"},
 //    "items": {"path", "bytes", "gzip", "sha256"},
-//    "trios": {"pal-mnk-ber": [50], ...}}
+//    "trios": {"pal-mnk-ber": [50], ...}, "top_tier": 11}
+//
+// `top_tier` is the highest tier of an item in the world of the release (rules `tier.top`): a whole number from 10 to 11, and 10 when the manifest has none (the manifests that were written
+// before the field, and every build of a world that stops at +10). The page and the remote client read it as data (`topTier`); the browser engine ignores it and stays at 10.
 //
 // A build that asks a server (the remote build: `--engine remote`) writes version 2 with a `service` in place of the optimizer's own files: `{"address": "/v1"}`, the address of the kit service,
 // and no `highs`, `worker` or `wasm`: there is no solver to download. Its `client` and `kitvalue` are the remote client and the remote evaluator (static/remote/), the same two roles with the same
@@ -38,12 +41,15 @@
 // level), only whole numbers. A path has to look exactly like what the build makes, so that nothing the file says can point the page at another
 // place. Version 1 of the main manifest, which lists no data, is refused.
 
+import { TIER_CEILING } from "./plain.js";
 import { isPlainObject, isSha256, plainEntries } from "./protocol.js";
 
 export const MANIFEST_PATH = "/engine-manifest.json";
 /** The folder of the manifests of the trios: the manifest of a trio is at `<this><trio>.json`. */
 export const TRIO_MANIFEST_DIR = "/engine-trios/";
 export const MANIFEST_VERSION = 2;
+/** The highest tier of an item in a world whose manifest says none (tiers.js MAX_TIER, which a test holds this to). */
+const BASE_TOP = 10;
 export const TRIO_MANIFEST_VERSION = 1;
 /** The most a data file may be (the budgets of the build, site/build.py LIMITS engine_bundle and engine_items, which a test holds this to). */
 export const DATA_LIMITS = Object.freeze({ bundle: 96 * 1024, items: 4 * 1024 * 1024 });
@@ -247,7 +253,7 @@ function bundlesOf(value, code, levels) {
 }
 
 /**
- * Read the parsed main manifest. Returns `{version, highs, dataRelease, rulesVersion, client, worker, wasm, kitvalue, items, trios}` (and `service`, as the manifest has it, for a remote build, whose
+ * Read the parsed main manifest. Returns `{version, highs, dataRelease, rulesVersion, topTier, client, worker, wasm, kitvalue, items, trios}` (and `service`, as the manifest has it, for a remote build, whose
  * `highs`, `worker` and `wasm` are null), where `trios` is a Map from the
  * trio's code to `{levels}` and `kitvalue` the file of the evaluator of a shared kit, or null when the manifest lists none. Throws a ManifestError for anything else, a manifest
  * of version 1 included.
@@ -255,7 +261,7 @@ function bundlesOf(value, code, levels) {
 export function parseManifest(value) {
   const given = new Map(plainEntries(value, (detail) => fail(`it ${detail}`)));
   for (const key of given.keys()) {
-    if (!["version", "highs", "data_release", "rules_version", "client", "worker", "wasm", "kitvalue", "items", "trios", "service"].includes(key)) throw fail("it has a field that is not allowed");
+    if (!["version", "highs", "data_release", "rules_version", "client", "worker", "wasm", "kitvalue", "items", "trios", "service", "top_tier"].includes(key)) throw fail("it has a field that is not allowed");
   }
   if (given.get("version") !== MANIFEST_VERSION) throw fail("it is of another version");
   const remote = given.has("service");
@@ -270,6 +276,8 @@ export function parseManifest(value) {
   if (typeof dataRelease !== "string" || !DATA_RELEASE.test(dataRelease)) throw fail("it does not name the release of the data");
   const rulesVersion = given.get("rules_version");
   if (typeof rulesVersion !== "string" || !RULES_VERSION.test(rulesVersion)) throw fail("it does not name the version of the rules");
+  const topTier = given.has("top_tier") ? given.get("top_tier") : BASE_TOP;
+  if (!Number.isInteger(topTier) || topTier < BASE_TOP || topTier > TIER_CEILING) throw fail(`it names a highest tier that is not a whole number from ${BASE_TOP} to ${TIER_CEILING}`);
   const trios = new Map();
   const listed = given.get("trios");
   if (!isPlainObject(listed)) throw fail("its trios are not an object");
@@ -284,6 +292,7 @@ export function parseManifest(value) {
     highs,
     dataRelease,
     rulesVersion,
+    topTier,
     client: fileEntry(given.get("client"), "client"),
     worker: remote ? null : fileEntry(given.get("worker"), "worker"),
     wasm: remote ? null : fileEntry(given.get("wasm"), "wasm"),

@@ -268,7 +268,7 @@ def test_the_candidates_of_a_tier_mode_are_the_items_of_the_evidence_level_each_
     assert ([c.key for c in found], [c.tier for c in found]) == (keys, tiers)
 
 
-@pytest.mark.parametrize("mode", [{"mode": "sometimes"}, {"mode": "fixed"}, {"mode": "arrives", "D": 9}, {"mode": "fixed", "N": 11}, {}])
+@pytest.mark.parametrize("mode", [{"mode": "sometimes"}, {"mode": "fixed"}, {"mode": "arrives", "D": 9}, {"mode": "fixed", "N": 12}, {}])
 def test_a_tier_mode_that_is_none_is_refused(mode):
     with pytest.raises((ValueError, TypeError, KeyError)):
         UP.mode_candidates(CATALOG, LEVELS, "wiki", mode, RULES)

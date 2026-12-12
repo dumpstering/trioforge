@@ -166,7 +166,7 @@ describe("constants", () => {
     expect(KIT_VERSION).toBe(1);
     expect(MAX_FRAGMENT_LENGTH).toBe(2048);
     expect(MAX_SLOTS).toBe(22);
-    expect(MAX_TIER).toBe(10);
+    expect(MAX_TIER).toBe(11);
     expect(MAX_LEVEL).toBe(65);
     expect(MAX_PAGE_ID).toBe(2 ** 31 - 1);
   });
@@ -508,7 +508,7 @@ describe("field ranges when decoding", () => {
     ["slot count", [23, 100, 2 ** 31], (v) => fragOf(1, 472, 9, 50, v), KIT_ERRORS.slotCount],
     ["slot index", [22, 23, 99, 2 ** 31], (v) => fragOf(1, ...HEAD, 1, v, 112, 4), KIT_ERRORS.slotIndex],
     ["page id", [0, 2 ** 31, 2 ** 32, 2 ** 35 - 1], (v) => fragOf(1, ...HEAD, 1, 0, v, 4), KIT_ERRORS.pageId],
-    ["tier", [11, 12, 127, 1_000_000, 2 ** 35 - 1], (v) => fragOf(1, ...HEAD, 1, 0, 112, v), KIT_ERRORS.tier],
+    ["tier", [12, 13, 127, 1_000_000, 2 ** 35 - 1], (v) => fragOf(1, ...HEAD, 1, 0, 112, v), KIT_ERRORS.tier],
   ])("rejects a %s out of range, naming the field", (field, values, build, message) => {
     for (const value of values) {
       const result = decodeKit(build(value), GOOD_ITEMS);
@@ -720,14 +720,14 @@ describe("encodeKit refuses an unwritable kit and writes no link", () => {
     expect(() => encodeKit({ ...good, level: 65 })).not.toThrow();
   });
 
-  it("needs a slot index from 0 to 21, a page id from 1 to 2^31-1 and a tier from 0 to 10, all whole numbers", () => {
+  it("needs a slot index from 0 to 21, a page id from 1 to 2^31-1 and a tier from 0 to 11, all whole numbers", () => {
     for (const slotIndex of [22, -1, 1.5, "3", NaN, Infinity, null, undefined, 2 ** 31]) {
       expectKitError(() => encodeKit(withSlot([slotIndex, 112, 4])), KIT_ERRORS.slotIndex);
     }
     for (const pageId of [0, -1, 2 ** 31, 2 ** 53, 1.5, "112", "w112", NaN, Infinity, null, undefined]) {
       expectKitError(() => encodeKit(withSlot([0, pageId, 4])), KIT_ERRORS.pageId);
     }
-    for (const tier of [11, -1, 1.5, "4", NaN, Infinity, null, undefined, 1_000_000]) {
+    for (const tier of [12, -1, 1.5, "4", NaN, Infinity, null, undefined, 1_000_000]) {
       expectKitError(() => encodeKit(withSlot([0, 112, tier])), KIT_ERRORS.tier);
     }
     expect(() => encodeKit(withSlot([21, 1, 10]))).not.toThrow();

@@ -80,11 +80,17 @@ def why_places(
 ) -> list[dict[str, Any] | None]:
     """The 22 places of ``kit`` as ``{"key", "loss": [[term, loss, reason], ...]}``, ``None`` for an empty place (an item with no term to lose has an empty list).
 
+    A kit with an item that has a heroic stat (an item at the top tier) is refused with a ``ValueError``: the terms are the plain stats, so the heroic points would be worth something that no term names. The default view, at +4, has
+    none, and the term is to be made before a why is made at +11.
+
     ``profile`` is what :func:`~trioforge.model.formulas.evaluate_truthful` reads (an ``EvalProfile`` or an object that has its fields), ``buffs`` the buff
     totals of the kit's buffs as that function takes them (``None`` for the profile's own), ``setup`` the weapon setup the kit was solved for and ``procs`` the table of
     procs of the run (None: none counts): ``DAMAGE`` then loses the proc of the hand with the swing, as a weapon with no damage swings no proc."""
     if len(kit) != len(SLOT_INSTANCES):
         raise ValueError(f"a kit has one entry for each of the {len(SLOT_INSTANCES)} places, not {len(kit)}")
+    for item in kit:
+        if item is not None and any(item.heroic.values()):  # (the terms of the why are the plain stats: a heroic stat would be worth something that no term names, so the losses would not add up to the worth of the item)
+            raise ValueError(f"item {item.key}: the why of a kit with heroic stats is not made (its terms are the plain stats; the default view, at +4, has none)")
     compiled = fm.compile_profile(profile)
     base = fm.evaluate_truthful(compiled, kit, buffs, setup=setup, procs=procs)
     places: list[dict[str, Any] | None] = []

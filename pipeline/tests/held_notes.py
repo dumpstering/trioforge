@@ -335,3 +335,100 @@ def note_problems(worlds: Worlds, key: str, note: str) -> list[str]:
     if not outcomes:
         problems.append("the note says nothing about what keeps the item out that the test can hold it to")
     return problems
+
+
+# ---- the notes of the live list: the keys that stay held -------------------------------------------------------------------------------------------------------------------
+#
+# The live list holds no zone and no era tag, so a note of it cannot say what a held zone or a tag does: it says why its item is held by its key. The world of the claims is the live one (the items of the committed
+# catalog, the live client table, alias table, hand lists and quest table, and the ladder run over them in memory), asked with the key on the list and with it off:
+#
+# * "Reward of the <X> Quest" and "whose giver stands in <zone>" are held to the item's quests and the quest table, as in the notes above, and "which also gives <A> and <B>" to the rewards of that quest in
+#   the table: each is an item of the catalog, offered by the ladder in the live world, whose wiki page is a newer revision than the held item's page;
+# * "Without its key it would be in the default kits with the numbers of its page" is true of an item that the production pool takes in the live world with its key off and leaves out with its key on, where
+#   the ladder gives it ``held-until-real`` and no other reason that keeps it out;
+# * "its wiki page is at revision <n>" is the revision of the item in the catalog, and "EQ Legends Tools does not list it" is true of an item that has no ``origin`` (the items of that site have one);
+# * a note that says no number is confirmed since the expansion must give both reasons, the revision and the site.
+#
+# A note in which no claim of the second kind is recognized is a problem of its own.
+
+_LIVE_REVISION = re.compile(r"\bits wiki page is at revision (?P<revision>[0-9]+)\b")
+_ALSO_GIVES = re.compile(rf"\bwhich also gives (?P<names>{_NAME}(?: and {_NAME})*)")
+_WITHOUT_ITS_KEY = "Without its key it would be in the default kits with the numbers of its page"
+_NOT_ON_THE_SITE = "EQ Legends Tools does not list it"
+_NOT_CONFIRMED = "no number for it is confirmed since the expansion"
+
+
+class LiveWorld:
+    """The world of the live files: the items of the committed catalog (``catalog``), and what the ladder reads besides them (``ladder``: the live alias table, hand lists and quest table; ``flagged``: the zones the live
+    client table flags), with the live held list (``held``). The evidence of an item is what the ladder gives it in that world (:meth:`evidence`, with the keys of the list on or off), never the evidence that the
+    committed catalog records: the catalog is made again on the day of a release, and these notes are about the rules."""
+
+    def __init__(self, catalog, ladder, flagged, held):
+        self.catalog, self.ladder, self.flagged, self.held = catalog, ladder, flagged, held
+        self.items = {item["key"]: item for item in catalog}
+        self._contexts: dict = {}
+        self._evidence: dict = {}
+
+    def context(self, without_keys: bool):
+        if without_keys not in self._contexts:
+            held = ev.HeldLists(zones=self.held.zones, eras=self.held.eras) if without_keys else self.held
+            self._contexts[without_keys] = context_of(self.catalog, self.ladder, flagged=self.flagged, hand=ev.HandLists.from_data(self.ladder["hand"], "the live hand lists"), held=held)
+        return self._contexts[without_keys]
+
+    def evidence(self, key: str, without_keys: bool):
+        if (key, without_keys) not in self._evidence:
+            self._evidence[(key, without_keys)] = ev.classify(self.items[key], self.context(without_keys))
+        return self._evidence[(key, without_keys)]
+
+    def results(self, without_keys: bool):
+        return {key: self.evidence(key, without_keys) for key in self.held.items}
+
+    def in_pool(self, key: str, without_keys: bool) -> bool:
+        """Whether the production pool of the default kits takes the item in the live world, with its key on the list or off it (:func:`held_helpers.default_pool`)."""
+        return key in default_pool([self.items[key]], {key: self.evidence(key, without_keys)})
+
+
+def kept_note_problems(world: LiveWorld, key: str, note: str) -> list[str]:
+    """Every way in which the note of a key of the live list is not true of its item (an empty list when it is)."""
+    item, problems, outcomes = world.items[key], [], 0
+    quests = world.ladder["quests"]
+    own = {ev.title_key(name) for name in (item.get("sources") or {}).get("quests", ())}
+    revision, listed = False, False
+    for sentence in sentences(note):
+        for match in _REWARD_OF.finditer(sentence):
+            if ev.title_key(match.group("title")) not in own:
+                problems.append(f"the note says the item is a reward of {match.group('title')!r}, and the item has no such quest")
+            if (given := _ALSO_GIVES.search(sentence)) is not None:
+                table_quest = quests.by_title.get(ev.title_key(match.group("title")))
+                rewards = {ev.title_key(name) for name in table_quest.rewards} if table_quest is not None else set()
+                for name in re.split(r" and ", given.group("names")):
+                    other = next((candidate for candidate in world.catalog if ev.title_key(candidate["name"]) == ev.title_key(name)), None)
+                    if ev.title_key(name) not in rewards:
+                        problems.append(f"the note says the quest also gives {name!r}, and the quest table does not list it as a reward")
+                    elif other is None or world.evidence(other["key"], False)["level"] not in ("strict", "wiki") or (other.get("wiki") or {}).get("revid", 0) <= (item.get("wiki") or {}).get("revid", 0):
+                        problems.append(f"the note calls {name!r} a reworked blade, and it is no offered item of the catalog with a newer page than the item's")
+        for match in _GIVER_STANDS.finditer(sentence):
+            if ev.zkey(match.group("zone")) not in {ev.zkey(quests.by_title[title].zone or "") for title in own if title in quests.by_title}:
+                problems.append(f"the note says the giver stands in {match.group('zone')!r}, and no quest of the item has its giver there")
+        if _WITHOUT_ITS_KEY in sentence:
+            outcomes += 1
+            if not world.in_pool(key, True):
+                problems.append(f"the note says the item would be in the default kits without its key, and the pool leaves it out ({sorted(reason['code'] for reason in world.results(True)[key]['reasons'])})")
+            held_reasons = [reason["code"] for reason in world.results(False)[key]["reasons"]]
+            if world.in_pool(key, False) or held_reasons != ["held-until-real"]:
+                problems.append(f"the note says the key keeps the item out, and with the key it is in the pool or has other reasons than held-until-real ({held_reasons})")
+        for match in _LIVE_REVISION.finditer(sentence):
+            revision = True
+            if int(match.group("revision")) != (item.get("wiki") or {}).get("revid"):
+                problems.append(f"the note says the wiki page is at revision {match.group('revision')}, and the catalog has {(item.get('wiki') or {}).get('revid')}")
+        if _NOT_ON_THE_SITE in sentence:
+            listed = True
+            if item.get("origin") is not None:
+                problems.append(f"the note says EQ Legends Tools does not list the item, and the catalog says it comes from {item['origin']}")
+        if _NOT_CONFIRMED in sentence and not (_LIVE_REVISION.search(sentence) and _NOT_ON_THE_SITE in sentence):
+            problems.append("the note says no number is confirmed since the expansion, and does not give both reasons (the revision of the page, and that EQ Legends Tools does not list the item)")
+    if not outcomes:
+        problems.append("the note says nothing about what keeps the item out that the test can hold it to")
+    if not (revision and listed):
+        problems.append("the note names no revision of the page and no word on EQ Legends Tools, which are the facts that say the numbers are not confirmed")
+    return problems

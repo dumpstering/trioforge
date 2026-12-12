@@ -25,7 +25,7 @@ from unpaged_case import with_an_unpaged_wearable
 from trioforge import rules as rules_module
 from trioforge.data import evidence
 from trioforge.export import browser
-from trioforge.model.items import REGEN_KEYS, STAT_KEYS, SV_KEYS, at_tier
+from trioforge.model.items import HEROIC_KEYS, REGEN_KEYS, STAT_KEYS, SV_KEYS, at_tier
 from trioforge.precompute import grid
 from trioforge.site import build, content, data, view
 
@@ -33,7 +33,7 @@ REPO = Path(__file__).resolve().parents[2]
 RESULTS = REPO / "fixtures" / "site" / "results"
 RULES = REPO / "rules" / "rules.json"
 CATALOG = REPO / "derived" / "catalog.json"
-TIERS = range(11)
+TIERS = range(rules_module.top_tier(rules_module.load(RULES)) + 1)  # (the tiers an item has in the live world: +0 to its top tier, which the rules say)
 MINUS = "−"
 
 
@@ -61,12 +61,16 @@ def page_of(world, key: str, **more) -> view.ItemPage:
 
 def expected_rows(original: dict, rules) -> dict[str, list[float]]:
     """The rows a page must show for a catalog item, by the key of the stat, from ``at_tier`` alone: only a stat the item has, a figure for each tier."""
-    vecs = [at_tier(original, tier, rules) for tier in TIERS]
+    vecs = [at_tier(original, tier, rules) for tier in range(rules_module.top_tier(rules) + 1)]  # (every tier of the world of these rules)
     rows: dict[str, list[float]] = {}
     for key in (*STAT_KEYS, *REGEN_KEYS):
         values = [vec.stats.get(key, 0) for vec in vecs]
         if any(values):
             rows[key] = values
+    for key in HEROIC_KEYS:  # (the heroic stats of the Amplification, which an item has at the top tier only: zero at every tier below it)
+        values = [vec.heroic.get(key, 0) for vec in vecs]
+        if any(values):
+            rows[f"HEROIC_{key}"] = values
     if any(vec.haste for vec in vecs):
         rows["HASTE"] = [vec.haste for vec in vecs]
     for key in SV_KEYS:
@@ -197,7 +201,7 @@ def test_the_tier_table_of_every_item_of_the_fixture_is_at_tier_figure_for_figur
         page = page_of(world, key)
         assert page.tiers == tuple(f"+{tier}" for tier in TIERS), key
         assert shown_rows(page) == expected_rows(original, world.rules), key
-        assert all(len(row.cells) == 11 for row in page.rows), key
+        assert all(len(row.cells) == len(TIERS) for row in page.rows), key
         checked += 1
     assert checked == 47
 
@@ -206,19 +210,19 @@ def test_a_stat_is_worked_out_by_the_tier_rule_and_not_between_two_tiers(world):
     # Helm of the Stoneward: AC 30, STA 12, HP 60 and 4.0 stone at +0. A stat is base + max(n, floor(base * n / 10)): at least one a tier, and a tenth of the base a tier when that is more.
     page = page_of(world, "w90001")
     rows = {row.key: row for row in page.rows}
-    assert [number(c) for c in rows["AC"].cells] == [30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60]
-    assert [number(c) for c in rows["STA"].cells] == [12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 24]  # +1 a tier up to +4, then 12 * n // 10
-    assert [number(c) for c in rows["HP"].cells] == [60, 66, 72, 78, 84, 90, 96, 102, 108, 114, 120]
+    assert [number(c) for c in rows["AC"].cells] == [30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60, 63]
+    assert [number(c) for c in rows["STA"].cells] == [12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 24, 25]  # +1 a tier up to +4, then 12 * n // 10 (13 at +11)
+    assert [number(c) for c in rows["HP"].cells] == [60, 66, 72, 78, 84, 90, 96, 102, 108, 114, 120, 126]
     # 9 percent of the base a tier, rounded down, with no minimum step: 40 tenths lose 40 * 9 * n // 100 (a tenth of a stone is the least an item weighs)
-    assert rows["WEIGHT"].cells == ("4.0", "3.7", "3.3", "3.0", "2.6", "2.2", "1.9", "1.5", "1.2", "0.8", "0.4")
+    assert rows["WEIGHT"].cells == ("4.0", "3.7", "3.3", "3.0", "2.6", "2.2", "1.9", "1.5", "1.2", "0.8", "0.4", "0.1")
 
 
 def test_the_rows_are_the_stats_the_item_has_in_the_order_of_the_model_then_haste_resists_and_weight(world):
-    page = page_of(world, "w80988")  # a pike: STR, ATK and a fire resist
-    assert [row.key for row in page.rows] == ["STR", "ATK", "FIRE", "WEIGHT"]
+    page = page_of(world, "w80988")  # a pike: STR, ATK and a fire resist (and, at +11, the heroic strength of its Amplification, after the plain stats)
+    assert [row.key for row in page.rows] == ["STR", "ATK", "HEROIC_STR", "FIRE", "WEIGHT"]
     haste = page_of(world, "w90008")  # a hoop of haste
-    assert [row.key for row in haste.rows] == ["AGI", "HASTE", "WEIGHT"]
-    assert [number(cell) for cell in {r.key: r for r in haste.rows}["HASTE"].cells] == [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]  # a flat step a tier, not a percentage
+    assert [row.key for row in haste.rows] == ["AGI", "HEROIC_AGI", "HASTE", "WEIGHT"]
+    assert [number(cell) for cell in {r.key: r for r in haste.rows}["HASTE"].cells] == [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]  # a flat step a tier, not a percentage
 
 
 def test_the_weight_falls_with_the_tier_to_a_floor_and_an_item_with_no_weight_has_no_row(world):
@@ -266,10 +270,10 @@ def test_an_item_with_no_stat_and_no_weight_has_no_rows_at_all():
 
 
 def test_the_rules_the_rows_follow_are_named_with_their_seals(world):
-    page = page_of(world, "w90008")  # stats, haste and weight
-    assert [ref.id for ref in page.rules] == ["tier.stat_rule", "haste.worn_per_tier", "tier.weight_pct", "tier.weight_floor"]
+    page = page_of(world, "w90008")  # stats, haste and weight (and the Amplification, whose heroic stats the item has at +11)
+    assert [ref.id for ref in page.rules] == ["tier.stat_rule", "tier.amplification", "haste.worn_per_tier", "tier.weight_pct", "tier.weight_floor"]
     assert all(ref.seal in content.SEALS and ref.seal_icon == f"i-{ref.seal}" for ref in page.rules)
-    assert [ref.id for ref in page_of(world, "w80158").rules] == ["tier.stat_rule", "tier.weight_pct", "tier.weight_floor"]
+    assert [ref.id for ref in page_of(world, "w80158").rules] == ["tier.stat_rule", "tier.amplification", "tier.weight_pct", "tier.weight_floor"]
 
 
 # ---- weapons -----------------------------------------------------------------------------------------------------------------------------------
@@ -284,7 +288,7 @@ def test_a_weapon_shows_its_damage_and_delay_at_every_tier_with_the_seal_of_the_
         page = page_of(world, key)
         assert page.weapon is not None, key
         rows = {row.key: [number(c) for c in row.cells] for row in page.weapon.rows}
-        assert rows == {"DAMAGE": [vec.weapon.dmg for vec in vecs], "DELAY": [vecs[0].weapon.delay] * 11}, key
+        assert rows == {"DAMAGE": [vec.weapon.dmg for vec in vecs], "DELAY": [vecs[0].weapon.delay] * len(TIERS)}, key
         assert page.weapon.skill == original["weapon"]["skill"] and page.weapon.two_handed == vecs[0].weapon.two_handed
         assert page.weapon.rule.id == "tier.weapon_damage_pct" and page.weapon.rule.seal == "player" and page.weapon.rule.open_test is None  # (settled: the rule is active)
 
@@ -292,8 +296,8 @@ def test_a_weapon_shows_its_damage_and_delay_at_every_tier_with_the_seal_of_the_
 def test_damage_grows_by_ten_percent_of_the_base_a_tier_with_no_minimum_and_the_delay_does_not_change(world):
     page = page_of(world, "w80524")  # a two-hander of 36 damage and a delay of 38
     rows = {row.key: row for row in page.weapon.rows}
-    assert [number(c) for c in rows["DAMAGE"].cells] == [36, 39, 43, 46, 50, 54, 57, 61, 64, 68, 72]  # dmg + dmg * n * 10 // 100
-    assert rows["DELAY"].cells == ("38",) * 11 and page.weapon.two_handed is True and page.weapon.skill == "2H Slashing"
+    assert [number(c) for c in rows["DAMAGE"].cells] == [36, 39, 43, 46, 50, 54, 57, 61, 64, 68, 72, 75]  # dmg + dmg * n * 10 // 100
+    assert rows["DELAY"].cells == ("38",) * len(TIERS) and page.weapon.two_handed is True and page.weapon.skill == "2H Slashing"
     assert page.weapon.bonus is None  # (the table lists a bonus of 22; the live rules do not count a listed bonus, so the page states none: it would be a number the valuation does not use)
 
 
@@ -329,7 +333,7 @@ def test_a_weapon_that_names_no_skill_still_has_its_table_and_says_nothing_of_a_
     }  # fmt: skip
     page = view.item_page(record, defaults=browser.ITEM_DEFAULTS, rules=rules_module.load(RULES), book=content.load_rulebook(RULES), wiki=("Plain Club", 1))
     assert page.weapon is not None and page.weapon.skill is None and page.weapon.bonus is None and page.weapon.two_handed is False
-    assert [number(c) for c in page.weapon.rows[0].cells] == [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    assert [number(c) for c in page.weapon.rows[0].cells] == [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
 
 
 @pytest.mark.parametrize("level", ["disputed", "hidden"])
@@ -639,7 +643,7 @@ def test_the_tier_table_of_twenty_real_items_is_at_tier_figure_for_figure_weapon
         if vecs[0].weapon is not None:
             weapons += 1
             rows = {row.key: [number(c) for c in row.cells] for row in page.weapon.rows}
-            assert rows == {"DAMAGE": [vec.weapon.dmg for vec in vecs], "DELAY": [vecs[0].weapon.delay] * 11}, key
+            assert rows == {"DAMAGE": [vec.weapon.dmg for vec in vecs], "DELAY": [vecs[0].weapon.delay] * len(TIERS)}, key
         else:
             assert page.weapon is None, key
     assert weapons >= 6

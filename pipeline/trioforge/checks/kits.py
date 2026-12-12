@@ -41,7 +41,7 @@ a high share of mana-pool points or a low share of the strength the pool could g
 ``K7``          resists: the five resists of the kit, as the sheet counts them, summed; scoreboard only
 ``K8``          soft cap: in the tank and shield caster builds, whether the sheet AC of the kit reaches the soft cap of the trio, and by how much it is past it or short of it;
                 scoreboard only
-``K9``          the named cases, from public feedback: the kit of each build at +4 and +10 with the result of the checks and K10 (all builds)
+``K9``          the named cases, from public feedback: the kit of each build at +4, +10 and +11 with the result of the checks and K10 (all builds)
 ``K10``         exchange rates (:mod:`trioforge.checks.exchange`): what one more point of each stat is worth to the objective of the kit, by the project's
                 own evaluator; for the named cases and in the JSON; scoreboard only
 ``K11``         stamina parked under the knee: the STA total of the kit (race and class, buffs and gear) is within :data:`KNEE_BAND` points under
@@ -78,6 +78,7 @@ from trioforge.checks.results import PLACE_NAMES, ItemTable, Kit, Results, Resul
 from trioforge.data import races as races_module
 from trioforge.model import roles as roles_module
 from trioforge.model import tables as tables_module
+from trioforge.scope import TIER_CEILING, grid_tiers
 from trioforge.model.buffs import assumes_spell_haste, buffsets
 from trioforge.model.items import SLOT_INSTANCES, ItemVec
 from trioforge.sources.client_spells import known_spells
@@ -118,7 +119,7 @@ GATES = ("K2", "K3.robe")
 SCOREBOARD_ONLY = ("K1.attr", "K1.pool", "K3.robe_worn", "K4", "K6", "K7", "K8", "K10", "K11", "K12")
 #: the order of the builds in the output: the earlier release's Balanced first (a results folder made before the builds is still read), then the builds in their own order
 ROLE_ORDER = ("balanced", "tank", "shield", "melee", "ranged", "castertank", "caster")
-STANDARD_TIERS = (0, 4, 10)  # the tiers every trio has; the others (the milestone trio's +1 to +9) are shown as one row, "other", in the text
+STANDARD_TIERS = grid_tiers(TIER_CEILING)  # the tiers every trio has (+0, +4, +10 and, in the live world, +11); the others (the milestone trio's +1 to +9) are shown as one row, "other", in the text
 WORST = 10  # trios listed for each check
 TOP_ITEMS = 5  # pure caster items listed for K2
 TOP_STEMS = 10

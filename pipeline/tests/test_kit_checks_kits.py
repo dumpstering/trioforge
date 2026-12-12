@@ -667,3 +667,12 @@ def test_the_checks_import_the_model_and_the_rules_but_not_the_solver():
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False, env={**os.environ, "PYTHONPATH": str(PIPELINE)})
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "[]"
+
+
+def test_the_standard_tiers_of_the_scoreboard_are_the_tiers_a_trio_of_the_grid_has_in_the_live_world():
+    """+0, +4, +10 and +11 are the rows of the text; the others (the milestone trio's) are the one row "other"."""
+    from trioforge import scope
+    from trioforge.checks import kits as kits_module
+
+    assert kits_module.STANDARD_TIERS == scope.grid_tiers(scope.TIER_CEILING) == (0, 4, 10, 11)
+    assert kits_module._text_tiers([0, 4, 5, 10, 11]) == [("+0", [0]), ("+4", [4]), ("+10", [10]), ("+11", [11]), ("other", [5])]

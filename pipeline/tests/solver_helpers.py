@@ -60,6 +60,7 @@ GROUP_SIZE = dict(SLOT_GROUPS)
 MODEL_SLOTS = tuple(name for name, _ in SLOT_GROUPS if name != "ANY")
 HANDS = ("PRIMARY", "SECONDARY")
 ATTRS = ("STR", "STA", "AGI", "DEX", "WIS", "INT", "CHA")
+HEROIC = ("STR", "STA", "AGI", "DEX", "WIS", "INT")  # (the stats an item at the top tier can carry as heroic stats)
 FLAT = ("HP", "MANA", "END", "ATK", "HPREG", "MANAREG", "ENDREG")
 SCHOOLS = fm.SCHOOLS
 SETUP_NAMES = ("1h-shield", "2h", "dw", "stick")
@@ -79,14 +80,15 @@ TRIO_MENU = (
 
 def make_item(
     key, slots, *, stats=None, sv=None, haste=0, weight10=0, lore=False, weapon=None, shield=False, classes=None,
-    deity=None, tier=0,
+    deity=None, tier=0, heroic=None,
 ):
-    """An ItemVec with invented contents."""
+    """An ItemVec with invented contents (``heroic``: the heroic stats of an item at the top tier, by attribute)."""
     return ItemVec(
         key=key, name=key, slots=frozenset(slots), classes=frozenset(classes or CLASS_CODES),
         deity=None if deity is None else frozenset(deity), lore=lore,
         stats={k: v for k, v in (stats or {}).items() if v}, sv={k: v for k, v in (sv or {}).items() if v},
         haste=haste, weight10=weight10, weapon=weapon, is_shield=shield, tier=tier,
+        heroic={k: v for k, v in (heroic or {}).items() if v},
     )
 
 
@@ -488,6 +490,25 @@ def random_instance(rng, *, trio_index=None, with_buffs=None, any_rule=None, mon
     )
 
 
+def heroic_instance(rng, **kwargs):
+    """A random instance of the suite (:func:`random_instance`) in which half of the items carry one to three heroic stats (the Amplification of an item at the top tier). They are drawn from a generator of their own,
+    after everything else, so that the instance is the plain one of the same seed with heroic stats put on its items."""
+    import dataclasses
+
+    inst = random_instance(rng, **kwargs)
+    draw = random.Random(rng.random())
+    items = []
+    for item in inst.items:
+        if draw.random() < 0.5:
+            picks = draw.sample(HEROIC, draw.randint(1, 3))
+            item = dataclasses.replace(item, heroic={stat: draw.randint(-4, 30) or 1 for stat in picks})  # (a few negative points: the client's division of a negative stat)
+        items.append(item)
+    if not any(item.heroic for item in items):
+        items[0] = dataclasses.replace(items[0], heroic={"STA": 7, "AGI": 3})
+    inst.items = items
+    return inst
+
+
 # ---- the space of kits ----------------------------------------------------------------------------------------
 
 
@@ -550,7 +571,7 @@ class Space:
     # -- features of every option, summed over the kits
     def _features(self):
         p, inst = self.p, self.inst
-        names = list(ATTRS) + list(FLAT) + ["ACW", "ACS", "W10", "HASTE", "WEAPON"] + [f"SV_{s}" for s in SCHOOLS]
+        names = list(ATTRS) + list(FLAT) + ["ACW", "ACS", "W10", "HASTE", "WEAPON"] + [f"SV_{s}" for s in SCHOOLS] + [f"H_{s}" for s in HEROIC]
         self.feat = {n: np.zeros(len(self.kits)) for n in names}
         for gi, g in enumerate(self.group_names):
             table = {n: np.zeros(len(self.options[gi])) for n in names}
@@ -561,6 +582,8 @@ class Space:
                             table["ACS" if (g == "SECONDARY" and item.is_shield) else "ACW"][oi] += value
                         else:
                             table[key][oi] += value
+                    for key, value in item.heroic.items():
+                        table[f"H_{key}"][oi] += value
                     for school, value in item.sv.items():
                         if school in SCHOOLS:
                             table[f"SV_{school}"][oi] += value
@@ -606,39 +629,45 @@ class Space:
             stack = np.sort(np.stack(values), axis=0)
             return stack[-2:].sum(axis=0) if len(values) >= 2 else stack.sum(axis=0)
 
+        def E(stat):
+            """What the client reads of a stat: the total up to the cap and the heroic points of the kit on top of it."""
+            return np.minimum(T[stat], 510) + f[f"H_{stat}"]
+
         # HP
-        s = pwl(T["STA"], (255, 510), (1, 0.5, 0))
+        s = pwl(E("STA"), (255,), (1, 0.5))
         hp = top2([5 + float(q.base) + float(q.fac) * s for q in p.pools["HP"]])
-        total += W("HP") * (hp + f["HP"] + float(b.get("HP", 0)))
+        total += W("HP") * (hp + f["HP"] + float(b.get("HP", 0)) + 10 * f["H_STA"])  # (heroic stamina: 10 hit points a point, once)
         # MANA
         if p.pools["MANA"]:
             breaks, slopes = fm.MANA_BANDS if p.bands is None else (p.bands["breaks"], p.bands["slopes"])
-            conv = {st: pwl(T[st], breaks, slopes) for st in ("WIS", "INT")}
+            conv = {st: pwl(E(st), breaks[:-1], slopes[:-1]) for st in ("WIS", "INT")}  # (the bands with their stop at the cap taken off)
             mana = top2([float(q.base) + float(q.fac) * conv[q.stat] for q in p.pools["MANA"]])
-            total += W("MANA") * (mana + f["MANA"] + float(b.get("MANA", 0)))
+            heroic_mana = sum(10 * f[f"H_{q.stat}"] for q in p.pools["MANA"])  # (heroic WIS or INT: 10 mana a point for every mana pool of the trio)
+            total += W("MANA") * (mana + f["MANA"] + float(b.get("MANA", 0)) + heroic_mana)
         # END
-        average = (np.minimum(T["STR"], 510) + np.minimum(T["STA"], 510) + np.minimum(T["DEX"], 510)
-                   + np.minimum(T["AGI"], 510)) / 4
+        average = (E("STR") + E("STA") + E("DEX") + E("AGI")) / 4
         c = pwl(average, (100, 201), (1, 2.5, 1.25))
         end = top2([float(q.base) + float(q.fac) * c for q in p.pools["END"]])
-        total += W("END") * (end + f["END"] + float(b.get("END", 0)))
+        heroic_end = 10 * len(p.pools["END"]) * np.trunc((f["H_STR"] + f["H_STA"] + f["H_DEX"] + f["H_AGI"]) / 4)  # (10 times the mean of the four as a whole number, toward zero as the client divides, for every pool of the trio)
+        total += W("END") * (end + f["END"] + float(b.get("END", 0)) + heroic_end)
         # AC
         monk = self.monk_table[np.minimum((f["W10"] // 10).astype(int), len(self.monk_table) - 1)] if self.monk_table is not None else 0.0
         iksar = float(p.iksar_ac)
         inside = (monk if p.placement["monk"] == "inside" else 0.0) + (iksar if p.placement["iksar"] == "inside" else 0.0)
         cap, rate = float(p.softcap[0]), float(p.softcap[1])
         agi_share = float(p.stance["agi_share"]) if p.stance is not None else 1.0  # (T8: the Berserker stance counts no agility in the armor class and the evasion)
-        x = (4 / 3) * (f["ACW"] + f["ACS"]) + float(p.defense_cap) / 3 + float(b.get("AC", 0)) / 4 + agi_share * np.minimum(T["AGI"], 510) / 20 + inside
+        x = (4 / 3) * (f["ACW"] + f["ACS"]) + float(p.defense_cap) / 3 + float(b.get("AC", 0)) / 4 + agi_share * (np.minimum(T["AGI"], 510) + f["H_AGI"]) / 20 + inside
         y = math.floor(cap * (100 + float(p.cs_pct) + float(p.pe_pct)) / 100) + f["ACS"]
         sheet = np.minimum(x, rate * x + (1 - rate) * y)
         per_point = W("AC") / (4 / 3)
         total += per_point * sheet
         total += per_point * (monk if p.placement["monk"] == "top" else 0.0)
         total += per_point * (iksar if p.placement["iksar"] == "top" else 0.0)
-        total += W("AC") * 0.2222 * np.clip(T["AGI"], 0, 510) * agi_share
+        total += W("AC") * 0.2222 * np.clip(E("AGI"), 0, None) * agi_share
+        total += W("AC") * (f["H_AGI"] * 0.1 * agi_share + np.floor(np.clip(f["H_AGI"], 0, 1000) * 3 / 10))  # (heroic agility in the Evasion sum, which the stance drops, and its avoidance, a whole number never below 0, which it leaves)
         # ATK, DEX, CHA
-        total += W("ATK") * (0.666667 * np.clip(T["STR"], 0, 510) + f["ATK"] + float(b.get("ATK", 0)))
-        total += W("DEX") * pwl(T["DEX"], (255, 510), (1, 1, 0))
+        total += W("ATK") * (0.666667 * np.clip(E("STR"), 0, None) + f["ATK"] + float(b.get("ATK", 0)))
+        total += W("DEX") * pwl(E("DEX"), (255,), (1, 1))
         total += W("CHA") * np.clip(T["CHA"], 0, 510)
         # HASTE
         spell, hc = float(b.get("HASTE", 0)), float(p.haste_cap)

@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-11",
+ "generated": "2026-12-12",
  "inputs": [
   {"file":"Resources/ACMitigation.txt","sha256":"faa532429452014e7ebf796a3568eb4fd3f9429d0c1506a602435ca0841bc93a","date":"2026-05-11"},
   {"file":"Resources/ZoneNames.txt","sha256":"ef367eec29a6f743779dee269190bed5c43f69909bfd1f90e8a4d06ded6fbeaf","date":"2026-12-01"},
@@ -10,7 +10,7 @@
  "outputs": [
   {"file":"acmitigation.json","inputs":["Resources/ACMitigation.txt"],"generated":"2026-12-09"},
   {"file":"basedata.json","inputs":["Resources/basedata.txt"],"generated":"2026-12-09"},
-  {"file":"effect-spells.json","inputs":["spells_us.txt"],"generated":"2026-12-11"},
+  {"file":"effect-spells.json","inputs":["spells_us.txt"],"generated":"2026-12-12"},
   {"file":"skillcaps.json","inputs":["Resources/skillcaps.txt"],"generated":"2026-12-09"},
   {"file":"spells-l50.json","inputs":["spells_us.txt"],"generated":"2026-12-09"},
   {"file":"spells-l55.json","inputs":["spells_us.txt"],"generated":"2026-12-09"},

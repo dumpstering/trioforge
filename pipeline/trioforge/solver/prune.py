@@ -67,6 +67,11 @@ weight             dimensions it scores
                    stick. In the ``ranged`` setup the hands score nothing and the range place scores its bow
 =================  =========================================================================================
 
+* **Heroic stats** (``ItemVec.heroic``, the Amplification of an item at the top tier; :mod:`trioforge.model.formulas`): the value never falls when a heroic point is added (each term that reads one is non-decreasing in
+  it: the curves of the capped stat plus the heroic points, which only rise, and the flat points, with a weight of at least 0), so the heroic stat of each attribute that is scored above is a dimension of its own, named
+  ``H:STA``, ``H:STR`` and so on (:func:`heroic_dimensions`): a plain item has none, so it never replaces an item that has them, and an item with more replaces one with fewer (a negative point, which a negative stat gives, is
+  less than none). The dimension is there only for a pool in which some item carries that heroic stat, so that a pool with none has the columns and the report it always had. A heroic stat of an attribute that no term scores is
+  not compared, as a plain stat that nothing scores is not. A pool with a heroic stat is refused under the legacy terms, as the builder refuses it.
 * **Armor class** counts one way in the primary hand, the Any group and every armor place (worn) and another way for a
   shield in the secondary hand (it also raises the softcap). They are compared apart, group by group, so a shield and a
   held item with more armor class do not replace each other.
@@ -160,11 +165,13 @@ from trioforge.classes import CLASS_CODES
 from trioforge.model import formulas as fm
 from trioforge.model import weapons as wp
 from trioforge.model.buffs import BuffSet
-from trioforge.model.items import SLOT_GROUPS, ItemVec
+from trioforge.model.items import HEROIC_KEYS, SLOT_GROUPS, ItemVec
 from trioforge.model.procs import ProcTable
 from trioforge.solver.model import ANY_RULES, WEAPON_GROUPS, BuildOptions, held_to_best_haste, ident
 
-__all__ = ["MUTATIONS", "OWNED_MUTATIONS", "PruneReport", "fit_groups", "prune", "prune_report", "scored_dimensions"]
+__all__ = [
+    "HEROIC_MUTATIONS", "MUTATIONS", "OWNED_MUTATIONS", "PruneReport", "fit_groups", "heroic_dimensions", "prune", "prune_report", "scored_dimensions",
+]
 
 GROUPS: tuple[str, ...] = tuple(name for name, _ in SLOT_GROUPS)
 GROUP_SIZE = dict(SLOT_GROUPS)
@@ -187,6 +194,9 @@ _MUTATION: str | None = None
 #: copies, an upgrade target may replace others, and how constrained an item is does not matter
 OWNED_MUTATIONS = (None, "owned_dropped", "copies_ignored", "target_dominates", "rank_ignored")
 _OWNED_MUTATION: str | None = None
+#: the clause of the heroic dimensions that ``_HEROIC_MUTATION`` can break (a test hook, kept apart from ``MUTATIONS`` for the same reason): the heroic stats are not compared, so a plain item replaces an item that wins on them
+HEROIC_MUTATIONS = (None, "ignore_heroic")
+_HEROIC_MUTATION: str | None = None
 
 
 # ---- the report ------------------------------------------------------------------------------------------------------
@@ -281,6 +291,20 @@ def scored_dimensions(profile: Any, setup: str | None = None, options: BuildOpti
     return _scored(fm.compile_profile(profile), setup, held_to_best_haste(profile, options))
 
 
+def heroic_dimensions(profile: Any, setup: str | None = None, options: BuildOptions | None = None) -> tuple[str, ...]:
+    """The heroic dimensions the objective of ``profile`` can reward: ``H:<stat>`` for each attribute of :func:`scored_dimensions` that has a heroic form (the heroic points of an attribute that is scored are worth
+    something, and those of one that is not are worth nothing). A pool is compared on the ones its items carry (see the module docstring)."""
+    scored = scored_dimensions(profile, setup, options)
+    return tuple(f"H:{stat}" for stat in HEROIC_KEYS if stat in scored)
+
+
+def _heroic_names(scored: Sequence[str], placed: Sequence[tuple[ItemVec, frozenset[str]]]) -> tuple[str, ...]:
+    """The heroic dimensions of this pool: the heroic stat of each scored attribute that some item of the pool carries."""
+    if _HEROIC_MUTATION == "ignore_heroic":
+        return ()
+    return tuple(f"H:{stat}" for stat in HEROIC_KEYS if stat in scored and any(item.heroic.get(stat) for item, _ in placed))
+
+
 def _assumed_haste(
     profile: Any, p: fm.EvalProfile, placed: Iterable[ItemVec], buffset: BuffSet | None, options: BuildOptions
 ) -> int:
@@ -353,7 +377,7 @@ def _proc_columns(
 
 def _matrix(
     placed: Sequence[tuple[ItemVec, frozenset[str]]], p: fm.EvalProfile, setup: str | None, scored: Sequence[str],
-    weight_rule: str | None, haste_assumed: int, procs: ProcTable | None = None, backstab: str | None = None,
+    weight_rule: str | None, haste_assumed: int, procs: ProcTable | None = None, backstab: str | None = None, heroic: Sequence[str] = (),
 ) -> np.ndarray:
     """One row per item: a vector in which "A can replace B" is "every entry of A is at least that of B"."""
     columns: dict[str, list[int]] = {}
@@ -362,6 +386,8 @@ def _matrix(
     for name in STAT_DIMS:
         if name in scored:
             columns[name] = [item.stats.get(name, 0) for item, _ in placed]
+    for name in heroic:  # (the heroic points of an attribute: an item with none is never at least as good as one that has some)
+        columns[name] = [item.heroic.get(name.removeprefix("H:"), 0) for item, _ in placed]
     if "HASTE" in scored:
         columns["HASTE"] = [max(item.haste, 0) for item, _ in placed]  # a slowing item counts for nothing
     for school in SCHOOLS:
@@ -547,6 +573,11 @@ def prune_report(
         for stat in item.stats:
             if stat not in fm.ITEM_STATS:
                 raise ValueError(f"item {item.key}: unknown stat {stat!r}")
+        for stat in item.heroic:
+            if stat not in HEROIC_KEYS:
+                raise ValueError(f"item {item.key}: unknown heroic stat {stat!r}")
+        if any(item.heroic.values()) and options.legacy is not None:  # (as the builder refuses it: a pruned pool must not hide a pool the builder would not take)
+            raise ValueError(f"item {item.key}: the legacy terms have no heroic stats")
         for school in item.sv:
             if school not in SCHOOLS and school != "CORRUPTION":
                 raise ValueError(f"item {item.key}: unknown resist {school!r}")
@@ -581,7 +612,8 @@ def prune_report(
     if _MUTATION == "ineligible_dominates":
         pool += [(item, fits) for item in outsiders if (fits := fit_groups(item, setup, options.any_rule))]
     procs = options.procs if "DMG" in scored and setup in ("1h-shield", "2h", "dw") else None
-    matrix = _matrix(pool, p, setup, scored, weight_rule, haste_assumed, procs, options.backstab)
+    heroic = _heroic_names(scored, pool)
+    matrix = _matrix(pool, p, setup, scored, weight_rule, haste_assumed, procs, options.backstab, heroic)
     roles = _roles(pool, options, protected_idents)
     kept_at, replaced_by = _sweep([item for item, _ in pool], [fits for _, fits in pool], matrix, roles)
     outsider_idents = {(item.key, item.tier) for item in outsiders}
@@ -593,7 +625,7 @@ def prune_report(
         [pool[i][0] for i in kept_at if (pool[i][0].key, pool[i][0].tier) not in outsider_idents] + strangers,
         key=lambda item: (item.key, item.tier),
     )
-    compared = (*scored, *(("PROC",) if procs is not None else ()), *(("STAB",) if options.backstab is not None else ()), *(("WEIGHT",) if weight_rule is not None else ()))
+    compared = (*scored, *heroic, *(("PROC",) if procs is not None else ()), *(("STAB",) if options.backstab is not None else ()), *(("WEIGHT",) if weight_rule is not None else ()))
     return PruneReport(tuple(kept), dropped, haste_assumed, compared, weight_rule)
 
 

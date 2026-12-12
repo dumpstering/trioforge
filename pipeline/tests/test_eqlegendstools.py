@@ -107,6 +107,36 @@ def test_a_link_to_another_path_on_the_zone_page_is_not_an_item():
     assert eqlt.zone_item_slugs(page) == ["ok-one"]
 
 
+# ---- the zone pages we read: Nektropos Castle and the zones of Rulers of Kunark ---------------------------------------------
+
+KUNARK = (
+    "burning-woods", "cabilis", "charasis", "chardok", "city-of-mist", "crypt-of-dalnir", "dreadlands", "frontier-mountains", "kaesora", "karnors-castle",
+    "kurns-tower", "lake-of-ill-omen", "mines-of-nurga", "sebilis", "skyfire-mountains", "swamp-of-no-hope", "temple-of-droga", "the-emerald-jungle",
+    "the-field-of-bone", "the-overthere", "timorous-deep", "tomars-terrorfields", "trakanons-teeth", "veeshans-peak", "warsliks-woods",
+)  # fmt: skip
+NO_ITEMS_TODAY = (
+    "cabilis", "crypt-of-dalnir", "frontier-mountains", "kaesora", "kurns-tower", "mines-of-nurga", "swamp-of-no-hope", "temple-of-droga", "the-emerald-jungle",
+    "the-field-of-bone", "timorous-deep", "tomars-terrorfields", "trakanons-teeth", "warsliks-woods",
+)  # fmt: skip
+
+
+def test_the_zone_pages_are_nektropos_castle_and_the_25_zones_of_the_expansion_each_once():
+    assert eqlt.ZONES[0] == "nektropos-castle" and sorted(eqlt.ZONES[1:]) == sorted(KUNARK) and len(set(eqlt.ZONES)) == len(eqlt.ZONES) == 26
+    assert all(eqlt.allowed_url(eqlt.zone_url(zone)) for zone in eqlt.ZONES)  # (each is a page the site's robots.txt lets us ask for)
+
+
+def test_the_docstrings_of_the_source_and_of_the_merge_say_the_zone_pages_we_read_and_not_one_page():
+    from trioforge.data import eqlt_merge
+
+    for module in (eqlt, eqlt_merge):
+        assert "the zone pages we read" in module.__doc__ and "Rulers of Kunark" in module.__doc__, module.__name__
+
+
+def test_the_zones_that_may_list_no_item_are_the_14_that_list_none_today_and_never_nektropos_castle():
+    assert sorted(eqlt.MAY_LIST_NONE) == sorted(NO_ITEMS_TODAY) and len(eqlt.MAY_LIST_NONE) == 14
+    assert set(eqlt.MAY_LIST_NONE) <= set(eqlt.ZONES) and "nektropos-castle" not in eqlt.MAY_LIST_NONE
+
+
 # ---- an item page: the tooltip --------------------------------------------------------------------------------------------
 
 
@@ -257,6 +287,44 @@ def test_the_drop_line_without_a_link_still_gives_the_zone_and_the_creature():
     assert item.drops == [{"zone": "Some Zone", "npcs": ["A Mob", "Another Mob"]}]
 
 
+def zone_link(slug: str, text: str) -> str:
+    return f'<a class="source-zone-link" href="/zones/{slug}/">{text}</a>'
+
+
+def test_a_drop_line_with_one_zone_link_gives_that_zone_and_its_creatures():
+    line = f"Drops From: {zone_link('sebilis', 'Sebilis')}: A Mob, Another Mob"
+    assert eqlt.parse_item_page(page_with(["Slot: EAR", line]), "x").drops == [{"zone": "Sebilis", "npcs": ["A Mob", "Another Mob"]}]
+
+
+def test_a_drop_line_with_two_zone_links_is_two_drops_each_with_its_own_creatures_and_not_one_joined_zone():
+    line = f"Drops From: {zone_link('karnors-castle', 'Karnor&#39;s Castle')}: First Boss; {zone_link('veeshans-peak', 'Veeshan&#39;s Peak')}: Second Boss"
+    item = eqlt.parse_item_page(page_with(["Slot: EAR", "Class: ALL", line]), "x")
+    assert item.drops == [{"zone": "Karnor's Castle", "npcs": ["First Boss"]}, {"zone": "Veeshan's Peak", "npcs": ["Second Boss"]}]
+    assert item.lines == ["Slot: EAR", "Class: ALL"]  # (the drop line is no tooltip line)
+
+
+def test_the_creatures_of_each_of_three_zone_links_stay_with_their_own_zone_and_a_link_with_no_creature_is_a_drop_with_none():
+    line = (
+        f"Drops From: {zone_link('a-zone', 'First Zone')}: One, Two; {zone_link('b-zone', 'Second Zone')}; "
+        f"{zone_link('c-zone', 'Third Zone')}: The Third; "
+    )
+    item = eqlt.parse_item_page(page_with(["Slot: EAR", line]), "x")
+    assert item.drops == [
+        {"zone": "First Zone", "npcs": ["One", "Two"]},
+        {"zone": "Second Zone", "npcs": []},
+        {"zone": "Third Zone", "npcs": ["The Third"]},
+    ]
+
+
+def test_a_two_zone_tooltip_reaches_the_catalog_item_as_two_drops_in_the_order_of_the_page():
+    from trioforge.data.eqlt_merge import build_item
+
+    line = f"Drops From: {zone_link('karnors-castle', 'Karnor&#39;s Castle')}: First Boss; {zone_link('veeshans-peak', 'Veeshan&#39;s Peak')}: Second Boss"
+    item = build_item(eqlt.parse_item_page(page_with(["Slot: EAR", "Class: ALL", line]), "two-zones"))
+    validate_item(item)
+    assert item["sources"]["drops"] == [{"zone": "Karnor's Castle", "npcs": ["First Boss"]}, {"zone": "Veeshan's Peak", "npcs": ["Second Boss"]}]
+
+
 # ---- the fetch: pacing, the allow-list, the cache ---------------------------------------------------------------------------
 
 
@@ -285,6 +353,7 @@ class Site:
 def fetch(tmp_path, site=None, **kwargs):
     site = site or Site()
     client = PoliteClient(eqlt.USER_AGENT, transport=site, clock=site.clock, sleep=site.sleep, honour_robots=False)
+    kwargs.setdefault("zones", ("nektropos-castle",))  # (these tests are about one zone page; the fetch of every zone of ZONES is further down)
     manifest = eqlt.run_fetch(client, tmp_path / "2026-10-25", date(2026, 10, 25), say=lambda text: None, **kwargs)
     return site, manifest
 
@@ -374,6 +443,7 @@ def test_the_command_fetches_into_the_folder_and_says_done(tmp_path, capsys, mon
     site = Site()
     client = PoliteClient(eqlt.USER_AGENT, transport=site, clock=site.clock, sleep=site.sleep, honour_robots=False)
     monkeypatch.setattr(eqlt, "LOCK_PATH", tmp_path / "lock")
+    monkeypatch.setattr(eqlt, "ZONES", ("nektropos-castle",))  # (the command reads the zones of the module when it runs: this test is about one zone page)
     assert eqlt.main(["fetch", "--out", str(tmp_path / "2026-10-25")], client=client, today=date(2026, 10, 25)) == 0
     assert "done: 46 items" in capsys.readouterr().out and len(site.calls) == 47
 
@@ -383,6 +453,146 @@ def test_the_command_exits_2_when_the_site_stops_answering(tmp_path, capsys, mon
     monkeypatch.setattr(eqlt, "LOCK_PATH", tmp_path / "lock")
     assert eqlt.main(["fetch", "--out", str(tmp_path / "x")], client=client) == 2
     assert "error:" in capsys.readouterr().err
+
+
+# ---- every zone of ZONES: a zone that lists no item (the named ones) is saved and recorded empty; any other one stops the run ----
+
+
+def empty_zone_page(zone: str) -> str:
+    """A zone page that lists no item: the page of the zone (its canonical link names it) with nothing listed."""
+    return f'<html><head><link rel="canonical" href="{eqlt.zone_url(zone)}"></head><body><h1>{zone}</h1><p>Nothing is listed here yet.</p></body></html>'
+
+
+class EveryZoneSite(Site):
+    """A fake transport for every zone of ZONES: Nektropos Castle as the saved page has it, the zones of MAY_LIST_NONE with a page that lists no item, and each other
+    zone of the expansion with two items of its own (the saved item page of Checkmate under another name)."""
+
+    def __init__(self):
+        super().__init__()
+        self.items_of: dict[str, list[str]] = {}
+        for zone in eqlt.ZONES[1:]:
+            if zone in eqlt.MAY_LIST_NONE:
+                self.pages[eqlt.zone_url(zone)] = empty_zone_page(zone)
+                continue
+            slugs = [f"{zone}-helm", f"{zone}-ring"]
+            self.items_of[zone] = slugs
+            self.pages[eqlt.zone_url(zone)] = "<html><body>" + "".join(f'<a href="/items/{slug}/">{slug}</a>' for slug in slugs) + "</body></html>"
+            for slug in slugs:
+                self.pages[eqlt.item_url(slug)] = CHECKMATE.replace("Checkmate", slug.title())
+
+
+def fetch_every_zone(tmp_path, site=None, **kwargs):
+    site = site or EveryZoneSite()
+    said: list[str] = []
+    client = PoliteClient(eqlt.USER_AGENT, transport=site, clock=site.clock, sleep=site.sleep, honour_robots=False)
+    manifest = eqlt.run_fetch(client, tmp_path / "2026-12-11", date(2026, 12, 11), say=said.append, **kwargs)
+    return site, manifest, said
+
+
+def test_the_fetch_of_every_zone_records_each_empty_zone_with_an_empty_list_saves_its_page_and_says_so(tmp_path):
+    site, manifest, said = fetch_every_zone(tmp_path)
+    assert list(manifest["zones"]) == list(eqlt.ZONES)  # (the order of ZONES; the manifest names every page it read)
+    assert all(manifest["zones"][zone] == [] for zone in eqlt.MAY_LIST_NONE)
+    assert manifest["zones"]["nektropos-castle"][0] == "dark-ironbound-tome" and manifest["zones"]["sebilis"] == ["sebilis-helm", "sebilis-ring"]
+    assert manifest["items"] == 46 + 2 * (len(KUNARK) - len(eqlt.MAY_LIST_NONE))
+    raw = tmp_path / "2026-12-11" / "raw"
+    assert all((raw / f"zone-{zone}.html").is_file() for zone in eqlt.ZONES)  # (the empty pages are kept: a later run reads them, and read_snapshot compares them with the manifest)
+    for zone in eqlt.MAY_LIST_NONE:
+        assert any(zone in line and "no items" in line for line in said), zone
+    assert sum(1 for _, url in site.calls if "/zones/" in url) == 26 and len(site.calls) == 26 + manifest["items"]
+    assert "14 list no items" in said[-1] and said[-1].startswith(f"done: {manifest['items']} items from 26 zone page(s)")
+
+
+def test_the_fetch_of_every_zone_reads_back_whole_and_the_empty_zones_stay_empty_in_the_snapshot(tmp_path):
+    _, manifest, _ = fetch_every_zone(tmp_path)
+    snapshot = eqlt.read_snapshot(tmp_path / "2026-12-11")
+    assert snapshot.zones == manifest["zones"] and len(snapshot.items) == manifest["items"]
+    assert [zone for zone, slugs in snapshot.zones.items() if not slugs] == [zone for zone in eqlt.ZONES if zone in eqlt.MAY_LIST_NONE]
+
+
+def test_a_rerun_of_the_every_zone_folder_asks_for_nothing_it_has_the_empty_pages_included(tmp_path):
+    _, first, _ = fetch_every_zone(tmp_path)
+    again, second, _ = fetch_every_zone(tmp_path)
+    assert again.calls == [] and second == first
+
+
+def test_an_empty_zone_page_that_the_manifest_calls_empty_is_refused_when_it_lists_items_later(tmp_path):
+    fetch_every_zone(tmp_path)
+    path = tmp_path / "2026-12-11" / "raw" / "zone-cabilis.html"
+    path.write_text('<html><a href="/items/a-new-item/">x</a></html>', encoding="utf-8")
+    with pytest.raises(eqlt.ParseError, match=r"zone-cabilis\.html.*does not list the items the manifest says"):
+        eqlt.read_snapshot(tmp_path / "2026-12-11")
+    path.unlink()
+    with pytest.raises(eqlt.ParseError, match=r"zone-cabilis\.html is missing"):
+        eqlt.read_snapshot(tmp_path / "2026-12-11")
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "<html><body>down for maintenance</body></html>",  # (an error page that came with a 200)
+        '<html><head><link rel="canonical" href="https://eqlegendstools.com/zones/sebilis/"></head></html>',  # (the page of another zone)
+        '<html><head><link rel="canonical" href="https://eqlegendstools.com/zones/cabilis/extra/"></head></html>',
+        '<html><head><link rel="alternate" href="https://eqlegendstools.com/zones/cabilis/"></head></html>',  # (not the canonical link)
+    ],
+)
+def test_a_zone_that_may_list_none_is_kept_empty_only_when_the_page_is_that_zones_own(tmp_path, page):
+    site = EveryZoneSite()
+    site.pages[eqlt.zone_url("cabilis")] = page
+    with pytest.raises(FetchError, match="lists no items and is not the page of that zone"):
+        fetch_every_zone(tmp_path, site)
+    folder = tmp_path / "2026-12-11"
+    assert not (folder / "raw" / "zone-cabilis.html").exists() and not (folder / "manifest.json").exists()
+
+
+def test_the_page_of_a_zone_is_told_by_its_canonical_link_in_either_order_of_the_attributes():
+    assert eqlt.is_zone_page(empty_zone_page("cabilis"), "cabilis") and not eqlt.is_zone_page(empty_zone_page("cabilis"), "kaesora")
+    assert eqlt.is_zone_page('<LINK HREF="https://eqlegendstools.com/zones/cabilis/" REL="canonical">', "cabilis")
+    assert not eqlt.is_zone_page("", "cabilis") and not eqlt.is_zone_page("x" * (eqlt.MAX_PAGE_CHARS + 1), "cabilis")
+
+
+def test_a_saved_empty_zone_page_that_is_no_longer_the_page_of_its_zone_is_refused_when_the_folder_is_read(tmp_path):
+    fetch_every_zone(tmp_path)
+    (tmp_path / "2026-12-11" / "raw" / "zone-cabilis.html").write_text("<html><body>down for maintenance</body></html>", encoding="utf-8")
+    with pytest.raises(eqlt.ParseError, match=r"zone-cabilis\.html lists no items and is not the page of that zone"):
+        eqlt.read_snapshot(tmp_path / "2026-12-11")
+
+
+def test_a_zone_that_may_list_none_and_starts_to_list_items_is_picked_up_by_the_next_fetch(tmp_path):
+    site = EveryZoneSite()
+    site.pages[eqlt.zone_url("cabilis")] = '<html><a href="/items/cabilis-sash/">x</a></html>'
+    site.pages[eqlt.item_url("cabilis-sash")] = CHECKMATE.replace("Checkmate", "Cabilis Sash")
+    _, manifest, said = fetch_every_zone(tmp_path, site)
+    assert manifest["zones"]["cabilis"] == ["cabilis-sash"] and not any("cabilis" in line and "no items" in line for line in said)
+    assert "13 list no items" in said[-1]
+    assert [item.slug for item in eqlt.read_snapshot(tmp_path / "2026-12-11").items].count("cabilis-sash") == 1
+
+
+@pytest.mark.parametrize("zone", ["sebilis", "veeshans-peak", "nektropos-castle"])
+def test_any_other_zone_that_lists_no_item_still_stops_the_run_and_nothing_of_it_is_kept(tmp_path, zone):
+    site = EveryZoneSite()
+    site.pages[eqlt.zone_url(zone)] = "<html><body>the layout changed</body></html>"
+    with pytest.raises(FetchError, match="lists no items"):
+        fetch_every_zone(tmp_path, site)
+    folder = tmp_path / "2026-12-11"
+    assert not (folder / "raw" / f"zone-{zone}.html").exists() and not (folder / "manifest.json").exists()
+    assert not any("/items/" in url for _, url in site.calls)  # (the zone pages are all read before the first item page is asked for)
+
+
+def test_the_zones_that_may_list_none_are_the_callers_to_name_and_a_zone_outside_them_is_not_one(tmp_path):
+    site = EveryZoneSite()
+    with pytest.raises(FetchError, match="lists no items"):
+        fetch_every_zone(tmp_path, site, may_list_none=())  # (no zone may list none: the first of the 14 stops the run)
+    _, manifest, _ = fetch_every_zone(tmp_path / "again", EveryZoneSite(), zones=("cabilis", "sebilis"))
+    assert manifest["zones"] == {"cabilis": [], "sebilis": ["sebilis-helm", "sebilis-ring"]}
+
+
+def test_the_command_reads_the_zones_of_the_module_when_it_runs_and_says_how_many_list_no_items(tmp_path, capsys, monkeypatch):
+    site = EveryZoneSite()
+    client = PoliteClient(eqlt.USER_AGENT, transport=site, clock=site.clock, sleep=site.sleep, honour_robots=False)
+    monkeypatch.setattr(eqlt, "LOCK_PATH", tmp_path / "lock")
+    assert eqlt.main(["fetch", "--out", str(tmp_path / "2026-12-11")], client=client, today=date(2026, 12, 11)) == 0
+    assert "from 26 zone page(s)" in capsys.readouterr().out and sum(1 for _, url in site.calls if "/zones/" in url) == 26
 
 
 # ---- the weekly sources check never asks this site -------------------------------------------------------------------------
@@ -452,5 +662,6 @@ def test_the_command_exits_2_for_a_page_that_cannot_be_read(tmp_path, capsys, mo
     site.pages[eqlt.item_url("checkmate")] = "<html></html>"
     client = PoliteClient(eqlt.USER_AGENT, transport=site, clock=site.clock, sleep=site.sleep, honour_robots=False)
     monkeypatch.setattr(eqlt, "LOCK_PATH", tmp_path / "lock")
+    monkeypatch.setattr(eqlt, "ZONES", ("nektropos-castle",))  # (this fake site answers that one zone page)
     assert eqlt.main(["fetch", "--out", str(tmp_path / "2026-10-25")], client=client) == 2
     assert "checkmate" in capsys.readouterr().err and not (tmp_path / "2026-10-25" / "manifest.json").exists()

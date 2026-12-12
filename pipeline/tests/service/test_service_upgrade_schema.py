@@ -75,7 +75,7 @@ BAD_MODES = [None, "", "best-kit", "equip-now", "Farm-Path", "farm_path", 3, ["f
 BAD_OWNED = [
     ("a list of 1,001 entries", [[f"w{n + 1}@0", 1] for n in range(1001)]),
     ("not a list", "w1@0"), ("not a list", {"w1@0": 1}), ("an entry that is no pair", [["w1@0"]]), ("an entry of three", [["w1@0", 1, 2]]), ("an entry that is a text", ["w1@0"]),
-    ("no tier", [["w1", 1]]), ("a tier above 10", [["w1@11", 1]]), ("a tier below 0", [["w1@-1", 1]]), ("a tier written with a zero", [["w1@04", 1]]), ("a key with a leading zero", [["w01@0", 1]]),
+    ("no tier", [["w1", 1]]), ("a tier above 11", [["w1@12", 1]]), ("a tier below 0", [["w1@-1", 1]]), ("a tier written with a zero", [["w1@04", 1]]), ("a key with a leading zero", [["w01@0", 1]]),
     ("a key that is nothing", [["@0", 1]]), ("a key of the wrong shape", [["x1@0", 1]]), ("two keys", [["w1@w2@0", 1]]), ("an ident that is long", [["r" + "a" * 120 + "@0", 1]]),
     ("a number for an ident", [[5, 1]]), ("a null ident", [[None, 1]]), ("a bad character", [["w1@0 ", 1]]), ("a newline", [["w1@0\n", 1]]),
     ("a count of 0", [["w1@0", 0]]), ("a count of 100", [["w1@0", 100]]), ("a negative count", [["w1@0", -1]]), ("a count with a fraction", [["w1@0", 1.5]]), ("a count that is text", [["w1@0", "1"]]), ("a bool count", [["w1@0", True]]),
@@ -105,7 +105,7 @@ def test_the_most_an_owned_set_may_have_is_a_thousand_entries_and_the_biggest_id
 
 
 @pytest.mark.parametrize("tier_mode", [None, [], "ready4", {}, {"mode": "sometimes"}, {"mode": "ready4", "D": 1}, {"mode": "arrives"}, {"mode": "arrives", "D": 5}, {"mode": "arrives", "D": -1}, {"mode": "arrives", "D": 1.5},
-                                       {"mode": "arrives", "D": True}, {"mode": "arrives", "N": 1}, {"mode": "fixed"}, {"mode": "fixed", "N": 11}, {"mode": "fixed", "N": -1}, {"mode": "fixed", "N": "6"}, {"mode": "fixed", "N": 6, "D": 1}, {"mode": 4}])  # fmt: skip
+                                       {"mode": "arrives", "D": True}, {"mode": "arrives", "N": 1}, {"mode": "fixed"}, {"mode": "fixed", "N": 12}, {"mode": "fixed", "N": -1}, {"mode": "fixed", "N": "6"}, {"mode": "fixed", "N": 6, "D": 1}, {"mode": 4}])  # fmt: skip
 def test_a_tier_mode_outside_the_limits_is_refused(tier_mode):
     error = refused(FARM, "bad-tier-mode", tier_mode=tier_mode)
     assert error.field == "tier_mode"
@@ -147,7 +147,7 @@ def test_the_swaps_a_place_lists_from_1_to_10_are_accepted():
 
 BAD_KITS = [
     ("a kit of 21", {"kit": KIT[:21]}), ("a kit of 23", {"kit": [*KIT, None]}), ("not a list", {"kit": "w1@0"}), ("a place that is no ident", {"kit": [*KIT[:-1], "ring"]}),
-    ("a place with a tier of 11", {"kit": [*KIT[:-1], "w3@11"]}), ("a number", {"kit": [*KIT[:-1], 5]}), ("an item worn that is not owned", {"kit": [*KIT[:-1], "w42@0"]}),
+    ("a place with a tier of 12", {"kit": [*KIT[:-1], "w3@12"]}), ("a number", {"kit": [*KIT[:-1], 5]}), ("an item worn that is not owned", {"kit": [*KIT[:-1], "w42@0"]}),
     ("an item worn more often than owned", {"kit": [*(["w80158@0"] * 2), *([None] * 20)]}), ("a kit with no buffs", {"buffs": None, "kit": KIT}), ("buffs with no kit", {"kit": None}),
     ("buffs that do not rise", {"buffs": [19, 3]}), ("a buff twice", {"buffs": [3, 3]}), ("a negative buff", {"buffs": [-1, 3]}), ("a buff that is text", {"buffs": ["3"]}), ("a buff with a fraction", {"buffs": [1.5]}),
     ("buffs that are no list", {"buffs": 3}), ("a thousand and one buffs", {"buffs": list(range(1001))}), ("a bool buff", {"buffs": [True]}),

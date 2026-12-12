@@ -2,6 +2,9 @@
 // (`isPlainObject`: an object whose prototype is Object.prototype or null). The item reader, the tier rules and the profile reader need these and nothing else of the evaluator or of the protocol,
 // so a lazy chunk that has them (the weights, the Upgrade section) does not pull the evaluator in with them; evaluate.js and protocol.js give them out again under their own names.
 
+/** The highest tier that any world has (TOP_TIER_CEILING of pipeline/trioforge/rules.py): the ceiling of the formats and of the world's own top (the engine manifest's `top_tier`, tiers.js, protocol.js). It lives here, in a module with no import, because the readers that need it are bundles of their own. */
+export const TIER_CEILING = 11;
+
 /** A name from the data, safe to put in a message: short, and only letters, digits and a few signs (the + of a twin buff set is one). */
 export function safe(name) {
   if (typeof name !== "string" || name.length === 0 || name.length > 32) return "?";

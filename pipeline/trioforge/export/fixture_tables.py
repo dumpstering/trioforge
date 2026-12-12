@@ -31,11 +31,12 @@ from trioforge.export.fixture_cases import (
     exact_json,
     kit_json,
 )
+from trioforge import rules as rules_module
 from trioforge.model import formulas as fm
 from trioforge.model import items as item_model
 from trioforge.model import roles
 from trioforge.model import weapons as weapons_module
-from trioforge.model.items import SLOT_INSTANCES, MAX_TIER, at_tier
+from trioforge.model.items import SLOT_INSTANCES, at_tier
 from trioforge.model.tiers import MAX_DIFFICULTY, MODES, TIER_RULES, cost_to_reach, tier_for_mode
 from trioforge.precompute.grid import parse_trio, trio_slug
 
@@ -178,6 +179,7 @@ class _Maker:
     def __init__(self, sc: Scenario, inputs: Inputs) -> None:
         self.sc = sc
         self.inputs = inputs
+        self.top = rules_module.top_tier(inputs.rules)  # (the top tier of the world: 10 for the frozen one, whose draws are what they were)
         by_group = {
             group: [position for position, item in enumerate(sc.pool) if _fits(item, group, sc.spec.setup)]
             for group in dict.fromkeys(SLOT_INSTANCES)
@@ -194,9 +196,9 @@ class _Maker:
         return self._stats[tier]
 
     def potential(self, style: int) -> int:
-        """What a kit of the best item of a stat style in every place reaches in that style at +10. For haste the spell haste of the profile counts too (the haste of the spells in
+        """What a kit of the best item of a stat style in every place reaches in that style at the top tier of the world (+10, or +11 where the rules say so). For haste the spell haste of the profile counts too (the haste of the spells in
         its buff sets, which only the scenarios of the stratum ``spell-haste`` have): the aimed haste kits go to the scenarios where the haste cap can be reached."""
-        table = self.stats(MAX_TIER)
+        table = self.stats(self.top)
         reached = int(sum(table[options, style].max() for options in self.places if options))
         return reached + (self.sc.profile.spell_haste if STAT_STYLES[style] == "HASTE" else 0)
 
@@ -268,7 +270,7 @@ def evaluate_docs(
             if bow_pass and group == "RANGE" and rng.random() < 0.85:  # a bow in the range place, for the term the bow setup scores
                 bows = [p for p in options if weapons_module.is_bow(inputs.vec(sc.pool_items[p], spec.tier))]
                 options = bows or options
-            column = maker(index).stats(MAX_TIER if aim is not None else None)[options, theme]
+            column = maker(index).stats(maker(index).top if aim is not None else None)[options, theme]
             if style == "random":
                 position = rng.choice(options)
             else:  # the best items of the stat that are not a second copy of a Lore item
@@ -280,7 +282,8 @@ def evaluate_docs(
             record = sc.pool_items[position]
             if sc.pool[position].lore and record["key"] in used:
                 continue
-            tier = MAX_TIER if aim is not None else rng.randrange(MAX_TIER + 1) if mixed else spec.tier
+            top = maker(index).top
+            tier = top if aim is not None else rng.randrange(top + 1) if mixed else spec.tier
             item = inputs.vec(record, tier)
             kit[slot] = item
             tiers.add(tier)
@@ -522,7 +525,7 @@ def item_table(inputs: Inputs, count: int | None) -> dict[str, Any]:
 
 def item_docs(inputs: Inputs, count: int | None) -> list[tuple[str, dict[str, Any]]]:
     """The item table (all of it, or ``count`` records) and, for each record, the item ``at_tier`` makes of it at every tier
-    from 0 to 10 and both weapon rates, compactly: the parts that do not change with the tier once (``fixed``), then for
+    from 0 to the top tier of the world (10 for the frozen one) and both weapon rates, compactly: the parts that do not change with the tier once (``fixed``), then for
     each tier the stats, resists, haste and weight as numbers in a fixed order, and the weapon damage for each rate."""
     table = item_table(inputs, count)
     records = table["items"]
@@ -530,10 +533,11 @@ def item_docs(inputs: Inputs, count: int | None) -> list[tuple[str, dict[str, An
     docs: list[tuple[str, dict[str, Any]]] = [("items/table.json", table)]
     rates = list(item_model.WEAPON_PCTS)
     entries = []
+    top = rules_module.top_tier(inputs.rules)
     for record in records:
         catalog = browser.item_to_catalog(record, table["defaults"])
         tiers, damage, fixed = [], {str(rate): [] for rate in rates}, None
-        for tier in range(MAX_TIER + 1):
+        for tier in range(top + 1):
             by_rate = {rate: at_tier(catalog, tier, inputs.rules, weapon_pct=rate) for rate in rates}
             item = by_rate[rates[0]]
             for other in by_rate.values():  # the rate changes weapon damage and nothing else
@@ -563,18 +567,19 @@ def tier_docs(inputs: Inputs) -> dict[str, Any]:
     """The tier mode of every tier rule, mode, difficulty (0 to 4) and fixed tier, and the merge cost between any two tiers
     for every tier rule and difficulty, as Python gives them."""
     modes = []
+    top = rules_module.top_tier(inputs.rules)
     for rule in TIER_RULES:
         for mode in MODES:
             for difficulty in range(MAX_DIFFICULTY + 1):
-                for fixed in range(MAX_TIER + 1) if mode == "fixed" else (None,):
-                    tier = tier_for_mode(rule, mode, difficulty, fixed)
+                for fixed in range(top + 1) if mode == "fixed" else (None,):
+                    tier = tier_for_mode(rule, mode, difficulty, fixed, top)
                     modes.append({"rule": rule, "mode": mode, "D": difficulty, "N": fixed, "tier": tier})
     costs = []
     for rule in TIER_RULES:
         for difficulty in range(MAX_DIFFICULTY + 1):
-            for start in range(MAX_TIER + 1):
-                for stop in range(start, MAX_TIER + 1):
-                    cost = cost_to_reach(rule, start, stop, difficulty)
+            for start in range(top + 1):
+                for stop in range(start, top + 1):
+                    cost = cost_to_reach(rule, start, stop, difficulty, top)
                     costs.append({"rule": rule, "D": difficulty, "from": start, "to": stop, **cost})
     return {
         "format": FORMAT, "kind": "tiers", "data_release": inputs.data_release, "rules_version": inputs.rules_version,

@@ -45,7 +45,7 @@ Result files (``<trio>/``)
 ``races``      the races the run covers (every playable race in a full run, only the races of a narrowed run: the races that have
                rows) in display order, ``{"code", "legal"}``: the creation-legal ones first
 ``roles``, ``setups``, ``tiers``   what the file's scenarios cover (``setups`` by role). ``tiers`` is the **scope** of the run
-               (+0, +4 and +10 for a trio of the grid, every tier for the milestone trio; see
+               (+0, +4 and +10, and +11 where the top tier is 11, for a trio of the grid, every tier for the milestone trio; see
                :func:`trioforge.scope.default_tiers`; always with +4, the tier of the default view): the tiers the shards, the
                runner-up files and the seals hold, and the ones the page offers. The reader holds the rows of a shard to it, and the
                runner-up files; an indexable build of the site holds the trio to the scope of a full run of it. The setups follow the
@@ -60,7 +60,8 @@ Result files (``<trio>/``)
                wears, sorted by key. ``evidence`` is the item's level (``strict`` or ``wiki``) and ``deity`` is null for
                every item of a shard (deity-locked items are never worn in a precomputed kit)
 ``kits``       the distinct kits: 22 indexes into ``items``, -1 for an empty place
-``totals``     the distinct total vectors, in the order of ``totals_keys``
+``totals``     the distinct total vectors, in the order of ``totals_keys`` (hit points, mana and endurance as the game's stat window prints them, with the heroic points of the kit's items in them: the Amplification of
+               an item at the top tier, see :mod:`trioforge.model.formulas`)
 ``buff_sets``  the distinct lists of the **optional** buffs the solver chose (spell ids, sorted): the buffs that are always on
                for the scenario's buff set are not listed, they follow from the buff set itself
 ``procs``      written only when some scenario scores a weapon proc: ``{"rows": [...], "at": [...]}``. A row is the list of the procs the hands of a kit count,

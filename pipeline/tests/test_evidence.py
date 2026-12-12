@@ -384,20 +384,20 @@ def test_the_committed_container_and_era_lists(real_hand):
     assert container_key("Teir`dal Forge") in real_hand.cultural_containers  # a spelling the wiki uses
     assert container_key("Forge") not in real_hand.cultural_containers
     assert data["in_era_tags"] == [
+        "Chardok Era",
+        "Chardok Revamp Era",
         "Classic Era",
+        "EpicQuests Era",
+        "Epics Era",
         "Fear Era",
         "Hate Era",
+        "Kunark Era",
         "Paineel Era",
         "Sky Era",
         "Temple Era",
-    ]
+    ]  # (the tags of Kunark, of the Chardok revamp and of the class epics moved from out of era to in era on 2026-12-11, in the spelling of the page parser)
     assert data["out_of_era_tags"] == [
-        "Chardok Era",
-        "Chardok Revamp Era",
-        "Epicquests Era",
-        "Epics Era",
         "Fearhaterevamp Era",
-        "Kunark Era",
         "Luclin Era",
         "Velious Era",
     ]

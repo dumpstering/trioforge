@@ -26,7 +26,7 @@
 //            second time), a row nested more than 3 levels deep, an item name no item has, an item with ID 0 or
 //            Count 0, and the rows that sit in a skipped row or an Empty one. A skipped row still holds its
 //            position in its container.
-//   warned   things that are odd but readable: a tier above +10, sockets that do not fit the tier, a container
+//   warned   things that are odd but readable: a tier above +11 (the highest tier any world has), sockets that do not fit the tier, a container
 //            with fewer positions than its size, one ID with two names, a missing KeyRing section (and, when the
 //            rows also stop before SharedBank6, that the file may be cut off), a last line with no line end, line ends
 //            written CR CR LF (a CRLF file converted twice; read as one line end each)...
@@ -50,7 +50,7 @@ export const LIMITS = Object.freeze({
   maxSlots: 80,
   maxLocationLength: 64,
   maxNameLength: 96,
-  maxTier: 10,
+  maxTier: 11, // the highest tier that any world has (kitcode.js MAX_TIER: a test holds the two equal); a tier above it is read as this one, with a warning
   maxWarnings: 100,
   keyRingWarnRows: 200, // a guess at "more than usual": the game allows overcap, so this only warns
 });
@@ -97,7 +97,7 @@ const warning = {
   inSkipped: (n) => `Line ${n} was skipped: the row it belongs to is Empty or was skipped.`,
   idZero: (n) => `Line ${n} was skipped: the item has ID 0.`,
   countZero: (n) => `Line ${n} was skipped: the item has Count 0.`,
-  tierHigh: (n, tier) => `Line ${n}: tier +${tier} is above +10, so it is read as +10.`,
+  tierHigh: (n, tier) => `Line ${n}: tier +${tier} is above +${LIMITS.maxTier}, so it is read as +${LIMITS.maxTier}.`,
   twoTiers: (n) => `Line ${n}: the name has two tier suffixes; only the last one is read.`,
   stoneTier: (n) => `Line ${n}: a stone with a tier; the tier is ignored.`,
   stoneOutside: (n) => `Line ${n}: a stone outside sockets 7 to 10.`,
@@ -760,7 +760,7 @@ function asBytes(input) {
  *                 slot      a solver slot id (see SOLVER_SLOT_IDS, or "AMMO") for a worn slot's own row, else null
  *                 path      the position numbers after the root, [] for a top-level row; at most 3
  *                 name      the name without its tier suffix; the star stays ("Club*"); a stone ends in " (Exaltation)"
- *                 tier      0 to 10
+ *                 tier      0 to 11
  *                 slots     the Slots column (bag size for a bag); null on a key ring row
  *                 stone / ornament   an exaltation stone, an ornament: neither is gear
  *                 socket    null, or { index, kind } for socket content: a row under an item (decided by its parent),

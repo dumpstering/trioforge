@@ -313,7 +313,7 @@ describe("remembered gear", () => {
   });
 
   it("goes through the same checks as any input: the item list, the limits of the protocol, the keys", () => {
-    const text = stored([[80301, 4, 150], [80305, 11, 1], [80305, 0, 0], [80306, -1, 1], [0, 0, 1], [2147483648, 0, 1], [1.5, 0, 1], ["80301", 0, 1], [80308, 0], [80308, 0, 1, 9], null, "x", [80304, 0, 3]]);
+    const text = stored([[80301, 4, 150], [80305, 12, 1], [80305, 0, 0], [80306, -1, 1], [0, 0, 1], [2147483648, 0, 1], [1.5, 0, 1], ["80301", 0, 1], [80308, 0], [80308, 0, 1, 9], null, "x", [80304, 0, 3]]);
     const { gear, spoken } = mount({ text, storage: storageOf({ initial: { [KEY]: text } }) });
     expect(gear.owned().map((entry) => [entry.key, entry.tier, entry.count])).toEqual([["w80304", 0, 3], ["w80301", 4, LIMITS.maxOwnedCount]]);
     expect(spoken[0]).toMatch(/11 remembered entries were not valid and were dropped\./);

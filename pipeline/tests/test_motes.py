@@ -151,6 +151,18 @@ def test_an_item_at_the_top_gets_no_mote_and_a_kit_at_the_top_has_nothing_to_spe
     assert top.start == fm.evaluate_truthful(HP_ONLY, kit_of({PLACE["FACE"]: ("w8", 10), PLACE["CHEST"]: ("w7", 10), PLACE["HEAD"]: ("w2", 10)}), None, setup="stick").F
 
 
+def test_an_item_at_the_top_tier_of_a_world_of_eleven_is_past_the_motes_and_the_order_never_counts_it_as_a_step_left():
+    # +11 is the tier a Void Fragment opens: a mote takes an item to +10 and no further, so a kit that wears an item at +11 has no mote to spend on it, and the kit's motes left are those of the other items
+    placed = {PLACE["FACE"]: ("w8", 11), PLACE["CHEST"]: ("w7", 8)}
+    result = order(HP_ONLY, placed)
+    assert walk(result) == climb(PLACE["CHEST"], "w7", 8, 10, [2, 3]) and (result.ending, result.left, result.spent) == ("top", 0, 2)
+    assert motes.MOTE_TOP == 10
+    only = order(HP_ONLY, {PLACE["FACE"]: ("w8", 11)})
+    assert (only.steps, only.ending, only.left, only.spent) == ((), "top", 0, 0)
+    limited = order(HP_ONLY, {PLACE["FACE"]: ("w8", 11), PLACE["CHEST"]: ("w7", 5)}, 1)
+    assert (limited.ending, limited.left, limited.spent) == ("motes", 4, 1)  # (five tiers of the chest piece to +10, one spent)
+
+
 def test_an_empty_kit_has_nothing_to_spend():
     result = order(HP_ONLY, {})
     assert (result.steps, result.ending, result.left) == ((), "top", 0)

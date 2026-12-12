@@ -247,7 +247,7 @@ def test_the_same_key_at_two_tiers_has_one_cap_for_each_tier():
     [
         {"nobody@0": 1},  # not in the pool
         {"ring": 1},  # not an ident
-        {"ring@x": 1}, {"ring@-1": 1}, {"ring@11": 1}, {"@0": 1}, {"ring@0@0": 1},
+        {"ring@x": 1}, {"ring@-1": 1}, {"ring@12": 1}, {"@0": 1}, {"ring@0@0": 1},
         {"ring@0": -1}, {"ring@0": 1.5}, {"ring@0": True}, {"ring@0": "2"},
     ],
 )

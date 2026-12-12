@@ -58,6 +58,7 @@ from trioforge.solver.haste import solve_scenario
 from trioforge.solver.model import BuildOptions, eval_buff_totals
 from trioforge.solver.prune import prune
 from trioforge.solver.solve import ExactnessError
+from trioforge.sources.eqlegendstools import ZONES, zone_url
 
 TRIO = ("PAL", "MNK", "BER")
 SLUG = "pal-mnk-ber"
@@ -113,12 +114,12 @@ WEARABLE = {"HEAD", "FACE", "EAR", "NECK", "SHOULDERS", "ARMS", "BACK", "WRIST",
             "FEET", "WAIST", "RANGE", "ANY", "PRIMARY", "SECONDARY"}  # fmt: skip
 
 
-TOOLS_INPUT = {"file": "https://eqlegendstools.com/zones/nektropos-castle/", "sha256": "00" * 32, "date": "2026-10-27"}  # (the zone page of EQ Legends Tools that the committed catalog was built from)
+TOOLS_INPUTS = [{"file": zone_url(zone), "sha256": "00" * 32, "date": "2026-10-27"} for zone in ZONES]  # (the zone pages of EQ Legends Tools that the committed catalog was built from: one record for each page of the fetch)
 
 
 def write_catalog(path, items=CATALOG, version="2030-01-02"):
     path.write_text(
-        json.dumps({"version": version, "license": "test", "attribution": "test", "provenance": {"inputs": [TOOLS_INPUT]}, "items": items}),
+        json.dumps({"version": version, "license": "test", "attribution": "test", "provenance": {"inputs": TOOLS_INPUTS}, "items": items}),
         encoding="utf-8",
     )
     return path
