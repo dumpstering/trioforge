@@ -15,7 +15,7 @@ sources manifest and the changelog, and writes a folder Cloudflare Pages can ser
   put the script there); :func:`check_budgets` holds all three to the file;
 * ``item/<key>/index.html``: the page of each item that has one, which is every wearable whose evidence level in the item table of the results is strict or wiki
   (:func:`item_page_keys`; a disputed or a hidden item has none, and nothing links to it). It is a static page with its tables of tiers in it, worked out by ``at_tier``,
-  of at most 16 KB raw and 4 KB gzipped, that loads nothing but the stylesheet and the scripts every page loads (:func:`check_budgets` holds both). The names in
+  of at most 16 KB raw and 5 KB gzipped, that loads nothing but the stylesheet and the scripts every page loads (:func:`check_budgets` holds both). The names in
   Wear this on a trio page and the rows of the sources page link to the pages that exist;
 * ``data/<trio>/<evidence>-<buffs>.json``, ``data/<trio>/runnerups/<role>.json`` (one file for each role, with every tier of the run in it:
   the page reads the tier from it) and ``robust.json``: what the page code fetches when a switch changes, in the compact format of
@@ -504,8 +504,9 @@ LIMITS = {
     "trio_html": 66 * 1024,  # (60 KB until p7kit, which puts the stats and the why line of each of the 22 rows in the page: some 7 KB raw and 1.4 KB gzipped)
     "first_load_js_gzip": 30 * 1024,
     "first_load_gzip": 60 * 1024,
-    "shard": 200 * 1024,
-    "shard_gzip": 50 * 1024,
+    # the tier +11 adds a fourth set of stat lines to each shard (the lines of every tier of the shard): the largest shard of the release is about 226 KB raw and 51 KB gzipped
+    "shard": 240 * 1024,
+    "shard_gzip": 56 * 1024,
     # the list of the pictures of the items (data/item-icons.json: a character for each item of the item table, fetched with the table when an answer of the optimizer is drawn): 7.9 KB raw and
     # 3.3 KB gzipped for the 6820 items of the release, and it grows with the number of items and nothing else
     "icons": 16 * 1024,
@@ -542,9 +543,9 @@ LIMITS = {
     "manifest": 64 * 1024,
     "trio_manifest": 8 * 1024,
     # the page of an item: it is a static page with its tables in it, and there are thousands of them. 16 KB raw, since twenty trios named in Best for add about 1.5 KB to the
-    # 10.7 KB of the largest real page and a limit of 12 KB left no room; the gzip limit stays at 4 KB (the same pages reach 3.3 KB)
+    # 10.7 KB of the largest real page and a limit of 12 KB left no room; the tier +11 adds a row to each table of tiers and the largest pages of the production build reach about 4.1 KB gzipped, so the gzip limit is 5 KB
     "item_html": 16 * 1024,
-    "item_html_gzip": 4 * 1024,
+    "item_html_gzip": 5 * 1024,
     # the home page lists every trio page in its own markup (about 90 bytes for each: some 50 KB raw and 4 KB gzipped for the 560 trios of the full grid), and the 404 page, which is sent for every
     # address that has no file, carries the list of the trios in one attribute (about 7 KB raw and 1.4 KB gzipped for the full grid) and names none. Each is held to its own limits, and to the
     # budget of the first load that every page has.

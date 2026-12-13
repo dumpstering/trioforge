@@ -1532,8 +1532,8 @@ def test_the_page_budgets_hold(site):
         assert gz(chunk.read_bytes()) <= 40 * 1024, chunk.name
     assert sum(p.stat().st_size for p in lazy) <= 250 * 1024, lazy
     for shard in (out / "data" / "pal-mnk-ber").glob("*-*.json"):
-        assert shard.stat().st_size <= 200 * 1024, shard.name  # a shard may be 200 KB raw ...
-        assert gz(shard.read_bytes()) <= 50 * 1024, shard.name  # ... and 50 KB gzipped
+        assert shard.stat().st_size <= build.LIMITS["shard"], shard.name  # a shard may be 240 KB raw ...
+        assert gz(shard.read_bytes()) <= build.LIMITS["shard_gzip"], shard.name  # ... and 56 KB gzipped
     first_load = gz(trio_html) + first_load_js + sum(gz(p.read_bytes()) for p in sheets)
     assert first_load <= 60 * 1024, first_load  # a trio page's first load, WebAssembly excluded
     assert summary.sizes["trio_html"] == len(trio_html)
@@ -1545,7 +1545,7 @@ def test_the_page_budgets_hold(site):
     runnerups = sorted((out / "data" / "pal-mnk-ber" / "runnerups").glob("*.json"))
     assert [p.name for p in runnerups] == ["melee.json", "tank.json"]  # one for each role, every tier in it
     for path in runnerups:
-        assert path.stat().st_size <= 200 * 1024 and gz(path.read_bytes()) <= 50 * 1024, path.name  # the budget of a shard holds for it too
+        assert path.stat().st_size <= build.LIMITS["shard"] and gz(path.read_bytes()) <= build.LIMITS["shard_gzip"], path.name  # the budget of a shard holds for it too
     assert summary.sizes["largest_runnerup"] == max(p.stat().st_size for p in runnerups)
     assert summary.sizes["largest_runnerup_gzip"] == max(gz(p.read_bytes()) for p in runnerups)
     assert summary.sizes["first_view_gzip"] == first_load + largest  # the weight of a first switch, the shard counted gzipped
@@ -1572,8 +1572,8 @@ def test_the_budget_check_reports_each_limit_that_is_broken():
         "trio/pal-mnk-ber/index.html": b"x" * (67 * 1024),
         "assets/app-AAAAAAAA.js": noise.randbytes(40 * 1024),  # incompressible: 40 KB gzip on the first load
         "assets/other-BBBBBBBB.js": noise.randbytes(70 * 1024),  # 110 KB of JavaScript in all
-        "data/pal-mnk-ber/strict-own.json": b"{" + b" " * (201 * 1024) + b"}",  # over 200 KB raw (but tiny gzipped)
-        "data/pal-mnk-ber/wiki-own.json": noise.randbytes(60 * 1024),  # within 200 KB raw, over 50 KB gzipped
+        "data/pal-mnk-ber/strict-own.json": b"{" + b" " * (241 * 1024) + b"}",  # over 240 KB raw (but tiny gzipped)
+        "data/pal-mnk-ber/wiki-own.json": noise.randbytes(60 * 1024),  # within 240 KB raw, over 56 KB gzipped
     }
     with pytest.raises(build.BudgetError) as caught:
         build.check_budgets(
@@ -1582,15 +1582,34 @@ def test_the_budget_check_reports_each_limit_that_is_broken():
             first_load_assets={"trio/pal-mnk-ber/index.html": ["assets/app-AAAAAAAA.js"]},
         )
     message = str(caught.value)
-    for part in ("trio page HTML", "first-load JS", "code loaded on first use", "shard data/pal-mnk-ber/strict-own.json is 201.0 KB (limit 200 KB)",
-                 "shard data/pal-mnk-ber/wiki-own.json is 60.0 KB gzip (limit 50 KB)"):
+    for part in ("trio page HTML", "first-load JS", "code loaded on first use", "shard data/pal-mnk-ber/strict-own.json is 241.0 KB (limit 240 KB)",
+                 "shard data/pal-mnk-ber/wiki-own.json is 60.0 KB gzip (limit 56 KB)"):
         assert part in message, message
     assert "strict-own.json is" in message and message.count("shard ") == 2  # the small-gzip one is only over the raw limit
 
 
-def test_a_shard_of_200_kb_raw_and_50_kb_gzip_is_within_budget():
+def test_the_budget_of_a_shard_is_240_kb_raw_and_56_kb_gzip_and_the_largest_shard_of_the_release_is_within_it():
+    # the tier +11 gives each shard a fourth set of stat lines: the largest shard of the release (PAL/MNK/BER, wiki evidence) is about 226 KB raw and 51 KB gzipped
+    assert (build.LIMITS["shard"], build.LIMITS["shard_gzip"]) == (240 * 1024, 56 * 1024)
     html = b"<html></html>"
-    shard = random.Random(3).randbytes(50 * 1024 - 100)  # incompressible: its gzip is about its size
+    shard = random.Random(4).randbytes(51 * 1024) + b" " * (175 * 1024)  # 226 KB raw, and its gzip is about 51 KB
+    assert 225 * 1024 < len(shard) < 227 * 1024
+    files = {
+        "trio/pal-mnk-ber/index.html": html,
+        "assets/app-AAAAAAAA.js": b"let a=1;",
+        "data/pal-mnk-ber/wiki-group.json": shard,
+    }
+    sizes = build.check_budgets(
+        files,
+        trio_pages=["trio/pal-mnk-ber/index.html"],
+        first_load_assets={"trio/pal-mnk-ber/index.html": ["assets/app-AAAAAAAA.js"]},
+    )
+    assert sizes["largest_shard"] == len(shard) and 50 * 1024 < sizes["largest_shard_gzip"] <= 52 * 1024
+
+
+def test_a_shard_of_240_kb_raw_and_56_kb_gzip_is_within_budget():
+    html = b"<html></html>"
+    shard = random.Random(3).randbytes(56 * 1024 - 100)  # incompressible: its gzip is about its size
     files = {
         "trio/pal-mnk-ber/index.html": html,
         "assets/app-AAAAAAAA.js": b"let a=1;",
@@ -1602,7 +1621,7 @@ def test_a_shard_of_200_kb_raw_and_50_kb_gzip_is_within_budget():
         trio_pages=["trio/pal-mnk-ber/index.html"],
         first_load_assets={"trio/pal-mnk-ber/index.html": ["assets/app-AAAAAAAA.js"]},
     )
-    assert sizes["largest_shard"] == len(shard) and 49 * 1024 < sizes["largest_shard_gzip"] <= 50 * 1024
+    assert sizes["largest_shard"] == len(shard) and 55 * 1024 < sizes["largest_shard_gzip"] <= 56 * 1024
     assert sizes["first_view_gzip"] == sizes["first_load_gzip"] + sizes["largest_shard_gzip"]
     assert sizes["largest_runnerup"] == 9 * 20 * 1024 and sizes["largest_runnerup_gzip"] < 2 * 1024
 
@@ -1629,8 +1648,8 @@ def test_a_runner_up_file_over_the_budget_of_a_shard_is_refused_naming_the_file(
         "trio/pal-mnk-ber/index.html": b"<html></html>",
         "assets/app-AAAAAAAA.js": b"let a=1;",
         "data/pal-mnk-ber/runnerups/index.json": noise.randbytes(80 * 1024),  # the index lists the files, and the page never fetches it
-        "data/pal-mnk-ber/runnerups/tank.json": b"{" + b" " * (201 * 1024) + b"}",  # 201 KB raw, almost nothing gzipped
-        "data/pal-mnk-ber/runnerups/melee.json": noise.randbytes(60 * 1024),  # within 200 KB raw, 60 KB gzipped
+        "data/pal-mnk-ber/runnerups/tank.json": b"{" + b" " * (241 * 1024) + b"}",  # 241 KB raw, almost nothing gzipped
+        "data/pal-mnk-ber/runnerups/melee.json": noise.randbytes(60 * 1024),  # within 240 KB raw, 60 KB gzipped
         "data/pal-mnk-ber/runnerups/shield.json": b"[1]\n" * 1000,
     }
     with pytest.raises(build.BudgetError) as caught:
@@ -1640,8 +1659,8 @@ def test_a_runner_up_file_over_the_budget_of_a_shard_is_refused_naming_the_file(
             first_load_assets={"trio/pal-mnk-ber/index.html": ["assets/app-AAAAAAAA.js"]},
         )
     message = str(caught.value)
-    assert "runner-up file data/pal-mnk-ber/runnerups/tank.json is 201.0 KB (limit 200 KB)" in message
-    assert "runner-up file data/pal-mnk-ber/runnerups/melee.json is 60.0 KB gzip (limit 50 KB)" in message
+    assert "runner-up file data/pal-mnk-ber/runnerups/tank.json is 241.0 KB (limit 240 KB)" in message
+    assert "runner-up file data/pal-mnk-ber/runnerups/melee.json is 60.0 KB gzip (limit 56 KB)" in message
     assert "shield.json" not in message and "index.json" not in message  # the others are within it
 
 

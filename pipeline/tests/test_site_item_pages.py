@@ -717,11 +717,11 @@ def test_a_page_that_names_twenty_trios_is_measured_and_is_within_the_budget(bui
     assert sizes["largest_item"] <= build.LIMITS["item_html"] and sizes["largest_item_gzip"] <= build.LIMITS["item_html_gzip"]
 
 
-def test_an_item_page_has_16_kb_raw_and_4_kb_gzip(built, table):
-    assert build.LIMITS["item_html"] == 16 * 1024 and build.LIMITS["item_html_gzip"] == 4 * 1024  # (raw: with twenty trios named the largest real pages reach 12.6 KB, and 12 KB left no room)
+def test_an_item_page_has_16_kb_raw_and_5_kb_gzip(built, table):
+    assert build.LIMITS["item_html"] == 16 * 1024 and build.LIMITS["item_html_gzip"] == 5 * 1024  # (raw: with twenty trios named the largest real pages reach 12.6 KB, and 12 KB left no room; gzip: the tier +11 adds a row to each table of tiers, and the largest pages of the production build reach about 4.1 KB)
     sizes = [(len(raw := (built.out / f"item/{key}/index.html").read_bytes()), len(gzip.compress(raw, 9, mtime=0))) for key in build.item_page_keys(table)]
     assert max(r for r, _ in sizes) == built.summary.sizes["largest_item"] <= 16 * 1024
-    assert max(g for _, g in sizes) == built.summary.sizes["largest_item_gzip"] <= 4 * 1024
+    assert max(g for _, g in sizes) == built.summary.sizes["largest_item_gzip"] <= 5 * 1024
 
 
 def files_with_item_pages(sizes: dict[str, int]):
@@ -744,7 +744,7 @@ def check(files, first, items):
 def test_the_budget_check_measures_the_item_pages_and_names_the_page_that_is_over(monkeypatch):
     files, first = files_with_item_pages({"w1": 1000, "w2": 5000})
     sizes = check(files, first, ["item/w1/index.html", "item/w2/index.html"])
-    assert sizes["item_pages"] == 2 and 5000 < sizes["largest_item"] < 16 * 1024 and sizes["largest_item_gzip"] < 4 * 1024
+    assert sizes["item_pages"] == 2 and 5000 < sizes["largest_item"] < 16 * 1024 and sizes["largest_item_gzip"] < 5 * 1024
     files, first = files_with_item_pages({"w1": 1000, "w2": 16 * 1024})
     with pytest.raises(build.BudgetError, match=r"item page item/w2/index.html is 16\.\d KB \(limit 16 KB\)"):
         check(files, first, ["item/w1/index.html", "item/w2/index.html"])
@@ -754,8 +754,22 @@ def test_the_budget_check_holds_the_gzip_size_of_an_item_page_apart_from_its_raw
     import os
 
     files, first = files_with_item_pages({"w1": 0})
-    files["item/w1/index.html"] += os.urandom(5000)  # bytes that do not compress: 5 KB raw and about as much gzipped
-    with pytest.raises(build.BudgetError, match=r"item page item/w1/index.html is \d\.\d KB gzip \(limit 4 KB\)"):
+    files["item/w1/index.html"] += os.urandom(6000)  # bytes that do not compress: 6 KB raw and about as much gzipped
+    with pytest.raises(build.BudgetError, match=r"item page item/w1/index.html is \d\.\d KB gzip \(limit 5 KB\)"):
+        check(files, first, ["item/w1/index.html"])
+
+
+def test_an_item_page_of_4_5_kb_gzip_is_within_the_budget_and_one_over_5_kb_is_not():
+    import random
+
+    # the tier +11 adds a row to each table of tiers: the largest pages of the production build are about 4.1 KB gzipped, over the 4 KB they were held to
+    files, first = files_with_item_pages({"w1": 0})
+    files["item/w1/index.html"] += random.Random(5).randbytes(4500)  # bytes that do not compress: 4.5 KB raw and about as much gzipped
+    sizes = check(files, first, ["item/w1/index.html"])
+    assert 4 * 1024 < sizes["largest_item_gzip"] <= 5 * 1024 and sizes["largest_item"] < 16 * 1024
+    files, first = files_with_item_pages({"w1": 0})
+    files["item/w1/index.html"] += random.Random(5).randbytes(5700)
+    with pytest.raises(build.BudgetError, match=r"item page item/w1/index.html is 5\.\d KB gzip \(limit 5 KB\)"):
         check(files, first, ["item/w1/index.html"])
 
 
@@ -796,7 +810,7 @@ def test_the_command_line_reports_the_item_pages_with_the_largest_and_its_limits
     code = build.main(["--results", str(RESULTS), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS)])
     assert code == 0
     line = next(l for l in capsys.readouterr().out.splitlines() if l.startswith("item pages:"))
-    assert re.fullmatch(r"item pages: 47, the largest \d+\.\d KB raw \(limit 16 KB\), \d+\.\d KB gzip \(limit 4 KB\)", line), line
+    assert re.fullmatch(r"item pages: 47, the largest \d+\.\d KB raw \(limit 16 KB\), \d+\.\d KB gzip \(limit 5 KB\)", line), line
 
 
 def test_the_page_code_links_by_the_base_and_the_key_pattern_of_the_build():

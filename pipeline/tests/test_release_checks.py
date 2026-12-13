@@ -459,6 +459,26 @@ def bundle_path(folder: Path) -> Path:
     return folder / SLUG / "engine-l50.json"
 
 
+def test_a_bundle_of_a_world_of_eleven_tiers_is_read_at_that_top_and_refused_at_the_default_one(tmp_path):
+    need_node()
+    folder = results_copy(tmp_path)
+    edit(bundle_path(folder), lambda b: b["tier_rules"].update(max_tier="11/1"))  # (the bundle a world whose items go to +11 writes)
+    counts = release.check_bundle_reader(folder, [SLUG], top=11)
+    assert counts["bundles"] == 1 and counts["profiles"] > 0
+    with pytest.raises(ReleaseRefused, match=r"max_tier must be 10") as raised:
+        release.check_bundle_reader(folder, [SLUG])
+    assert f"{SLUG}/engine-l50.json" in str(raised.value)
+    with pytest.raises(ReleaseRefused, match=r"max_tier"):
+        release.check_bundle_reader(folder, [SLUG], top=10)
+
+
+def test_a_bundle_that_does_not_say_the_top_of_its_world_is_refused_at_that_top(tmp_path):
+    need_node()
+    folder = results_copy(tmp_path)  # (a bundle of ten tiers)
+    with pytest.raises(ReleaseRefused, match=r"max_tier is not the highest tier of the world of the release \(11\)"):
+        release.check_bundle_reader(folder, [SLUG], top=11)
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [

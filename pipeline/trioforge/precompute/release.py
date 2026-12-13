@@ -1398,10 +1398,11 @@ def _bundle_problems(base: Path, slug: str, exported: Path, table_inputs: Any) -
     return found
 
 
-def check_bundle_reader(folder: str | os.PathLike[str], trios: Sequence[str], *, batch: int = 40) -> dict[str, int]:
+def check_bundle_reader(folder: str | os.PathLike[str], trios: Sequence[str], *, batch: int = 40, top: int = rules_module.DEFAULT_TOP_TIER) -> dict[str, int]:
     """Run the browser's own reader on the bundle of every trio, in Node (:func:`trioforge.site.build.check_engine_data`: ``readBundle``, the tier and weapon rules, and
     ``assembleProfile`` for every race, role, buff set and evidence level of each), together with the item table. A bundle it refuses (too many exact numbers, a field
-    it does not know, a forbidden name ...) refuses the release: without this it would surface on a visitor's page. Returns the counts it went through."""
+    it does not know, a forbidden name ...) refuses the release: without this it would surface on a visitor's page. ``top`` is the top tier of the world of the release.
+    Returns the counts it went through."""
     base = Path(folder)
     raw = (base / assemble.ITEMS_FILE).read_bytes()
     table = data.BrowserFile(assemble.ITEMS_FILE, raw, {})
@@ -1415,7 +1416,7 @@ def check_bundle_reader(folder: str | os.PathLike[str], trios: Sequence[str], *,
                 raise ReleaseRefused(f"{slug} has no bundle ({shards.ENGINE_PREFIX}<level>.json) for the browser to read")
             sent += [SimpleNamespace(meta=SimpleNamespace(slug=slug), bundle=data.BrowserFile(path.name, path.read_bytes(), {})) for path in paths]
         try:
-            counts = build.check_engine_data(table, sent)  # type: ignore[arg-type]
+            counts = build.check_engine_data(table, sent, top)  # type: ignore[arg-type]
         except build.BuildError as error:
             raise ReleaseRefused(f"the browser's own reader refuses a bundle of the release: {error}") from None
         totals["records"], totals["tiers"] = counts["records"], counts["tiers"]
@@ -2416,7 +2417,7 @@ def build_release(
         tell("check: the invariants of the design hold")
         check_bundles(staging, wanted, catalog=public, tables_root=tables, scratch=scratch)
         tell(f"check: {len(wanted)} bundles are the ones the exporter writes from the catalog")
-        counts = (bundle_reader or check_bundle_reader)(staging, wanted)
+        counts = bundle_reader(staging, wanted) if bundle_reader is not None else check_bundle_reader(staging, wanted, top=rules_module.top_tier(rules_module.load(rules_file)))
         tell(f"check: the browser's reader read {counts['bundles']} bundles ({counts['profiles']} profiles)")
         evidence = assemble.evidence_map(load_strict(staging / assemble.ITEMS_FILE))
         try:

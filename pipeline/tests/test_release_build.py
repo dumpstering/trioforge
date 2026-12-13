@@ -1092,6 +1092,19 @@ def test_the_bundle_reader_and_the_parity_suite_are_checks_too(world, frozen_wor
     nothing_left(tmp_path / "w2")
 
 
+def test_the_build_has_the_browsers_reader_read_the_bundles_at_the_top_tier_of_its_world(world, frozen_world, tmp_path, monkeypatch):
+    seen = []
+
+    def reader(folder, trios, *, batch=40, top=rules_module.DEFAULT_TOP_TIER):
+        seen.append(top)
+        return no_check()
+
+    monkeypatch.setattr(release, "check_bundle_reader", reader)
+    build(world, tmp_path, bundle_reader=None)  # (the live rules: the items go to +11)
+    build(frozen_world, tmp_path, name="w2", bundle_reader=None)  # (the rules of the level-50 fixtures have no top tier: +10)
+    assert seen == [11, 10]
+
+
 def test_a_trio_that_goes_missing_is_refused_and_nothing_is_packed(world, tmp_path):
     def loses_one(spec):
         outcome = release.run_trio(spec)
