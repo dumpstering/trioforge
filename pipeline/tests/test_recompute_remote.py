@@ -553,7 +553,7 @@ def test_verify_asks_the_same_questions_about_the_inputs_as_start(tmp_path, caps
 @pytest.fixture(scope="module")
 def real_results(tmp_path_factory):
     """The folder of a real run of the batch (``trioforge.precompute.run``, as ``python -m trioforge.precompute --evidence wiki`` calls it) on the invented catalog of the site fixtures, with no strict
-    item (so the default view is the wiki one, as it is for the real catalog): the files a finished run of that scope writes, as the code that writes them makes them. Scope +4 alone, to be quick."""
+    item (so the default view is the wiki one, as it is for the real catalog): the files a finished run of that scope writes, as the code that writes them makes them. Scope +4 and +11 (the tier of the default view of the live world) alone, to be quick."""
     import copy
 
     from engine_fixture import SLUG, catalog
@@ -567,16 +567,16 @@ def real_results(tmp_path_factory):
     root = tmp_path_factory.mktemp("real-run")
     path = root / "catalog.json"
     path.write_bytes(json.dumps(made, sort_keys=True, separators=(",", ":")).encode("utf-8"))
-    summary = precompute.run(SLUG, root / "results", catalog=path, processes=1, tiers=[4], evidence=["wiki"])
+    summary = precompute.run(SLUG, root / "results", catalog=path, processes=1, tiers=[4, 11], evidence=["wiki"])
     assert summary.violations == []
     return root / "results", SLUG
 
 
 def test_verify_accepts_what_a_real_run_of_the_batch_writes(real_results):
     folder, slug = real_results
-    code, lines = _verify(folder, "--trios", slug, "--tiers", "4")
+    code, lines = _verify(folder, "--trios", slug, "--tiers", "4,11")
     assert (code, lines) == (0, [f"all 1 trios asked for are there and complete"])
-    assert _verify(folder, "--trios", slug)[0] == 1  # (the default scope is +0, +4 and +10, and this run had +4 only)
+    assert _verify(folder, "--trios", slug)[0] == 1  # (the default scope is +0, +4, +10 and +11, and this run had +4 and +11 only)
 
 
 def test_verify_finds_each_file_of_a_real_run_that_was_cut_in_half(real_results, tmp_path):
@@ -590,7 +590,7 @@ def test_verify_finds_each_file_of_a_real_run_that_was_cut_in_half(real_results,
         (copy / slug / "chunks" / "s-wiki-own-tank-dw-t04.json").write_text("{}", encoding="utf-8")
         data = (copy / name).read_bytes()
         (copy / name).write_bytes(data[: len(data) // 2])
-        assert _verify(copy, "--trios", slug, "--tiers", "4")[0] == 1, name
+        assert _verify(copy, "--trios", slug, "--tiers", "4,11")[0] == 1, name
 
 
 def test_fetch_lays_a_real_runs_folders_out_as_they_were_written(real_results, tmp_path):
@@ -600,7 +600,7 @@ def test_fetch_lays_a_real_runs_folders_out_as_they_were_written(real_results, t
     gh = FakeGh(artifacts={"results-000": files})
     assert rr.main(["fetch", "--run", "4242", "--out", str(tmp_path / "laid")], gh=gh, out=lambda line: None) == 0
     assert _tree(tmp_path / "laid") == _tree(folder)
-    assert _verify(tmp_path / "laid", "--trios", slug, "--tiers", "4")[0] == 0
+    assert _verify(tmp_path / "laid", "--trios", slug, "--tiers", "4,11")[0] == 0
 
 
 # ---- what a finished run writes, held to the code that writes it -----------------------------------------------------------------------------------------

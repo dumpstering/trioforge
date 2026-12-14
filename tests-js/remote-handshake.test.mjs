@@ -245,6 +245,8 @@ const SENDERS = {
   "static/input/kitcode.js": { fetch: 1 }, // (a sentence)
   "static/notfound.js": { "createElement(form|img|script|iframe|link|a)": 1 }, // (the link of the 404 page)
   "static/picker.js": { "createElement(form|img|script|iframe|link|a)": 1 }, // (a link of the picker)
+  "static/spoil-on.js": { fetch: 1 }, // (the one request of the spoiler filter: a get, with no body, of the page's own list of the new items, and only while the filter is on; tests-js/spoil.test.mjs holds that it is the one)
+  "static/spoil.js": { "import(": 1 }, // (the load of the module above, the first time the filter is on)
   "static/remote/client.js": { fetch: 4, '"fetch" as a string': 1, ".post": 1, ".stream": 1, "stream:": 1, "bestKitBody(": 1, "upgradeBody(": 1, bestKitBody: 2, upgradeBody: 2, "createService(": 1, createService: 3, Worker: 1 }, // (bestKit, upgrade, and the service the client makes when it is not given one, from the fetch it is handed; the import and a sentence name the maker, and a sentence names the worker it does without)
   "static/remote/kitvalue.js": { ".post": 1, "kitBody(": 1, kitBody: 2, "createService(": 1, createService: 3 }, // (ask: valueOfKit, bestBuffsOfKit, ratesOfKit and moteWalkOf; the import, a sentence and the call that makes the service)
   "static/remote/service.js": { "/v1": 7, "bestKitBody(": 1, "upgradeBody(": 1, "kitBody(": 1, bestKitBody: 2, upgradeBody: 2, kitBody: 2 }, // (the paths of the service and the builders of a body)

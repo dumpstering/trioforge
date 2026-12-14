@@ -1,0 +1,64 @@
+{
+  "notes": [
+    "What counts as a new item for the spoiler filter: an item of an expansion or of a zone that the filter can hide. The site build works out which catalog items are new from this file and the catalog; it reads no other list of zones, keys or tags.",
+    "A group has a name, which a page may give as the reason an item is new, and any of: zones (client zone ids with their names, for a reader: the id decides), zone_names (wiki zone names that have no client zone id yet, matched after the shared zone normalization), keys (item keys that count whatever their sources say) and era_tags (wiki era tags: an item that carries one counts).",
+    "An item counts through a group by its zones when it has a place (a drop, a foraging place, a vendor, the zone of the giver of a quest that gives it) in one of the group's zones, or with one of its zone names, and every place it has in a zone that the zone table knows is in a zone of some group: an item that can also be had in an older zone was had before, and stays shown. A place that the zone table does not know and that no group names is ignored. An old-world item that only carries the era tag of the expansion and has no place in its zones does not count.",
+    "Rulers of Kunark: its zones are the zones of the held list of 2026-12-04 (a test holds them to it), its keys are the item keys that list named, and its era tags are the wiki tags of the class epics.",
+    "anywhere: place names that say an item drops in many zones (the wiki writes Various and Various Zones). Such a place counts as an older zone, so an item that has one stays shown, whatever other places it has. A place that is no zone, such as text left over from the page, or a zone the zone table has no row for, is ignored instead.",
+    "Nektropos Castle: the zone is client zone 28; Nektropos Undercrofts is a place the wiki names that the zone table has no id for yet, so it is matched by its wiki name."
+  ],
+  "anywhere": ["various", "various zones"],
+  "groups": [
+    {
+      "name": "Rulers of Kunark",
+      "date": "2026-12-08",
+      "zones": [
+        {"id": 78, "name": "The Field of Bone"},
+        {"id": 79, "name": "The Warsliks Woods"},
+        {"id": 81, "name": "The Temple of Droga"},
+        {"id": 82, "name": "Cabilis West"},
+        {"id": 83, "name": "The Swamp of No Hope"},
+        {"id": 84, "name": "Tomar's Terrorfields"},
+        {"id": 85, "name": "Lake of Ill Omen"},
+        {"id": 86, "name": "The Dreadlands"},
+        {"id": 87, "name": "The Burning Woods"},
+        {"id": 88, "name": "Kaesora"},
+        {"id": 89, "name": "The Ruins of Sebilis"},
+        {"id": 90, "name": "The City of Mist"},
+        {"id": 91, "name": "The Skyfire Mountains"},
+        {"id": 92, "name": "Frontier Mountains"},
+        {"id": 93, "name": "The Overthere"},
+        {"id": 94, "name": "The Emerald Jungle"},
+        {"id": 95, "name": "Trakanon's Teeth"},
+        {"id": 96, "name": "Timorous Deep"},
+        {"id": 97, "name": "Kurn's Tower"},
+        {"id": 102, "name": "Karnor's Castle"},
+        {"id": 103, "name": "Chardok"},
+        {"id": 104, "name": "The Crypt of Dalnir"},
+        {"id": 105, "name": "Howling Stones"},
+        {"id": 106, "name": "Cabilis"},
+        {"id": 107, "name": "The Mines of Nurga"},
+        {"id": 108, "name": "Veeshan's Peak"},
+        {"id": 109, "name": "Veksar"}
+      ],
+      "keys": [
+        "w35", "w36", "w37", "w38", "w39", "w40", "w41", "w42", "w43", "w44",
+        "w45", "w46", "w47", "w48", "w49", "w50", "w51", "w141", "w214", "w263",
+        "w279", "w282", "w345", "w648", "w16468", "w16471", "w16476", "w16479", "w16523", "w16524",
+        "w16528", "w16555", "w16556", "w16557", "w16569", "w16571", "w17335", "w17734", "w32901", "w32902",
+        "w32903", "w32904", "w32905", "w32906", "w32907", "w32908", "w32909", "w32910", "w32911", "w32912",
+        "w32913", "w32914", "w34294", "w42726", "w43072", "w43465", "w48943", "w48956", "w48979", "w48996",
+        "w49185", "w49305", "w52572", "w53446", "w53980", "w53981", "w53982", "w54230", "w56873"
+      ],
+      "era_tags": ["Epics Era", "EpicQuests Era"]
+    },
+    {
+      "name": "Nektropos Castle",
+      "date": null,
+      "zones": [
+        {"id": 28, "name": "Nektropos Castle"}
+      ],
+      "zone_names": ["Nektropos Undercrofts"]
+    }
+  ]
+}

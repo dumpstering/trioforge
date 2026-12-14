@@ -159,6 +159,8 @@ export function createUpgradeAnswer(root, env) {
   const remote = () => doc.querySelector('[data-engine="remote"]') !== null;
   const onEquipKit = typeof env.onEquipKit === "function" ? env.onEquipKit : null; // told the kit of Equip now whenever it is drawn, and null when there is none (the section Effects to exalt matches a plan to it)
   const onGear = typeof env.onGear === "function" ? env.onGear : null; // told the same for the panel Spend your motes (motes.js), which also needs the request the kit was worked out for
+  const hides = typeof env.words?.spoil?.hides === "function" ? env.words.spoil.hides : () => false; // does the spoiler filter keep the item of this key from being shown? (the page gives it in `words`; what is announced must not name such an item)
+  const HIDDEN_SAID = "a new item (hidden)";
   const doc = env.doc ?? root.ownerDocument;
   const win = env.win ?? doc.defaultView;
   const loadEngine = env.loadEngine ?? ((url) => import(url));
@@ -386,8 +388,8 @@ export function createUpgradeAnswer(root, env) {
         if (ident === null) cell = el("td", { class: "muted", text: words.emptyName });
         else {
           const [key, tier] = split(ident);
-          cell = el("td", {}, el("span", { class: "owned-name", text: `${nameOf(key)} ${words.tierLabel(tier)}` }));
-          if (notes[index] !== "") cell.append(" ", el("span", { class: "owned-meta equip-where", text: notes[index] }));
+          cell = el("td", {}, el("span", { class: "owned-name", text: `${nameOf(key)} ${words.tierLabel(tier)}`, "data-item": key, "data-where": words.slotLabel(index) }));
+          if (notes[index] !== "") cell.append(" ", el("span", { class: "owned-meta equip-where", text: notes[index], "data-item-also": key }));
         }
         return el("tr", {}, el("th", { scope: "row", text: words.slotLabel(index) }), cell);
       }),
@@ -514,9 +516,13 @@ export function createUpgradeAnswer(root, env) {
     const nodes = [];
     for (const [className, text] of parts) {
       if (text === "") continue;
-      nodes.push(typeof text === "string" ? el("span", { class: className, text }) : text, " ");
+      // the line of a step names an item and says what it is worth, where it is from and what it costs: the filter hides it all, with the placeholder before the first (the name)
+      const mark = nodes.length === 0 ? "data-item" : "data-item-also";
+      const node = typeof text === "string" ? el("span", { class: className, text }) : text;
+      node.setAttribute(mark, key);
+      nodes.push(node, " ");
     }
-    return { what, nodes };
+    return { what, key, nodes };
   }
 
   function drawStep(ctx, step) {
@@ -526,7 +532,7 @@ export function createUpgradeAnswer(root, env) {
       nextBody.replaceChildren(...line.nodes);
       next.hidden = false;
       ctx.drawn = true;
-      tell(ctx, lost ? `Next step: ${step.label}.` : `Next step: ${line.what}, ${gainSaid(step)}.`);
+      tell(ctx, lost ? `Next step: ${step.label}.` : hides(line.key) ? `Next step: ${HIDDEN_SAID}.` : `Next step: ${line.what}, ${gainSaid(step)}.`);
       return;
     }
     const line = lost ? { nodes: [`Step ${step.index}: ${step.label}.`] } : describe(ctx, step, false);
@@ -721,7 +727,9 @@ export function createUpgradeAnswer(root, env) {
     const have = new Map(ctx.owned.map((entry) => [`${entry.key}@${entry.tier}`, entry]));
     const rows = result.rows.map((place) => {
       const now =
-        place.current === null ? el("span", { class: "muted", text: words.emptyName }) : el("span", { class: "owned-name", text: nameOfIdent(place.current) });
+        place.current === null
+          ? el("span", { class: "muted", text: words.emptyName })
+          : el("span", { class: "owned-name", text: nameOfIdent(place.current), "data-item": split(place.current)[0], "data-where": words.slotLabel(place.index) });
       const swaps = place.swaps.map((swap) => {
         const parts = [el("span", { class: "swap-what", text: nameOfIdent(swap.ident) }), " ", el("span", { class: "delta", text: signed(swap.deltaValue) })];
         const owned = have.get(swap.ident);
@@ -731,7 +739,7 @@ export function createUpgradeAnswer(root, env) {
           parts.push(" ", spare === null ? el("span", { class: "owned-meta swap-get", text: GET_ANOTHER }) : el("span", { class: "owned-meta swap-have", text: spare }));
         }
         if (swap.belowHaste === true && gains(swap.delta)) parts.push(" ", el("span", { class: "owned-meta swap-haste" }, hasteLink(BELOW_HASTE_WORDS)));
-        return el("li", {}, ...parts);
+        return el("li", { "data-item": split(swap.ident)[0], "data-where": words.slotLabel(place.index) }, ...parts);
       });
       const under = swaps.length === 0 ? el("span", { class: "muted slot-none", text: NOTHING_FITS }) : el("ol", { class: "swaps" }, ...swaps);
       const cell = el("td", {}, el("div", { class: "slot-now" }, now), under);

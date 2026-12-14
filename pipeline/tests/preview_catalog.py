@@ -8,6 +8,9 @@ together, and names with markup in them. The item table of the copy says the sam
 
     python pipeline/tests/preview_catalog.py OUT      writes OUT/results and OUT/catalog.json
 
+The catalog also marks some of the fixture's items as new, for the spoiler filter (``NEW``: the class epic era tag, which the site's definition of what is new counts), and ``OUT/quests.json`` is the quest
+table that goes with it (the site build reads it beside the catalog, to place the quests of the items; the fixture has none).
+
 Nothing here is committed but this script: the copy is made again for each preview, under ``build/``, which git ignores. The script writes, and deletes (the ``results`` folder of an earlier copy), only in a folder
 under the repository's ``build/`` directory: any other folder is refused before anything is touched.
 """
@@ -38,6 +41,10 @@ ARMOR = {
     "Boots of the Wayfarer": ["Fashion: Leather"],
     "Crown of the Vanguard": ["Fashion: Cloth"],
 }
+#: the fixture's items that the catalog tags as new (the era tag of the class epics: ``newitems``'s definition counts it), for the spoiler filter's tests: items of the default kit of ``pal-mnk-ber`` (the
+#: head, the chest, the range and the two hands, the last of them also a runner-up and one of the weapon lines), two runner-ups of other places, and one that is in no kit and is its own page
+NEW = ("w90001", "w90030", "w90037", "w80988", "w80113", "w90004", "w90029", "w80758", "w90038")
+NEW_TAGS = ["Epics Era"]
 #: who the catalog says drops the first items that have a page and drop somewhere, in order: what the page of each must say after its zone is in ``EXPECTED`` of ``tests-e2e/item-creatures.spec.mjs``
 CREATURES = [
     ["a keeper", "the Warden of the Hole"],  # two names: named
@@ -76,6 +83,8 @@ def make(out: Path) -> tuple[Path, Path]:
     for record in table["items"]:
         key = browser.record_key(record)
         entry = {"key": key, "name": record["name"], "categories": ARMOR.get(record["name"], []), "instrument_mods": {}}
+        if key in NEW:
+            entry["era_tags"] = list(NEW_TAGS)
         if key in sources:
             entry["sources"] = sources[key]
         entries.append(entry)
@@ -84,8 +93,10 @@ def make(out: Path) -> tuple[Path, Path]:
         record["source"].pop("mobs", None)
         if any(marks):
             record["source"]["mobs"] = marks
+    assert set(NEW) <= {entry["key"] for entry in entries} and not set(NEW) & set(sources), "the items that are new are items of the fixture, and are not the ones that have creatures"
     catalog = out / "catalog.json"
     catalog.write_text(json.dumps({"version": "x", "items": entries}), encoding="utf-8")
+    (out / "quests.json").write_text(json.dumps({"quests": []}), encoding="utf-8")
     old = table["inputs"]
     table["inputs"] = browser.inputs_fingerprint(hashlib.sha256(catalog.read_bytes()).hexdigest(), table)
     (results / "items.json").write_text(json.dumps(table, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")

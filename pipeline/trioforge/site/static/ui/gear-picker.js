@@ -133,10 +133,16 @@ export function buildIndex(entries) {
 /**
  * Wire the controls of the picker. `input` is the text box, `list` the (empty, hidden) listbox that follows it, `tier` the select of the tier and `add` the button;
  * `entries` are `{key, name, slot}` (the slot is the words that tell where the item is worn). `onMatches(text)` is told how many items match, after each pause in the typing.
+ * `hides(key)` says that the spoiler filter keeps an item from being shown: such an item is in no list and in no count (a visitor who types its whole name has it: the name is theirs). `active()` says whether the
+ * filter is on at all: while it is not, no item is asked about and the search is the plain one (a search of every item that matches, for each key, is the cost of a filter that is on).
  * Returns `{setEntries(entries), selected(), reset(), destroy()}`.
  */
-export function createGearPicker({ input, list, tier, add, doc, entries = [], onAdd, onNote, onMatches }) {
+export function createGearPicker({ input, list, tier, add, doc, entries = [], onAdd, onNote, onMatches, hides, active }) {
   let index = buildIndex(entries);
+  const filtering = () => typeof hides === "function" && (typeof active !== "function" || active() === true);
+  const visible = (entry) => !filtering() || !hides(entry.key);
+  /** The entries for a text that the visitor may see (all of those that match, when some are kept back: the first ones are then taken from what is left). */
+  const matching = (text) => (filtering() ? index.search(text, Number.MAX_SAFE_INTEGER).filter(visible).slice(0, MAX_OPTIONS) : index.search(text));
   let found = []; // the entries the options show now
   let nodes = []; // the option elements, in the same order
   let at = -1; // the option with the visual focus, or -1
@@ -166,7 +172,7 @@ export function createGearPicker({ input, list, tier, add, doc, entries = [], on
   function sayCount() {
     pause = null;
     if (typeof onMatches !== "function" || collapse(input.value) === "") return;
-    const total = index.count(input.value);
+    const total = filtering() ? index.search(input.value, Number.MAX_SAFE_INTEGER).filter(visible).length : index.count(input.value);
     onMatches(matchWords(total, Math.min(total, MAX_OPTIONS)));
   }
 
@@ -220,7 +226,7 @@ export function createGearPicker({ input, list, tier, add, doc, entries = [], on
 
   /** The list for what is in the text box (all the items for an empty one when the visitor asked for the list). */
   function openList() {
-    const entriesToShow = index.search(input.value);
+    const entriesToShow = matching(input.value);
     if (entriesToShow.length === 0) {
       found = [];
       nodes = [];

@@ -1758,9 +1758,9 @@ def test_a_run_that_has_the_scope_it_was_asked_for_is_not_partial_and_a_narrowin
 
 @pytest.fixture(scope="module")
 def complete(tmp_path_factory):
-    """A run that narrows nothing: every role and setup, both evidence levels and buff sets, the tiers of the grid, in a world of two races."""
+    """A run that narrows nothing: every role and setup, both evidence levels and buff sets, the tiers of the grid of a world of ten tiers, in a world of two races (the frozen level-50 world: the checkout's has eleven tiers, and its grid has +11 too)."""
     root = tmp_path_factory.mktemp("complete")
-    world = small_world(root / "world")
+    world = small_world(root / "world", source=frozen.ROOT)
     catalog = write_catalog(root / "catalog.json")
     out = root / "out"
     summary = frozen.precompute(SLUG, out, catalog=catalog, processes=1, tables_root=world, tiers=GRID_TIERS, robustness=False)
@@ -1895,7 +1895,7 @@ def test_the_command_line_refuses_tiers_without_the_tier_of_the_default_view(tmp
     out = tmp_path / "out"
     assert main(["--trio", SLUG, "--out", str(out), "--catalog", str(catalog), "--tiers", "0,10", "--processes", "1"]) == 2
     error = capsys.readouterr().err
-    assert error.startswith("error: ") and "+4" in error and len(error.splitlines()) == 1, error
+    assert error.startswith("error: ") and "leave out +11, the tier of the default view" in error and len(error.splitlines()) == 1, error  # (the command runs on the checkout, whose world has eleven tiers: the tier of its default view is +11)
     assert not out.exists()
 
 
@@ -1917,7 +1917,7 @@ def test_the_command_line_narrows_the_grid_and_can_skip_the_robustness(tmp_path,
     from trioforge.precompute.__main__ import main
 
     catalog = write_catalog(tmp_path / "catalog.json")
-    narrow = ["--races", "OGR,TRL", "--roles", "tank", "--tiers", "0,4", "--evidence", "strict,wiki", "--buffs", "own", "--processes", "1"]
+    narrow = ["--races", "OGR,TRL", "--roles", "tank", "--tiers", "0,4,11", "--evidence", "strict,wiki", "--buffs", "own", "--processes", "1"]
     out = tmp_path / "out"
     assert main(["--trio", SLUG, "--out", str(out), "--catalog", str(catalog), *narrow]) == 0
     printed = capsys.readouterr().out

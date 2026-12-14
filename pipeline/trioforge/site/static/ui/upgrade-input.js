@@ -157,7 +157,9 @@ function offerTiers(select, top) {
   }
 }
 
-export function createGearInput(root, { items, trio = [], doc = root.ownerDocument, win = doc.defaultView, announce, top } = {}) {
+export function createGearInput(root, { items, trio = [], doc = root.ownerDocument, win = doc.defaultView, announce, top, spoil } = {}) {
+  const hides = typeof spoil?.hides === "function" ? spoil.hides : () => false; // does the spoiler filter keep an item from being shown? (what is announced, and what is listed to be picked, must not name such an item)
+  const HIDDEN_SAID = "a new item (hidden)";
   const highest = topOf(top);
   const classes = (Array.isArray(trio) ? trio : []).filter((code) => typeof code === "string");
 
@@ -324,6 +326,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     const item = info.get(entry.key);
     const li = make("li", "owned-row");
     li.dataset.ident = entry.ident;
+    li.setAttribute("data-item", entry.key); // (the row names the item, says where it is and has a button that names it: the filter hides it all)
     // the words of the row (the name, and under it the tier, how many and where) and, beside them, its button
     const words = make("div", "owned-text");
     words.append(make("span", "owned-name", item.name), doc.createTextNode(" "), make("span", "owned-meta owned-tier", `+${entry.tier}`));
@@ -345,6 +348,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
   function candidateNode(group, key, index) {
     const item = info.get(key);
     const li = make("li");
+    li.setAttribute("data-item", key);
     const description = make("span", "choice-desc", `${item.name} · ${item.slot} · ${keyStats(item.record)} · ${key}`);
     description.id = `upgrade-choice-${group.id}-${index}`;
     const button = make("button", "btn-quiet", "Choose");
@@ -465,7 +469,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     update(before);
     const needs = shown.pending.length;
     // (the banner is not a live region: a choice that is asked for again with the last row of an item is said here)
-    say(`Removed ${info.get(entry.key).name} +${entry.tier}.${needs > needsBefore ? ` ${fmt(needs)} ${plural(needs, "item needs", "items need")} a choice.` : ""}`);
+    say(`Removed ${hides(entry.key) ? HIDDEN_SAID : info.get(entry.key).name} +${entry.tier}.${needs > needsBefore ? ` ${fmt(needs)} ${plural(needs, "item needs", "items need")} a choice.` : ""}`);
     if (next === null) heading.focus();
     else focusRemove(next);
   }
@@ -480,7 +484,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     for (const row of group.rows) removed.delete(`${key}@${row.tier}`); // a choice made again after a Remove puts the row back
     update(before);
     const left = shown.pending.length;
-    say(`Chose ${info.get(key).name}.${left > 0 ? ` ${fmt(left)} ${plural(left, "item needs", "items need")} a choice.` : ""}`);
+    say(`Chose ${hides(key) ? HIDDEN_SAID : info.get(key).name}.${left > 0 ? ` ${fmt(left)} ${plural(left, "item needs", "items need")} a choice.` : ""}`);
     const target = nextGroup === null ? null : choicesList.querySelector(`li[data-group="${nextGroup}"] button`);
     if (target) target.focus();
     else heading.focus();
@@ -496,6 +500,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     picked.set(ident, (picked.get(ident) ?? 0) + 1);
     update(before);
     const count = shown.idents.get(ident).count;
+    spoil?.reveal?.(entry.key); // (the visitor named it, or chose it from what they were shown: it is theirs, and is shown)
     say(`Added ${entry.name} +${tier}${count > 1 ? `, now ${count} copies` : ""}.`);
     return true;
   }
@@ -657,6 +662,8 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
       say(text);
     },
     onMatches: say,
+    hides,
+    active: () => (typeof spoil?.active === "function" ? spoil.active() : true), // (the picker asks about no item while the filter is off; a handle that cannot say counts as on)
   });
   offerTiers($("upgrade-tier"), highest);
   addButton.disabled = false;
@@ -955,7 +962,7 @@ export function initUpgrade(
       if (release !== null && listed.dataRelease !== release) throw new Updated();
       if (rulesVersion !== null && listed.rulesVersion !== rulesVersion) throw new Updated(); // (the rules the list was made under: a release name is the catalog's date, and two releases can share it)
       const table = await readTable(listed);
-      gear = createGearInput(root, { items: table, trio, doc, win, announce, top: listed.topTier });
+      gear = createGearInput(root, { items: table, trio, doc, win, announce, top: listed.topTier, spoil: words?.spoil });
       letGo(); // handed over: the gear input has its own handlers now (if it could not be made, these stay, and a file given meanwhile is still kept for the next try)
       if (typeof view === "function" && typeof onView === "function" && words) {
         // the panel Spend your motes (motes.js): it needs the item list and the page's view, and the evaluator's script, which it fetches itself when it is first used; the answer tells it

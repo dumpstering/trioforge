@@ -46,7 +46,7 @@ Result files (``<trio>/``)
                rows) in display order, ``{"code", "legal"}``: the creation-legal ones first
 ``roles``, ``setups``, ``tiers``   what the file's scenarios cover (``setups`` by role). ``tiers`` is the **scope** of the run
                (+0, +4 and +10, and +11 where the top tier is 11, for a trio of the grid, every tier for the milestone trio; see
-               :func:`trioforge.scope.default_tiers`; always with +4, the tier of the default view): the tiers the shards, the
+               :func:`trioforge.scope.default_tiers`; always with the tier of the default view, :func:`trioforge.scope.default_tier`: +4, or +11 where the top tier is 11): the tiers the shards, the
                runner-up files and the seals hold, and the ones the page offers. The reader holds the rows of a shard to it, and the
                runner-up files; an indexable build of the site holds the trio to the scope of a full run of it. The setups follow the
                solve pool of the file's evidence level: a level whose pool has no shield that a class of the trio can wear has no
@@ -118,7 +118,7 @@ order of role (``tiers`` is the same list as the file's own, ``bytes`` and ``sha
 size at level 9). The old single ``runnerups.json`` and the files of an earlier layout, one for each role and tier
 (``<role>-<tier>.json``), are no longer written, and a run removes them.
 
-``defaults.json``: the ``view`` (role, tier, evidence, buffs) the default answer is taken from (the **opening build** of the trio at +4,
+``defaults.json``: the ``view`` (role, tier, evidence, buffs) the default answer is taken from (the **opening build** of the trio at the tier of the default view, +4 in a world of ten tiers and the top tier, +11, in a world of eleven,
 :func:`trioforge.model.roles.opening_role`), ``strict_pool_empty``, the
 default ``race`` (the creation-legal race with the highest total value in that view; a race that cannot be created never
 wins), ``runner_up_race``, the ``margin`` between them, ``close_races`` (the creation-legal races whose value is within the rule ``defaults.race_close_pct``
@@ -130,11 +130,11 @@ says that an open rule, switched to its alternative, would put another race on t
 list is empty when no alternative flips the best race, and while the robustness is skipped (see :mod:`trioforge.precompute.seals`).
 ``why`` (written when the default view has a kit): ``places``, one entry for each of the 22 places of the default race's kit in the default
 view (null for an empty place), ``{"key": the item, "loss": [[term, loss, reason]...]}``. For each stat the item carries (``term``: ``AC``, ``STA``, a
-regen, ``HASTE``, a resist school or ``DAMAGE`` for the weapon) the ``loss`` is the value the kit loses when that stat alone is taken from that item,
+regen, ``HEROIC_STR`` and the other heroic stats of an item at the top tier, ``HASTE``, a resist school or ``DAMAGE`` for the weapon) the ``loss`` is the value the kit loses when that stat alone is taken from that item,
 the difference of two ``evaluate_truthful`` values as a float (0 for a stat past its cap, below 0 for a negative stat), the largest first; ``reason`` says
-why a loss of 0 is 0 (``resist-cap``, ``regen-cap``, ``haste-cap``, ``haste-covered``, ``ac-softcap``) or is null. See :mod:`trioforge.precompute.kitwhy`.
+why a loss of 0 is 0 (``resist-cap``, ``regen-cap``, ``haste-cap``, ``haste-covered``, ``ac-softcap``, ``stat-cap``, ``step``) or is null. See :mod:`trioforge.precompute.kitwhy`.
 
-``robust.json``: ``race`` (the default race), ``tiers`` (the sealed tiers, +4 and +10 where the grid has them) and
+``robust.json``: ``race`` (the default race), ``tiers`` (the sealed tiers: +4 and +10, and the tier of the default view where it is another, +11, in the tiers the grid has) and
 ``roles``, ``{role: {tier: {place: label}}}``: for each role at the default race (its best setup), whether the item worn in a
 place holds under every variant of the judgment weights and the open rules. The label is ``robust``, or the label of the variant
 that changed the pick (``AC x2``, ``Monk placement inside``; a rule's variant is named before a weight's, as it has an in-game

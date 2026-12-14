@@ -1,10 +1,10 @@
 {% extends "base.html.j2" %}
-{% from "base.html.j2" import seal, rule_seal, rule_link, rule_links with context %}
+{% from "base.html.j2" import seal, rule_seal, rule_link, rule_links, new_mark, row_mark with context %}
 {% macro tr_kit(row) -%}
-<tr role="row"><th scope="row" role="rowheader">{% if row.icon %}<span class="art art-{{ row.icon }}" aria-hidden="true"></span>{% endif %}{{ row.slot }}</th><td role="cell"><span class="name" data-f="name">{% if row.href %}<a href="{{ row.href }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</span> <span class="deity" data-f="deity"{% if not row.deity %} hidden{% endif %}>{{ row.deity }}</span>
+<tr role="row"{{ row_mark(row.new) }}><th scope="row" role="rowheader">{% if row.icon %}<span class="art art-{{ row.icon }}" aria-hidden="true"></span>{% endif %}{{ row.slot }}</th><td role="cell"><span class="name" data-f="name">{% if row.href %}<a href="{{ row.href }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</span> <span class="deity" data-f="deity"{% if not row.deity %} hidden{% endif %}>{{ row.deity }}</span>
 {%- if page.kit_stats %}
 {% if row.haste %}<span class="kit-haste">{{ row.haste }}</span>
-{% endif %}<details class="kit-more" data-f="more"{% if row.empty %} hidden{% endif %}><summary>Stats</summary><p data-f="stats">{{ row.stats }}</p>{% if page.kit_why %}<p class="kit-why" data-f="why">{{ row.why }}</p>{% endif %}</details>{% endif %}</td><td role="cell"><span data-f="tier">{{ row.tier }}</span></td><td role="cell"><span data-f="arrival">{{ row.arrival }}</span> <span class="reach" data-f="reach">{{ row.reach }}</span></td><td role="cell"><span data-f="source">{{ row.source }}</span></td></tr>
+{% endif %}<details class="kit-more" data-f="more"{% if row.empty %} hidden{% endif %}><summary>Stats</summary><p data-f="stats">{{ row.stats }}</p>{% if page.kit_why %}<p class="kit-why" data-f="why"{{ new_mark(row.why_new) }}>{{ row.why }}</p>{% endif %}</details>{% endif %}</td><td role="cell"><span data-f="tier">{{ row.tier }}</span></td><td role="cell"><span data-f="arrival">{{ row.arrival }}</span> <span class="reach" data-f="reach">{{ row.reach }}</span></td><td role="cell"><span data-f="source">{{ row.source }}</span></td></tr>
 {%- endmacro %}
 {% block main %}
 <main id="main" tabindex="-1" class="wrap trio" data-page="trio" data-ev="{{ page.default.ev }}" data-base="{{ page.data_base }}" data-release="{{ page.release }}" data-haste-tier="{{ page.haste_per_tier }}" data-groups="{{ page.weight_groups|join(' ') }}"{% if page.items_base %} data-items="{{ page.items_base }}"{% endif %}{% if page.piercing is not none %} data-piercing="{{ page.piercing|join(' ') }}"{% endif %}{% if engine_remote %} data-engine="remote" data-rules-version="{{ page.rules_version }}"{% endif %}>
@@ -180,9 +180,9 @@
 <h2 id="weapons-h">Weapons</h2>
 <dl class="pairs">
 <div><dt>Setup</dt><dd data-f="w-setup">{{ page.w_setup }}</dd></div>
-<div><dt>Main hand</dt><dd data-f="w-main">{{ page.w_main }}</dd></div>
-<div><dt>Off hand</dt><dd data-f="w-off">{{ page.w_off }}</dd></div>
-{% if page.default.setup == "ranged" %}<div class="bow-line"><dt>Range</dt><dd data-f="w-range">{{ page.w_range }}</dd></div>
+<div><dt>Main hand</dt><dd data-f="w-main"{{ new_mark(page.w_main_new) }}>{{ page.w_main }}</dd></div>
+<div><dt>Off hand</dt><dd data-f="w-off"{{ new_mark(page.w_off_new) }}>{{ page.w_off }}</dd></div>
+{% if page.default.setup == "ranged" %}<div class="bow-line"><dt>Range</dt><dd data-f="w-range"{{ new_mark(page.w_range_new) }}>{{ page.w_range }}</dd></div>
 {% endif %}</dl>
 <p class="hint"><a href="/rules/#{{ page.weapons_rule.id }}">How weapons are scored</a> {{ rule_seal(page.weapons_rule) }}</p>
 {% if page.default.setup == "ranged" %}<p class="hint bow-note">{{ page.bow_note }} <a href="/rules/#{{ page.bow_rule.id }}">How a bow is scored</a> {{ rule_seal(page.bow_rule) }}</p>
@@ -192,7 +192,7 @@
 <summary>Other weapon setups for this role</summary>
 <ul id="w-others" class="plain" data-rules="{{ page.delta_rules|map(attribute='id')|join(' ') }}">
 {% for line in page.w_others %}
-<li>{{ line }}</li>{% endfor %}
+<li{{ new_mark(page.w_others_new[loop.index0]) }}>{{ line }}</li>{% endfor %}
 </ul>
 </details>
 </section>
@@ -209,7 +209,7 @@
 <tr><th scope="col">Slot</th><th scope="col">Next best choices (change in kit value)</th></tr>
 </thead>
 <tbody id="runnerups-body" data-rules="{{ page.delta_rules|map(attribute='id')|join(' ') }}">
-{% for row in page.runnerups %}<tr><th scope="row">{{ row.slot }}</th><td><ol class="swaps" data-f="swaps"{% if not row.swaps %} hidden{% endif %}>{% for s in row.swaps %}<li><span data-f="r-name">{{ s.name }}</span> <span data-f="r-delta">{{ s.delta }}</span>{% if s.deity %} <span class="deity" data-f="r-deity">{{ s.deity }}</span>{% endif %}</li>{% endfor %}</ol>{% if not row.swaps %}<span class="muted" data-f="r-none">{{ page.no_alternatives }}</span>{% endif %}</td></tr>{% endfor %}
+{% for row in page.runnerups %}<tr><th scope="row">{{ row.slot }}</th><td><ol class="swaps" data-f="swaps"{% if not row.swaps %} hidden{% endif %}>{% for s in row.swaps %}<li{{ new_mark(s.new) }}><span data-f="r-name">{{ s.name }}</span> <span data-f="r-delta">{{ s.delta }}</span>{% if s.deity %} <span class="deity" data-f="r-deity">{{ s.deity }}</span>{% endif %}</li>{% endfor %}</ol>{% if not row.swaps %}<span class="muted" data-f="r-none">{{ page.no_alternatives }}</span>{% endif %}</td></tr>{% endfor %}
 </tbody>
 </table>
 </details>
@@ -220,7 +220,7 @@
 <p id="robust-summary" data-n="count"{% if not page.robust_summary %} hidden{% endif %}>{{ page.robust_summary }}</p>
 <ul id="robust-list" class="plain"{% if not page.robust_items %} hidden{% endif %}>
 {% for line in page.robust_items %}
-<li>{{ line }}</li>{% endfor %}
+<li{{ new_mark(page.robust_new[loop.index0]) }}>{{ line }}</li>{% endfor %}
 </ul>
 <p id="robust-na" class="note" data-rules="tier.stat_rule"{% if page.robust_summary %} hidden{% endif %}>{{ page.robust_note }}</p>
 </details>

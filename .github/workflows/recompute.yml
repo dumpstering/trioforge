@@ -20,7 +20,7 @@ on:
         required: true
         type: string
       tiers:
-        description: "The scope of the run, such as 0,4,10,11 (it must have 4). Empty: the scope of the world of the rules of the checkout (0, 4, 10 and the top tier, 11, for a trio of the grid; every tier for pal-mnk-ber, which does not fit a job)"
+        description: "The scope of the run, such as 0,4,10,11 (it must have 4, and 11 as well in the live world: the batch refuses a trio whose scope leaves out the tier of the default view of its world). Empty: the scope of the world of the rules of the checkout (0, 4, 10 and the top tier, 11, for a trio of the grid; every tier for pal-mnk-ber, which does not fit a job)"
         required: false
         default: ""
         type: string

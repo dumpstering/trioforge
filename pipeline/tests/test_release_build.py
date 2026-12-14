@@ -253,10 +253,10 @@ def test_a_result_file_that_was_changed_after_the_trio_finished_is_made_again_fr
 
 def test_a_scope_other_than_the_one_the_marker_was_made_for_is_not_resumed_but_its_chunks_are_kept(world, tmp_path):
     copy = clone(world, tmp_path)
-    outcome = release.run_trio(spec_for(copy, TRIOS[0], tiers=(0, 4)))
+    outcome = release.run_trio(spec_for(copy, TRIOS[0], tiers=(0, 11)))  # (a scope has +11, the tier of the default view in this world)
     assert outcome.status == "done" and outcome.chunks == CHUNKS // 2 and outcome.reused == CHUNKS // 2 and outcome.solved == 0  # (a chunk is one view: the scope is not part of it)
     marker = json.loads((copy.results / TRIOS[0] / "chunks" / release.MARKER).read_text(encoding="utf-8"))
-    assert marker["tiers"] == [0, 4]
+    assert marker["tiers"] == [0, 11]
 
 
 def test_a_run_that_is_narrowed_leaves_no_marker(world, tmp_path):
@@ -333,7 +333,7 @@ def test_a_partial_trio_is_refused(world, tmp_path):
 def test_a_trio_at_another_scope_than_a_full_run_of_it_is_refused(world, tmp_path):
     folder = shipped(world, tmp_path)
     other = make_world(tmp_path / "other")
-    release.run_trio(spec_for(other, TRIOS[0], tiers=(0, 4)))
+    release.run_trio(spec_for(other, TRIOS[0], tiers=(0, 11)))
     shutil.rmtree(folder / TRIOS[0])
     shutil.copytree(other.results / TRIOS[0], folder / TRIOS[0], ignore=shutil.ignore_patterns("chunks"))
     with pytest.raises(ReleaseRefused, match=rf"{TRIOS[0]}.*needs \+0, \+4, \+10"):
@@ -1125,7 +1125,7 @@ def test_a_partial_trio_and_a_trio_at_the_wrong_scope_stop_the_build(world, tmp_
 
     def wrong_scope(spec):
         if spec.slug == TRIOS[0]:
-            spec = release.TrioSpec(**{**asdict(spec), "tiers": (0, 4)})
+            spec = release.TrioSpec(**{**asdict(spec), "tiers": (0, 11)})
         return release.run_trio(spec)
 
     with pytest.raises(ReleaseRefused, match=rf"{TRIOS[0]}.*partial"):

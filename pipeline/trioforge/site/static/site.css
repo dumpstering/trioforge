@@ -268,6 +268,149 @@ main {
   color: var(--text);
 }
 
+/* ---- the spoiler filter ---- */
+
+/* The switch is made by the page script, in the header (and under the picker on the home page). The boot script marks the page (data-spoil) before it paints, and from then what the build marked as naming or
+   describing a new item is out of the page and out of the accessibility tree (display none, never only out of sight) until the visitor shows it: `data-new` is an element that has a placeholder, `data-new-also`
+   one that goes with it, `data-new-row` a row of Wear this (its name, deity, source, stats and worn haste: the slot, the tier and the arrival stay) and `data-new-page` the page of a new item (all it says
+   of the item but the trios it is best for). What the page code draws says only which items an element names (`data-item`, `data-item-also`, `data-item-row`), and is held back until the page code has the list
+   of the new items and has sorted it out (data-spoil-ready), so that a row drawn before the list came is never seen. */
+.spoil-control {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.6rem;
+  vertical-align: middle;
+}
+
+.spoil-control [hidden] {
+  display: none;
+}
+
+.spoil-control .opt {
+  margin: 0;
+}
+
+/* in the line of the header that says the data and the patch the checkbox is as small as a target may be (24 pixels), and the line is no taller than its words need (on a phone nothing under the header may move down);
+   under the picker of the home page it is the size of every other choice there */
+.site-header .spoil-control {
+  margin-block: -0.2rem;
+}
+
+.site-header .spoil-control .opt label {
+  min-height: 1.5rem;
+  padding-left: 1.35rem;
+}
+
+.site-header .spoil-control .opt label::before {
+  width: 1rem;
+  height: 1rem;
+  margin-top: -0.5rem;
+}
+
+/* (the label is a flex box, which drops the space at the start of an item: the words are kept apart by a margin) */
+.spoil-control .spoil-more {
+  margin-left: 0.3em;
+}
+
+/* a phone has room in the line of the data for "Hide new items" and not for the rest: "(spoilers)" stays in the name of the checkbox, which then still holds every word that is shown */
+@media (max-width: 29.99rem) {
+  .site-header .spoil-control .spoil-more {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+.spoil-control .btn-quiet {
+  min-height: 1.75rem;
+  padding-block: 0.1rem;
+  font-size: 0.85rem;
+}
+
+/* Where the header stands above the page (below 56rem) the button that shows every new item must not add a line to the line of the data when the list has come, which would move the whole page down: it is out of
+   the flow, at the right end of room that the line keeps for it from the first paint (the boot script marks the page before it is painted) on the pages that can hold a new item. */
+@media (max-width: 55.99rem) {
+  .site-header .data-strip {
+    position: relative;
+  }
+
+  html[data-spoil]:has(main:is([data-page="trio"], [data-page="item"], [data-page="sources"])) .site-header .data-strip {
+    padding-bottom: 2.5rem;
+  }
+
+  .site-header .spoil-control #spoil-all {
+    position: absolute;
+    right: 0.7rem;
+    bottom: 0.25rem;
+  }
+
+  /* A row of Wear this is a card here, and the placeholder that stands where the name was is two lines (the words, then the button) at any width: the row keeps that room from the first paint, so that
+     it does not grow when the page code has made the placeholder (a row of a table, from 56rem, is as tall as its other cells and needs none). */
+  .kit tbody tr[data-new-row] .spoil-hold,
+  .kit tbody tr[data-new-row] .spoil-hold .spoil-words {
+    display: block;
+  }
+
+  .kit tbody tr[data-new-row] .spoil-hold .spoil-show {
+    margin-inline-start: 0;
+  }
+
+  html[data-spoil] .kit tbody tr[data-new-row]:not([data-shown]) > td:nth-child(2) {
+    min-height: 4.5rem;
+  }
+}
+
+.spoil-note {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+}
+
+.spoil-note:empty {
+  display: none;
+}
+
+html[data-spoil] [data-new]:not([data-shown]),
+html[data-spoil] [data-new-also]:not([data-shown]),
+html[data-spoil] [data-new-row]:not([data-shown]) :is([data-f="name"], [data-f="deity"], [data-f="more"], [data-f="source"], .kit-haste),
+html[data-spoil] main[data-new-page]:not([data-shown]) > :is(dl, section:not([aria-labelledby="best-h"])),
+html[data-spoil]:not([data-spoil-ready]) [data-item],
+html[data-spoil]:not([data-spoil-ready]) [data-item-also],
+html[data-spoil]:not([data-spoil-ready]) [data-item-row] :is([data-f="name"], [data-f="deity"], [data-f="more"], [data-f="source"], .kit-haste) {
+  display: none !important;
+}
+
+/* the picture beside a place says what kind of item is in it (plate or leather, a sword or an axe), so it goes with the name: it keeps its room, so that the places stay in line and nothing moves when the list has come;
+   the picture beside the title of the page of a new item has no room to keep */
+html[data-spoil] [data-new-row]:not([data-shown]) > th .art,
+html[data-spoil]:not([data-spoil-ready]) [data-item-row] > th .art {
+  visibility: hidden;
+}
+
+html[data-spoil] main[data-new-page]:not([data-shown]) > h1 > .art {
+  display: none;
+}
+
+html:not([data-spoil]) .spoil-hold {
+  display: none;
+}
+
+.spoil-hold {
+  font-style: italic;
+}
+
+.spoil-hold .spoil-show {
+  min-height: 2.75rem;
+  margin-inline-start: 0.4rem;
+  font-size: 0.9rem;
+}
+
 /* ---- header and footer ---- */
 
 /* the header is the frame's left column on a wide screen (below) and a bar on top of a phone's */

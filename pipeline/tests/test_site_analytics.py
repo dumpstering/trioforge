@@ -712,12 +712,13 @@ STATIC = Path(__file__).resolve().parents[2] / "pipeline" / "trioforge" / "site"
 STORED = {
     "trioforge-theme": ("localStorage", ("light or dark choice", "theme button", "local storage")),
     "trioforge-gear": ("localStorage", ("remember my gear on this device", "forget", "local storage")),
+    "trioforge-spoilers": ("localStorage", ("hide new items (spoilers)", "unticking the box erases it", "in no address and no kit link", "local storage")),
     "trioforge-engine-consent": ("sessionStorage", ("optimizer", "session storage", "for the browser session")),
     # a remote build's client keeps its own flag (the visitor agreed that the items and counts go to the server): its About page says it, and says it in the same words about the session
     "trioforge-service-consent": ("sessionStorage", ("session storage", "for the browser session")),
 }
 #: the files of the static code that touch the browser's storage (a file that is not here and does is a new stored thing)
-STORAGE_FILES = {"engine/client.js", "remote/client.js", "remote/consent.js", "theme.js", "trio.js", "ui/remember.js"}  # (remote/consent.js keeps the flag of the remote client's question, which the evaluator of the page shares)
+STORAGE_FILES = {"engine/client.js", "remote/client.js", "remote/consent.js", "spoil-flag.js", "theme.js", "trio.js", "ui/remember.js"}  # (remote/consent.js keeps the flag of the remote client's question, which the evaluator of the page shares; spoil-flag.js keeps the setting of the spoiler filter)
 STORAGE_CALL = re.compile(
     r"""\.(?:getItem|setItem|removeItem)\(|\blocalStorage\b|\bsessionStorage\b|\[\s*["'`](?:getItem|setItem|removeItem|localStorage|sessionStorage)["'`]\s*\]|document\.cookie|\bindexedDB\b|\bcaches\.|\bserviceWorker\b|\bwindow\.name\b"""
 )
@@ -781,7 +782,7 @@ def test_the_about_page_of_both_builds_names_each_thing_the_site_keeps_and_says_
     for word in HISTORY_WORDS:
         assert word in text, f"history.state of input/kitlocation.js: the About page does not say {word!r}"
     assert "is gone when the history entry is" in text, "what the history entry keeps goes with it"
-    assert "four things" in text and "three things" not in text, "the list names the fourth"
+    assert "five things" in text and "four things" not in text, "the list names the fifth"
     assert "close the tab" not in text, "session storage is not promised to be cleared when the tab closes: a browser that restores its tabs may restore it"
 
 

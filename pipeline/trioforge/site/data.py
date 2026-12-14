@@ -235,10 +235,11 @@ RUNNERUPS_VERSION = 2  # the browser's runner-up file: version 2 is the file of 
 ROBUST_VERSION = 2  # the browser's robust file: version 2 says, for each view, what it was sealed for
 #: the terms of the why of a kit row (precompute/kitwhy.py: TERMS, REASONS; a test holds them equal)
 WHY_TERMS = (
-    "AC", "STR", "STA", "AGI", "DEX", "WIS", "INT", "CHA", "HP", "MANA", "END", "ATK", "HPREG", "MANAREG", "ENDREG", "HASTE",
+    "AC", "STR", "STA", "AGI", "DEX", "WIS", "INT", "CHA", "HP", "MANA", "END", "ATK", "HPREG", "MANAREG", "ENDREG",
+    "HEROIC_STR", "HEROIC_STA", "HEROIC_AGI", "HEROIC_DEX", "HEROIC_WIS", "HEROIC_INT", "HASTE",
     "FIRE", "COLD", "MAGIC", "POISON", "DISEASE", "DAMAGE",
 )  # fmt: skip
-WHY_REASONS = ("resist-cap", "regen-cap", "haste-cap", "haste-covered", "ac-softcap")
+WHY_REASONS = ("resist-cap", "regen-cap", "haste-cap", "haste-covered", "ac-softcap", "stat-cap", "step")
 
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?![\s\S])")
 _RELEASE = re.compile(r"data-([0-9]{4}-[0-9]{2}-[0-9]{2})(?![\s\S])")

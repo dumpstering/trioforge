@@ -8,7 +8,7 @@
 :func:`run` is the same thing as a function. **The tiers are the scope of the run** (``--tiers``, default +0, +4 and +10 (and the top tier, +11, where the rules of the
 world have one), and every tier for the milestone trio PAL/MNK/BER: :func:`default_tiers`, in :mod:`trioforge.scope`): the grid of the run is every race, role, weapon setup,
 evidence level and buff set at those tiers, the result files record them (``tiers``) and a run that has all of it is **not** partial. It must have
-+4, the tier of the default view (the run is refused without it), and an indexable build of the site holds each trio to the scope of a full run of
+the tier of the default view of its world (:func:`default_tier`: +4, or the top tier, +11, where the rules of the world have one above +10; the run is refused without it), and an indexable build of the site holds each trio to the scope of a full run of
 it, so a run of other tiers makes a preview only. The other four lists
 (``--races``, ``--roles``, ``--evidence``, ``--buffs``) narrow the grid for a quick look (a small real run for the site generator, say), and
 so does ``--limit``: the result files are then marked ``partial``. It does five things, in order:
@@ -54,7 +54,7 @@ default view falls back to ``wiki`` (``defaults.json`` and ``runnerups.json`` sa
 ``strict pool empty``.
 
 The robustness module (:mod:`trioforge.solver.robust`) is put to work by :mod:`trioforge.precompute.seals`: ``robust.json``
-holds, for each role at the default race and the tiers +4 and +10, whether each place's pick holds under every variant of the
+holds, for each role at the default race and the tiers +4 and +10 (and the tier of the default view where that is another, +11: :func:`robust_tiers`), whether each place's pick holds under every variant of the
 judgment weights and the open rules, and ``defaults.json`` lists as ``flip_notes`` the rule alternatives that would put another
 race on top. ``robustness=False`` (``--no-robustness``) skips both; with the module missing they are skipped with a note (and an
 old ``robust.json`` is removed). ``robustness`` may also be a hook, called with a
@@ -84,13 +84,15 @@ from trioforge.model import weapons as wp
 from trioforge.model.roles import ROLES, opening_role, roles_for
 from trioforge.oldresults import current_rules_version, stale
 from trioforge.precompute import engine, grid, kitwhy, shards
-from trioforge.scope import GRID_TIERS, MILESTONE_TRIO, default_tiers
+from trioforge.scope import DEFAULT_TIER, GRID_TIERS, MILESTONE_TRIO, default_tier, default_tiers
 from trioforge.solver.solve import ExactnessError
 
-__all__ = ["GRID_TIERS", "MILESTONE_TRIO", "PrecomputeError", "RunSummary", "default_tiers", "grids", "layout_facts", "run"]
+__all__ = ["DEFAULT_TIER", "GRID_TIERS", "MILESTONE_TRIO", "ROBUST_TIERS", "PrecomputeError", "RunSummary", "default_tier", "default_tiers", "grids", "layout_facts", "robust_tiers", "run"]
 
-ROBUST_TIERS = (4, 10)  # the tiers the robustness labels are made for (no seals at the top tier +11: the page says seals exist at some tiers only)
-DEFAULT_TIER = 4  # the default view: the trio's opening build (trioforge.model.roles.opening_role), this tier, the evidence level (default_evidence) and own buffs
+#: the tiers the robustness labels are made for in every world (the tier of the default view is added to them: :func:`robust_tiers`; the page says seals exist at some tiers only)
+ROBUST_TIERS = (4, 10)
+# The default view is the trio's opening build (trioforge.model.roles.opening_role) at the tier that default_tier says for the top tier of the world (DEFAULT_TIER, +4, in a world of ten tiers), at the evidence level
+# default_evidence and with own buffs.
 PROGRESS_SECONDS = 5.0  # the most often a progress line is given
 
 
@@ -294,6 +296,12 @@ def _find_robustness(option: Callable[..., Any] | bool | None) -> tuple[Callable
 # ---- the run --------------------------------------------------------------------------------------------------------
 
 
+def robust_tiers(top: int) -> tuple[int, ...]:
+    """The tiers the seals and the robustness labels of a world whose top tier is ``top`` are made at: :data:`ROBUST_TIERS`, and the tier of the default view (:func:`default_tier`) where it is another one (+11), so that the
+    page that opens on it has its seals."""
+    return tuple(sorted({*ROBUST_TIERS, default_tier(top)}))
+
+
 def layout_facts(profile: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     """What the result files say once for the whole trio, as the profile of a scenario has it: ``(caps, assumptions)`` (see
     :class:`trioforge.precompute.shards.Layout`). They are the same for every race and role of a trio, and :func:`run` stops if a
@@ -329,7 +337,7 @@ def run(
     canonical: bool = True, races: Sequence[str] | None = None, roles: Sequence[str] | None = None,
     tiers: Sequence[int] | None = None, evidence: Sequence[str] | None = None, buffs: Sequence[str] | None = None,
     tables_root: str | os.PathLike[str] | None = None, robustness: Callable[..., Any] | bool | None = None,
-    progress: Callable[[str], None] | None = None, code_hash: str | None = None, procs: bool = True,
+    progress: Callable[[str], None] | None = None, code_hash: str | None = None, procs: bool = True, view_tier: int | None = None,
 ) -> RunSummary:
     """Solve the grid of ``trio`` and write the result files under ``<out_dir>/<trio slug>/`` (see the module docstring).
 
@@ -341,7 +349,8 @@ def run(
     marked ``partial``). ``robustness`` is a hook, ``False`` or None (look for the module). ``code_hash`` is the hash of the code the chunks are made under for a
     caller that has hashed the source files already (the release build does, once, at its start); None, as for the command line, hashes them now. ``procs`` False
     asks for a run with no weapon procs in the score (a test of something else); by default the run needs ``derived/client/effect-spells.json`` and stops, naming it, without it.
-    Raises :class:`PrecomputeError`."""
+    ``view_tier`` is the tier of the default view when it is not the one of the world (:func:`default_tier` of the top tier of its rules): a narrow run of a test, whose page is to open at another tier of its scope. A release never
+    gives it, and no command does. Raises :class:`PrecomputeError`."""
     from trioforge.data import catalog as catalog_module  # not at the top: a worker process imports this package too
 
     started = time.perf_counter()
@@ -380,10 +389,15 @@ def run(
         )  # the grid of the scope, whole, and the part of it this run works: only a narrowing of the rest makes a run partial
     except (OSError, ValueError, catalog_module.BuildError) as error:
         raise PrecomputeError(str(error)) from error
+    top = rules_module.top_tier(rules)  # (the top tier of the world of these rules: the tier of the default view, and the tiers of the seals, follow it)
+    if view_tier is not None and type(view_tier) is not int:
+        raise PrecomputeError(f"the tier of the default view is a whole number, not {view_tier!r}")
+    opening_tier = default_tier(top) if view_tier is None else view_tier
+    seal_tiers = tuple(sorted({*robust_tiers(top), opening_tier}))
     covered = sorted({s.tier for s in full})
-    if DEFAULT_TIER not in covered:  # the default view, the page and the seals are made at it; without it there is no defaults.json to build from
+    if opening_tier not in covered:  # the default view, the page and the seals are made at it; without it there is no defaults.json to build from
         raise PrecomputeError(
-            f"the tiers of the run, {', '.join(f'+{tier}' for tier in covered)}, leave out +{DEFAULT_TIER}, the tier of the default view: "
+            f"the tiers of the run, {', '.join(f'+{tier}' for tier in covered)}, leave out +{opening_tier}, the tier of the default view: "
             "defaults.json and the page are made at it, and no site can be built without them (add it to --tiers)"
         )
     if not plan:
@@ -577,7 +591,7 @@ def run(
         for buff_set in sorted({s.buffs for s in plan if s.evidence == kind}):
             out_docs[f"{kind}-{buff_set}.json"] = shards.shard_doc(layout, kind, buff_set, docs, bases)
     out_docs.update(shards.runnerup_texts(layout, ru_docs))  # one file for each role (every tier of the scope in it), and an index
-    default_best = _best_setups(docs, config.default_evidence, "own", opening, DEFAULT_TIER, default_setups.get(opening, ()))
+    default_best = _best_setups(docs, config.default_evidence, "own", opening, opening_tier, default_setups.get(opening, ()))
     flips: list[str] = []
     if default_best:
         per_race = {race: (value, setup) for race, (value, setup, _) in default_best.items()}
@@ -587,11 +601,11 @@ def run(
         hook, why = _find_robustness(robustness)
         status = f"skipped: {why}" if hook is None else "skipped: no creation-legal race in the grid"
         if hook is not None and choice is not None:
-            say(f"seals: {len(plan_roles) * len(ROBUST_TIERS)} runs at the default race, {choice['race']}")
+            say(f"seals: {len(plan_roles) * len(seal_tiers)} runs at the default race, {choice['race']}")
             sealed = time.perf_counter()
             labels: dict[str, dict[int, Mapping[str, str]]] = {}
             for role in plan_roles:
-                for tier in ROBUST_TIERS:
+                for tier in seal_tiers:
                     best = _best_setups(docs, config.default_evidence, "own", role, tier, default_setups.get(role, ())).get(choice["race"])
                     if best is not None:
                         scenario = grid.robust_scenario(ctx, choice["race"], role, tier, best[1], best[2])
@@ -609,7 +623,7 @@ def run(
             try:
                 flips = seals.flip_notes(
                     seals.flip_variants(
-                        ctx, role=opening, tier=DEFAULT_TIER, evidence=config.default_evidence,
+                        ctx, role=opening, tier=opening_tier, evidence=config.default_evidence,
                         setups=default_setups[opening], races=[code for code, ok in layout.races if ok and code in per_race],
                     ),
                     {race: value for race, (value, _) in per_race.items()}, choice["race"], layout.legal_races(), [code for code, _ in layout.races], close_pct,
@@ -621,7 +635,7 @@ def run(
                 out_docs["robust.json"] = shards.robust_doc(layout, choice["race"], labels)
                 status = "done"
             else:
-                status = "skipped: the grid has none of the tiers " + " and ".join(f"+{t}" for t in ROBUST_TIERS)
+                status = "skipped: the grid has none of the tiers " + " and ".join(f"+{t}" for t in seal_tiers)
         if status != "done":
             summary.notes.append(f"robustness {status}")
         why = None
@@ -629,16 +643,16 @@ def run(
             sealed = time.perf_counter()
             _, best_setup, best_row = default_best[choice["race"]]
             try:
-                why = kitwhy.default_why(ctx, choice["race"], opening, DEFAULT_TIER, best_setup, best_row)
+                why = kitwhy.default_why(ctx, choice["race"], opening, opening_tier, best_setup, best_row)
             except Exception as error:
                 raise PrecomputeError(f"the why of the default kit failed: {type(error).__name__}: {error}") from error
             summary.phases["why"] = time.perf_counter() - sealed
         out_docs["defaults.json"] = shards.defaults_doc(
-            layout, view={"role": opening, "tier": DEFAULT_TIER, "evidence": config.default_evidence, "buffs": "own"},
+            layout, view={"role": opening, "tier": opening_tier, "evidence": config.default_evidence, "buffs": "own"},
             per_race=per_race, strict_empty=meta.pool_sizes["strict"] == 0, robustness=status, flip_notes=flips, why=why, close_pct=close_pct,
         )
     else:
-        summary.notes.append(f"defaults skipped: the grid has no {opening} (the opening build), +{DEFAULT_TIER}, {config.default_evidence}, own-buffs view")
+        summary.notes.append(f"defaults skipped: the grid has no {opening} (the opening build), +{opening_tier}, {config.default_evidence}, own-buffs view")
     if engine_texts.bundle is not None:
         out_docs[shards.engine_name(config.level)] = engine_texts.bundle
     summary.violations.extend(engine_texts.problems)

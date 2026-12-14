@@ -14,7 +14,7 @@ from fractions import Fraction as F
 import pytest
 
 from solver_helpers import make_buff, make_buffset, make_item
-from trioforge.model.formulas import EvalProfile, PoolSpec, evaluate_truthful
+from trioforge.model.formulas import ATTRIBUTES, EvalProfile, PoolSpec, evaluate_truthful
 from trioforge.model.items import SLOT_INSTANCES, WeaponVec
 from trioforge.precompute import kitwhy
 
@@ -162,3 +162,153 @@ def test_the_same_item_in_two_places_is_judged_place_by_place():
     rows = kitwhy.why_places(prof, kit, None, "stick")
     a, b = (terms(rows[i])["FIRE"][1] for i in (SLOT_INSTANCES.index("FINGER"), SLOT_INSTANCES.index("FINGER") + 1))
     assert a == b == float(independent_loss(prof, kit, SLOT_INSTANCES.index("FINGER"), {"sv": {}}, None, "stick")) > 0
+
+
+# ---- a stat past its cap ------------------------------------------------------------------------------------------------------
+
+
+STAT_WEIGHTS = {**WEIGHTS, "MANA": 1, "CHA": 1}  # (every attribute is worth something below its cap: strength through attack, stamina through hit points, intelligence and wisdom through mana, the rest at their own weights)
+
+
+@pytest.mark.parametrize("stat", ATTRIBUTES)
+def test_a_stat_whose_total_without_the_item_is_still_at_its_cap_loses_nothing_and_says_so(stat):
+    """The total counts the naked stat, the buffs and every item. Without the item's 40 it is 510, the cap, so none of the 40 counts."""
+    prof = profile(naked={**NAKED, stat: 490}, weights=STAT_WEIGHTS)
+    item = make_item("charm", {"HEAD"}, stats={stat: 40})
+    kit = kit_of(HEAD=item)
+    totals = {stat: 20}
+    place = kitwhy.why_places(prof, kit, totals, "stick")[SLOT_INSTANCES.index("HEAD")]
+    assert tuple(terms(place)[stat]) == (stat, 0.0, "stat-cap")
+    assert independent_loss(prof, kit, 0, {"stats": {}}, totals, "stick") == 0  # (the reason is for a loss that is 0, as the evaluator has it)
+
+
+@pytest.mark.parametrize("stat", ATTRIBUTES)
+def test_a_stat_that_the_item_takes_below_its_cap_loses_what_the_evaluator_says_and_gives_no_reason(stat):
+    prof = profile(naked={**NAKED, stat: 490}, weights=STAT_WEIGHTS)
+    item = make_item("charm", {"HEAD"}, stats={stat: 40})
+    kit = kit_of(HEAD=item)
+    totals = {stat: 19}  # (509 without the item: one point of the 40 counts)
+    place = kitwhy.why_places(prof, kit, totals, "stick")[SLOT_INSTANCES.index("HEAD")]
+    found = terms(place)[stat]
+    assert found[1] == float(independent_loss(prof, kit, 0, {"stats": {}}, totals, "stick")) > 0
+    assert found[2] is None
+
+
+def test_two_items_that_share_a_stat_past_its_cap_are_each_judged_by_the_total_without_that_one():
+    prof = profile(naked={**NAKED, "STA": 470}, weights=STAT_WEIGHTS)
+    big = make_item("big", {"HEAD"}, stats={"STA": 40})
+    small = make_item("small", {"CHEST"}, stats={"STA": 30})
+    kit = kit_of(HEAD=big, CHEST=small)  # 540 of a cap of 510: without the big one 500 (short), without the small one 510 (at the cap)
+    rows = kitwhy.why_places(prof, kit, None, "stick")
+    assert tuple(terms(rows[SLOT_INSTANCES.index("HEAD")])["STA"][1:]) == (float(independent_loss(prof, kit, SLOT_INSTANCES.index("HEAD"), {"stats": {}}, None, "stick")), None)
+    assert terms(rows[SLOT_INSTANCES.index("HEAD")])["STA"][1] > 0
+    assert tuple(terms(rows[SLOT_INSTANCES.index("CHEST")])["STA"][1:]) == (0.0, "stat-cap")
+
+
+def test_the_heroic_points_of_a_stat_past_its_cap_are_worth_something_beside_the_plain_stat_that_is_not():
+    """The heroic points are added after the cap: the plain stat past it is worth nothing, the heroic points of the same item are."""
+    prof = profile(naked={**NAKED, "STA": 520}, weights=STAT_WEIGHTS)
+    item = make_item("crown", {"HEAD"}, stats={"STA": 40}, heroic={"STA": 2}, tier=11)
+    kit = kit_of(HEAD=item)
+    place = kitwhy.why_places(prof, kit, None, "stick")[SLOT_INSTANCES.index("HEAD")]
+    assert tuple(terms(place)["STA"]) == ("STA", 0.0, "stat-cap")
+    heroic = terms(place)["HEROIC_STA"]
+    assert heroic[1] == float(independent_loss(prof, kit, 0, {"heroic": {}}, None, "stick")) > 0 and heroic[2] is None
+
+
+def test_a_stat_that_no_weight_values_below_its_cap_has_no_reason_and_one_with_reincarnations_has_none_past_it():
+    """No reason is guessed: a stat that is worth nothing for want of a weight says nothing, and a stat past the cap of a player who has reincarnated still counts a fifth, so that no cap is the reason."""
+    item = make_item("charm", {"HEAD"}, stats={"CHA": 10})
+    place = kitwhy.why_places(profile(), kit_of(HEAD=item), None, "stick")[SLOT_INSTANCES.index("HEAD")]  # (charisma has no weight in these weights)
+    assert tuple(terms(place)["CHA"]) == ("CHA", 0.0, None)
+    far = profile(naked={**NAKED, "CHA": 600}, reincarnations=1)
+    place = kitwhy.why_places(far, kit_of(HEAD=item), None, "stick")[SLOT_INSTANCES.index("HEAD")]
+    assert tuple(terms(place)["CHA"]) == ("CHA", 0.0, None)
+
+
+# ---- a stat that the view does not value past its cap, and a term that a whole-number step hides ---------------------------------------------------------
+
+
+def only_wis_mana_pools():
+    """A trio whose only mana class reads wisdom: its intelligence is worth nothing to it."""
+    return {**POOLS, "MANA": (PoolSpec("CLR", 900, 4.5, "WIS"),)}
+
+
+def test_a_stat_that_no_weight_values_is_not_said_to_be_past_a_cap_that_would_matter_to_it():
+    """Past the cap the stat adds nothing, but so it does below it: the page says nothing of a cap where the view values the stat at no total (charisma has no weight here)."""
+    prof = profile(naked={**NAKED, "CHA": 600})
+    item = make_item("charm", {"HEAD"}, stats={"CHA": 10})
+    place = kitwhy.why_places(prof, kit_of(HEAD=item), None, "stick")[SLOT_INSTANCES.index("HEAD")]
+    assert tuple(terms(place)["CHA"]) == ("CHA", 0.0, None)
+
+
+def test_the_intelligence_of_a_trio_with_no_intelligence_pool_is_not_said_to_be_past_a_cap_and_its_wisdom_is():
+    prof = profile(naked={**NAKED, "INT": 600, "WIS": 600}, weights=STAT_WEIGHTS, pools=only_wis_mana_pools())
+    item = make_item("charm", {"HEAD"}, stats={"INT": 10, "WIS": 10})
+    place = kitwhy.why_places(prof, kit_of(HEAD=item), None, "stick")[SLOT_INSTANCES.index("HEAD")]
+    assert tuple(terms(place)["INT"]) == ("INT", 0.0, None)
+    assert tuple(terms(place)["WIS"]) == ("WIS", 0.0, "stat-cap")
+
+
+def test_a_negative_stat_of_a_kit_under_the_cap_is_not_said_to_be_past_it():
+    """The kit has 505 of a cap of 510 with the item's -10, and 515 without it: the total without the item is past the cap and the kit is not."""
+    prof = profile(naked={**NAKED, "CHA": 515})
+    item = make_item("heavy", {"HEAD"}, stats={"CHA": -10})
+    place = kitwhy.why_places(prof, kit_of(HEAD=item), None, "stick")[SLOT_INSTANCES.index("HEAD")]
+    assert tuple(terms(place)["CHA"]) == ("CHA", 0.0, None)  # (charisma is worth nothing in these weights: no reason either way)
+    valued = profile(naked={**NAKED, "CHA": 515}, weights=STAT_WEIGHTS)
+    place = kitwhy.why_places(valued, kit_of(HEAD=item), None, "stick")[SLOT_INSTANCES.index("HEAD")]
+    found = terms(place)["CHA"]
+    assert found[1] == float(independent_loss(valued, kit_of(HEAD=item), 0, {"stats": {}}, None, "stick")) < 0 and found[2] is None  # (it costs 5: the kit is under the cap)
+
+
+def test_a_negative_stat_of_a_kit_that_is_past_the_cap_with_it_costs_nothing_and_says_so():
+    prof = profile(naked={**NAKED, "AGI": 600}, weights=STAT_WEIGHTS)
+    item = make_item("heavy", {"HEAD"}, stats={"AGI": -12})
+    kit = kit_of(HEAD=item)
+    place = kitwhy.why_places(prof, kit, None, "stick")[SLOT_INSTANCES.index("HEAD")]
+    assert tuple(terms(place)["AGI"]) == ("AGI", 0.0, "stat-cap")  # (588 with the item, 600 without: both past the cap)
+    assert independent_loss(prof, kit, 0, {"stats": {}}, None, "stick") == 0
+
+
+def test_a_stat_that_one_weight_alone_values_below_its_cap_is_said_to_be_past_it_when_it_is():
+    """Strength is worth something here through the endurance average only: below the cap it moves the value, so past it the cap is the reason."""
+    prof = profile(naked={**NAKED, "STR": 500}, weights={"END": 1})
+    item = make_item("charm", {"HEAD"}, stats={"STR": 40})
+    kit = kit_of(HEAD=item)
+    place = kitwhy.why_places(prof, kit, {"STR": 20}, "stick")[SLOT_INSTANCES.index("HEAD")]
+    assert tuple(terms(place)["STR"]) == ("STR", 0.0, "stat-cap")
+
+
+STANCE_NO_AGI = {"swing_factor": 1, "agi_share": 0}  # (a stance that counts no agility in the armor class and the evasion: heroic agility is worth its avoidance alone)
+
+
+def test_heroic_points_that_a_whole_number_step_hides_say_so_and_are_worth_something_to_the_kit():
+    """Heroic agility is worth, besides what the stance drops, the avoidance, floor(3 / 10 of the points): with 9 points in the kit it is 2, and with 7 it is 2 as well, so the item's 2 lose nothing, while the other item's 7 lose."""
+    prof = profile(stance=STANCE_NO_AGI)
+    small = make_item("small", {"HEAD"}, heroic={"AGI": 2}, tier=11)
+    large = make_item("large", {"CHEST"}, heroic={"AGI": 7}, tier=11)
+    kit = kit_of(HEAD=small, CHEST=large)
+    rows = kitwhy.why_places(prof, kit, None, "stick")
+    small_term = terms(rows[SLOT_INSTANCES.index("HEAD")])["HEROIC_AGI"]
+    assert independent_loss(prof, kit, 0, {"heroic": {}}, None, "stick") == 0
+    assert tuple(small_term) == ("HEROIC_AGI", 0.0, "step")
+    large_term = terms(rows[SLOT_INSTANCES.index("CHEST")])["HEROIC_AGI"]
+    assert large_term[1] == float(independent_loss(prof, kit, SLOT_INSTANCES.index("CHEST"), {"heroic": {}}, None, "stick")) > 0 and large_term[2] is None  # (the 7 take the kit from 2 to 0)
+
+
+def test_heroic_points_that_the_view_does_not_value_at_all_have_no_reason():
+    """With no armor class weight the avoidance is worth nothing, and the step has nothing to hide."""
+    prof = profile(stance=STANCE_NO_AGI, weights={"HP": 1})
+    small = make_item("small", {"HEAD"}, heroic={"AGI": 2}, tier=11)
+    large = make_item("large", {"CHEST"}, heroic={"AGI": 7}, tier=11)
+    place = kitwhy.why_places(prof, kit_of(HEAD=small, CHEST=large), None, "stick")[SLOT_INSTANCES.index("HEAD")]
+    assert tuple(terms(place)["HEROIC_AGI"]) == ("HEROIC_AGI", 0.0, None)
+
+
+def test_a_plain_stat_has_no_step_and_a_stat_that_is_worth_something_is_never_said_to_be_hidden_by_one():
+    """A term with a loss above 0 has no reason, and a plain stat is valued exactly (no whole number in its way): a stat with a loss of 0 is either past a cap or not valued."""
+    prof = profile(stance=STANCE_NO_AGI)
+    item = make_item("charm", {"HEAD"}, stats={"CHA": 3, "HP": 5})
+    place = kitwhy.why_places(prof, kit_of(HEAD=item), None, "stick")[SLOT_INSTANCES.index("HEAD")]
+    assert tuple(terms(place)["CHA"]) == ("CHA", 0.0, None) and terms(place)["HP"][2] is None

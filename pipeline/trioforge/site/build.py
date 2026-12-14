@@ -23,6 +23,9 @@ sources manifest and the changelog, and writes a folder Cloudflare Pages can ser
 * ``data/item-icons.json``: the picture of every item of the item table (a character for each, in the table's order, and the SHA-256 of the table's file), which the page code reads for the
   rows it draws from an answer of the optimizer, whose items may be any of the table; a shard carries the same for its own items (:func:`item_icons`: the rule is
   :func:`trioforge.site.itemicon.icon_name`, and the categories of the armor come from the catalog the results were made from, which the build reads from ``derived/``);
+* ``data/spoilers.json``: the sorted keys of the new items of the item table and the release they were made for (:mod:`trioforge.site.newitems`: what is new is worked out from the catalog the results were
+  made from, the zone table of the rules and the quest table beside the catalog, by the definition in ``new_content.json``). The page code fetches it only while the spoiler filter is on, to hide the rows it draws;
+  the pages themselves are marked by the build (``data-new``), and a build without the item catalog has no new item;
 * ``assets/``: the stylesheet and the page code, bundled by esbuild into content-hashed files. The code of the Upgrade section (the parser of the
   inventory dump, the matcher, the readers of the item table and the picker) is a chunk of its own, ``upgrade-input-<HASH>.js``, which the page code
   imports the first time the section is used and which no page loads by itself: the budget of a first load counts the page code and the stylesheet only,
@@ -118,7 +121,7 @@ import jinja2
 from trioforge import rules as rules_module
 from trioforge import scope as tier_scope
 from trioforge.classes import CLASS_CODES, CLASS_NAMES
-from trioforge.site import art, content, data, itemicon, view
+from trioforge.site import art, content, data, itemicon, newitems, view
 
 __all__ = [
     "ASSET_CACHE",
@@ -153,6 +156,7 @@ __all__ = [
     "check_file_budget",
     "check_verification_file",
     "check_scope",
+    "check_default_tier",
     "check_scopes",
     "page_code_files",
     "check_engine_data",
@@ -190,6 +194,8 @@ __all__ = [
 ]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+#: the zone table of the rules (``rules/zone-aliases.json``), which says which client zones a wiki zone name is: what the set of new items is worked out with (:func:`new_item_keys`)
+DEFAULT_ZONE_ALIASES = REPO_ROOT / "rules" / "zone-aliases.json"
 #: the catalog the results were made from (the file whose SHA-256 the fingerprint of the item table is made from): the pictures of armor are read from its fashion categories
 DEFAULT_CATALOG = REPO_ROOT / "derived" / "catalog.json"
 SITE_DIR = Path(__file__).resolve().parent
@@ -501,7 +507,7 @@ ASSET_CACHE = "public, max-age=31536000, immutable"
 
 #: the page budgets: a first view stays light and so does every data file
 LIMITS = {
-    "trio_html": 66 * 1024,  # (60 KB until p7kit, which puts the stats and the why line of each of the 22 rows in the page: some 7 KB raw and 1.4 KB gzipped)
+    "trio_html": 72 * 1024,  # (60 KB until p7kit, which puts the stats and the why line of each of the 22 rows in the page: some 7 KB raw and 1.4 KB gzipped; 66 KB until a page opened at +11, where the why lines name each heroic stat: the largest of the 560 pages is 70.5 KB)
     "first_load_js_gzip": 30 * 1024,
     "first_load_gzip": 60 * 1024,
     # the tier +11 adds a fourth set of stat lines to each shard (the lines of every tier of the shard): the largest shard of the release is about 226 KB raw and 51 KB gzipped
@@ -511,6 +517,9 @@ LIMITS = {
     # 3.3 KB gzipped for the 6820 items of the release, and it grows with the number of items and nothing else
     "icons": 16 * 1024,
     "icons_gzip": 6 * 1024,
+    # the list of the new items (data/spoilers.json: the sorted keys of the new items of the item table, which the page fetches only when the visitor has the spoiler filter on): the keys of some 1,400 items
+    "spoilers": 24 * 1024,
+    "spoilers_gzip": 8 * 1024,
     # the section Effects to exalt fetches the shared effects file and the file of the trio once the page has shown, when the browser is idle (the hints under Wear this need them; they are the layer's own budgets, effects/files.py: a test holds them equal)
     "effects": 200 * 1024,
     "effects_gzip": 50 * 1024,
@@ -1667,6 +1676,14 @@ def check_budgets(
         problems.append(f"the list of icons is {len(icons) / 1024:.1f} KB (limit {LIMITS['icons'] // 1024} KB)")
     if icons is not None and sizes["icons_gzip"] > LIMITS["icons_gzip"]:
         problems.append(f"the list of icons is {sizes['icons_gzip'] / 1024:.1f} KB gzip (limit {LIMITS['icons_gzip'] // 1024} KB)")
+    # the list of the new items, fetched only by a visitor who has the spoiler filter on
+    spoilers = files.get(f"data/{newitems.SPOILERS_NAME}")
+    sizes["spoilers"] = len(spoilers) if spoilers is not None else 0
+    sizes["spoilers_gzip"] = _gzip_size(spoilers) if spoilers is not None else 0
+    if spoilers is not None and len(spoilers) > LIMITS["spoilers"]:
+        problems.append(f"the list of new items is {len(spoilers) / 1024:.1f} KB (limit {LIMITS['spoilers'] // 1024} KB)")
+    if spoilers is not None and sizes["spoilers_gzip"] > LIMITS["spoilers_gzip"]:
+        problems.append(f"the list of new items is {sizes['spoilers_gzip'] / 1024:.1f} KB gzip (limit {LIMITS['spoilers_gzip'] // 1024} KB)")
     # the files of the section Effects to exalt (the page fetches both once it has shown, when the browser is idle, and not in the first load): their size is the weight of the section
     shared = {name: content_bytes for name, content_bytes in files.items() if _EFFECTS_FILE.fullmatch(name)}
     exalts = {name: content_bytes for name, content_bytes in files.items() if _EXALT_FILE.fullmatch(name)}
@@ -2056,6 +2073,7 @@ def site_files(
     names += list(assets)
     names.append(f"{ENGINE_DATA_DIR}/items-{HASH_PLACEHOLDER}.json")
     names.append(f"data/{data.ICONS_NAME}")  # (the pictures of the items of the item table, for the rows the page draws from an answer)
+    names.append(f"data/{newitems.SPOILERS_NAME}")  # (the keys of the new items, which the page reads when the visitor has the spoiler filter on)
     trios = list(trios)
     if any(trio.exalt for trio in trios):
         names.append(f"data/{data.EFFECTS_NAME}")  # (the one file of the effects that the trios with an exalt file share)
@@ -2081,9 +2099,9 @@ def site_files(
     return names
 
 
-def revision_rows(keys: Iterable[str], manifest: content.Manifest, pages: Collection[str]) -> list[SimpleNamespace]:
+def revision_rows(keys: Iterable[str], manifest: content.Manifest, pages: Collection[str], new: Collection[str] = ()) -> list[SimpleNamespace]:
     """The rows of the table of wiki revisions on the sources page, sorted by title: the item ``key``, the wiki page's ``title`` and ``revid``, the ``url`` of that revision and the
-    address of the item's own ``page`` (None where the item has no page of its own: its title stays plain text)."""
+    address of the item's own ``page`` (None where the item has no page of its own: its title stays plain text). ``new`` is the key of the row's item when it is a new item (the spoiler filter hides the row), else empty."""
     rows = [
         SimpleNamespace(
             key=key,
@@ -2091,17 +2109,18 @@ def revision_rows(keys: Iterable[str], manifest: content.Manifest, pages: Collec
             revid=manifest.items[key][1],
             url=content.wiki_url(*manifest.items[key]),
             page=view.item_href(key) if key in pages else None,
+            new=key if key in new else "",
         )
         for key in keys
     ]
     return sorted(rows, key=lambda row: (row.title.lower(), row.key))
 
 
-def eqlt_item_rows(keys: Iterable[str], manifest: content.Manifest, pages: Collection[str]) -> list[SimpleNamespace]:
+def eqlt_item_rows(keys: Iterable[str], manifest: content.Manifest, pages: Collection[str], new: Collection[str] = ()) -> list[SimpleNamespace]:
     """The rows of the table of items read from EQ Legends Tools on the sources page, sorted by name: the item ``key``, its ``name``, the ``url`` of its page at that site and the
-    address of the item's own ``page`` here (None where it has none)."""
+    address of the item's own ``page`` here (None where it has none). ``new`` is as in :func:`revision_rows`."""
     rows = [
-        SimpleNamespace(key=key, name=manifest.eqlt[key][0], url=content.eqlt_item_url(manifest.eqlt[key][1]), page=view.item_href(key) if key in pages else None)
+        SimpleNamespace(key=key, name=manifest.eqlt[key][0], url=content.eqlt_item_url(manifest.eqlt[key][1]), page=view.item_href(key) if key in pages else None, new=key if key in new else "")
         for key in keys
     ]
     return sorted(rows, key=lambda row: (row.name.lower(), row.key))
@@ -2129,6 +2148,18 @@ def check_scope(slug: str, tiers: Sequence[int], wanted: Sequence[int] | None = 
         )
 
 
+def check_default_tier(trio: data.TrioResults, top: int = rules_module.DEFAULT_TOP_TIER) -> None:
+    """Hold the default view of a trio to the tier a page of its world opens at (:func:`trioforge.scope.default_tier` of ``top``: the top tier in a world of eleven, +4 in a world of ten), or refuse it with a
+    :class:`BuildError`. The page reads its tier from ``defaults.json``, so results whose scope is right but whose file was written for the other tier would serve pages that open at the wrong one. The plan of
+    Effects to exalt is made for the tier of ``defaults.json`` and held to it by the reader of ``exalt.json`` (:func:`trioforge.site.data.load_exalt`), so this holds it as well."""
+    expected = tier_scope.default_tier(top)
+    if trio.defaults.tier != expected:
+        raise BuildError(
+            f"{trio.meta.slug}: defaults.json is for +{trio.defaults.tier}, but the default view of this world opens at +{expected} (the top tier of its rules is +{top}): "
+            "run the precompute again with these rules, or build with --noindex for a preview"
+        )
+
+
 def check_scopes(trios: Iterable[data.TrioResults], scopes: Mapping[str, Sequence[int]] | None = None, top: int = rules_module.DEFAULT_TOP_TIER) -> None:
     """:func:`check_scope` for each trio of the results; ``scopes`` names, by slug, the tiers a trio needs where they are not the default.
 
@@ -2144,6 +2175,8 @@ def check_scopes(trios: Iterable[data.TrioResults], scopes: Mapping[str, Sequenc
         except data.ResultsError as error:
             raise BuildError(str(error)) from None
         check_scope(trio.meta.slug, tiers, named.get(trio.meta.slug), top)
+        if trio.meta.slug not in named:  # (a sample that names its scope is a fixture of a world of its own, whose defaults the other checks hold to its rows; a build and a release name none)
+            check_default_tier(trio, top)
 
 
 def page_code_files() -> tuple[str, ...]:
@@ -2393,6 +2426,22 @@ class SiteBuild:
     icon_note: str | None = None  # said when the build was made without the item catalog (``without_item_catalog``): the pictures of the armor and the instruments are then left out
 
 
+def new_item_keys(listed: Mapping[str, Mapping[str, Any]], table: Mapping[str, Any], aliases: Path, quests: Path) -> frozenset[str]:
+    """The keys of the new items that the site can show: the items of the catalog the results were made from (``listed``, :func:`read_catalog`) that :func:`trioforge.site.newitems.new_items` says are new, and that the item
+    table of the results has (an item that is not in the table is on no page and in no file). ``aliases`` is the zone table of the rules and ``quests`` the quest table the catalog was made with; either one that is missing, or
+    that cannot be read, is a :class:`BuildError`, and so is a catalog item in a form that cannot be read: the set must not quietly lose an item that a visitor asked not to see."""
+    from trioforge.data import evidence  # (here and not at the top, for the reason read_catalog gives)
+    from trioforge.data.jsonio import JsonFileError, load_strict
+
+    try:
+        zone_table = evidence.load_aliases(aliases)
+        quest_table = evidence.QuestTable.from_data(load_strict(quests), quests.name)
+        found = newitems.new_items(listed.values(), newitems.load_definition(), zone_table, quest_table)
+    except (evidence.EvidenceError, JsonFileError, newitems.NewItemsError, OSError) as error:
+        raise BuildError(f"the new items cannot be worked out ({' '.join(str(error).split())[:200]}): the spoiler filter needs the zone table ({aliases.name}), the quests ({quests.name}) and the catalog") from None
+    return frozenset(found) & frozenset(_record_key(record) for record in table["items"])
+
+
 def race_page_rows(races: content.Racials) -> list[SimpleNamespace]:
     """The rows of the sources page's table of race pages: the page, the revision and its address, and the race."""
     return [
@@ -2421,6 +2470,8 @@ def build(
     engine: str = DEFAULT_ENGINE,
     service_address: str | None = None,
     service_origin: str | None = None,
+    zone_aliases: Path | None = None,
+    quests: Path | None = None,
 ) -> SiteBuild:
     """Build the site (see the module docstring). ``scopes`` names, by slug, the tiers an indexable build needs a trio to have, where they are not
     those of a full run of it (:func:`check_scopes`); a preview needs none. The command line gives none. ``catalog`` is the catalog the results were made from, for the pictures of
@@ -2431,7 +2482,8 @@ def build(
     what it should be stops the build before anything is read. ``engine`` is the client the pages use for what the shards do not answer (:data:`ENGINES`: the optimizer in the browser, the default, which a build with no
     setting is exactly as it was, or ``remote``, the kit service at ``service_address``, ``/v1`` unless another is given); an address with no remote build is refused. ``service_origin`` (a remote build only, and not
     with an address: the page then asks ``/v1`` of its own origin) is the origin of the service that the site's own worker passes /v1 on to: the folder gets the worker and its ``_routes.json`` (:func:`render_proxy_worker`)
-    and the policy names no other origin."""
+    and the policy names no other origin. ``zone_aliases`` and ``quests`` (``rules/zone-aliases.json``, and the ``quests.json`` beside the catalog, else ``derived/quests.json`` of the checkout, unless given) are what the new items are worked out with
+    from the catalog (:func:`new_item_keys`); a build without the item catalog has no new items, and its list of them is empty."""
     if engine not in ENGINES:
         raise BuildError(f"the engine is one of {', '.join(ENGINES)}")
     if service_address is not None and engine != "remote":
@@ -2460,6 +2512,8 @@ def build(
     if without_item_catalog and catalog is not None:
         raise BuildError("--catalog and --no-item-catalog ask for opposite things: the pictures of the armor from a catalog, and none")
     catalog = Path(catalog) if catalog else DEFAULT_CATALOG
+    zone_aliases = Path(zone_aliases) if zone_aliases else DEFAULT_ZONE_ALIASES
+    quests = Path(quests) if quests else (catalog.parent / "quests.json" if (catalog.parent / "quests.json").is_file() else REPO_ROOT / "derived" / "quests.json")  # (the quests beside the catalog, else the checkout's)
     site_url = site_url.rstrip("/")
 
     # 1. read and check every input before anything is made
@@ -2521,6 +2575,7 @@ def build(
     icon_note = None
     donor_texts: Mapping[str, list[Any]] = {}  # (where each donor of the effects to exalt comes from: made from the catalog, which a build without it has not got)
     mobs: Mapping[str, Mapping[str, list[str]]] = {}  # (who drops each item, by zone: the pages of the items say it after the zone; from the catalog too)
+    new: frozenset[str] = frozenset()  # (the new items of the item table, for the spoiler filter: from the catalog too, so a build without it has none)
     if without_item_catalog:
         extras: Mapping[str, Mapping[str, Any]] = {}
         icon_note = (
@@ -2532,6 +2587,7 @@ def build(
         listed = read_catalog(table, catalog)
         extras = icon_extras(table, listed, f"the catalog {catalog.name}")
         mobs = drop_mobs(table, listed)
+        new = new_item_keys(listed, table, zone_aliases, quests)
         if exalt is not None:
             donor_texts = donor_sources(data.donor_keys(exalt), listed, data.donor_access(exalt))
             check_source_column(donor_texts, (item for trio in trios for item in data.source_rows(trio)), data.donor_keys(exalt), earlier_source_columns(data.donor_keys(exalt), listed))  # (the Source column of every row of the shards and the runner-up tables)
@@ -2602,7 +2658,7 @@ def build(
             wearers.setdefault(key, []).append((trio.meta.slug, view.trio_name(trio.meta.trio)))
         caps = view.trio_caps(trio.meta.trio, trio.meta.level, rules_obj, tables_root)
         try:
-            page = view.trio_page(trio, book, caps, with_page, vecs, exalt, races, icons.of_item, no_melee, piercer, remote=remote, tables_root=tables_root, top=top)
+            page = view.trio_page(trio, book, caps, with_page, vecs, exalt, races, icons.of_item, no_melee, piercer, remote=remote, tables_root=tables_root, top=top, new=new)
         except ValueError as error:  # (an item the page can show has no page of its own: one line, naming the trio and the item)
             raise BuildError(str(error)) from None
         path = f"/trio/{trio.meta.slug}/"
@@ -2634,7 +2690,8 @@ def build(
             files[f"data/{trio.meta.slug}/{data.EXALT_NAME}"] = data.site_exalt_json(exalt, trio.meta.slug, table, credit).encode("utf-8")
     try:
         files[f"data/{data.ICONS_NAME}"] = data.site_icons_json(items, icons, credit).encode("utf-8")
-    except ValueError as error:
+        files[f"data/{newitems.SPOILERS_NAME}"] = newitems.spoilers_json(new, credit).encode("utf-8")
+    except (ValueError, newitems.NewItemsError) as error:
         raise BuildError(str(error)) from None
     if exalt is not None and exalt.trios:
         try:
@@ -2660,8 +2717,8 @@ def build(
         book=book,
         seal_legend=[(key, label, meaning) for key, (label, meaning) in content.SEALS.items()],
     )
-    revisions = revision_rows([key for key in sorted(shown) if key in manifest.items], manifest, with_page)  # the items the trio pages show, each linked to its own page where it has one (an item page carries its own credit)
-    eqlt_rows = eqlt_item_rows(sorted(key for key in manifest.eqlt if key in shown or key in with_page), manifest, with_page)
+    revisions = revision_rows([key for key in sorted(shown) if key in manifest.items], manifest, with_page, new)  # the items the trio pages show, each linked to its own page where it has one (an item page carries its own credit)
+    eqlt_rows = eqlt_item_rows(sorted(key for key in manifest.eqlt if key in shown or key in with_page), manifest, with_page, new)
     pages["sources/index.html"] = render(
         "sources.html.j2",
         "/sources/",
@@ -2690,6 +2747,7 @@ def build(
                 origin=manifest.eqlt[key][1] if key in manifest.eqlt else None,
                 own_icon=icons.of_item.get(key),
                 mobs=mobs.get(key),
+                new=key in new,
             )
             for key in keys
         ]
@@ -2776,6 +2834,7 @@ def build(
     )
     check_counter(pages, analytics_token)
     sizes.update({f"checked_{name}": count for name, count in engine_checked.items()})
+    sizes["new_items"] = len(new)
 
     # 4. write
     _write(out, files)
@@ -3052,6 +3111,7 @@ def main(argv: Sequence[str] | None = None, *, scopes: Mapping[str, Sequence[int
             f"(limit {LIMITS['effects_gzip'] // 1024} KB); {sizes['exalt_files']} trio files, the largest {_kb(sizes['largest_exalt'])} raw, {_kb(sizes['largest_exalt_gzip'])} gzip (limit {LIMITS['exalt_gzip'] // 1024} KB)"
         )
     print(f"list of the pictures of the items (fetched with an answer of the optimizer): {_kb(sizes['icons'])} raw (limit {LIMITS['icons'] // 1024} KB), {_kb(sizes['icons_gzip'])} gzip (limit {LIMITS['icons_gzip'] // 1024} KB)")
+    print(f"list of the new items ({sizes['new_items']:,}; fetched only with the spoiler filter on): {_kb(sizes['spoilers'])} raw (limit {LIMITS['spoilers'] // 1024} KB), {_kb(sizes['spoilers_gzip'])} gzip (limit {LIMITS['spoilers_gzip'] // 1024} KB)")
     print(f"first view with its data (first load + the largest shard): {_kb(sizes['first_view_gzip'])} gzip")
     print(f"files: {sizes['files']:,} (limit {LIMITS['files']:,}; Cloudflare Pages takes 20,000)")
     print(

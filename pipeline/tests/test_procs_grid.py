@@ -164,7 +164,7 @@ def test_a_build_with_no_weapon_weight_has_no_procs_in_its_rows(made):
 def test_the_shard_lists_the_procs_once_each_and_the_scenarios_point_at_them(made, tmp_path):
     root, tables, catalog, config, _ = made
     out = tmp_path / "out"
-    pc.run(SLUG, out, catalog=catalog, tables_root=tables, processes=1, races=("OGR",), roles=("melee",), tiers=(0, 4), robustness=False)
+    pc.run(SLUG, out, catalog=catalog, tables_root=tables, processes=1, races=("OGR",), roles=("melee",), tiers=(0, 4, 11), robustness=False)  # (+11: the tier of the default view in the live world)
     shard = json.loads((out / SLUG / "wiki-own.json").read_text(encoding="utf-8"))
     table = shard["procs"]
     assert set(table) == {"rows", "at"} and len(table["at"]) == len(shard["scenarios"])
@@ -183,7 +183,7 @@ def test_the_shard_lists_the_procs_once_each_and_the_scenarios_point_at_them(mad
 def test_a_whole_tiny_run_with_procs_writes_every_file_the_seals_and_the_runner_ups_included(made, tmp_path):
     root, tables, catalog, config, _ = made
     out = tmp_path / "out"
-    summary = pc.run(SLUG, out, catalog=catalog, tables_root=tables, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=(0, 4, 10))
+    summary = pc.run(SLUG, out, catalog=catalog, tables_root=tables, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=(0, 4, 10, 11))  # (+11: the tier of the default view in the live world)
     assert not summary.violations
     folder = out / SLUG
     for name in ("defaults.json", "robust.json", "wiki-own.json", "strict-own.json", "runnerups/tank.json"):

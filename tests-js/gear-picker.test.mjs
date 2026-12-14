@@ -658,3 +658,31 @@ describe("how many items match, when an arrow key asks for a list that is empty"
     expect(options().length).toBeGreaterThan(0);
   });
 });
+
+// ---- the spoiler filter ---------------------------------------------------------------------------------------------------------------
+
+describe("what the spoiler filter keeps out of the list", () => {
+  it("keeps out the items it hides, and fills the list from the others", () => {
+    const { input } = mount(ENTRIES, { hides: (key) => key === "w90013" });
+    type(input, "pauld");
+    expect(optionNames()).toEqual(["Larkspur Pauldrons"]);
+  });
+
+  it("asks about no item while the filter is not on: the search is the plain one, with its count", () => {
+    const hides = vi.fn(() => true);
+    const { input } = mount(ENTRIES, { hides, active: () => false });
+    type(input, "pauld");
+    expect(optionNames()).toEqual(["Pauldrons of the Vanguard", "Larkspur Pauldrons"]);
+    expect(hides).not.toHaveBeenCalled();
+  });
+
+  it("asks again when the filter is turned on while the page is open", () => {
+    let on = false;
+    const { input } = mount(ENTRIES, { hides: (key) => key === "w90013", active: () => on });
+    type(input, "pauld");
+    expect(optionNames()).toEqual(["Pauldrons of the Vanguard", "Larkspur Pauldrons"]);
+    on = true;
+    type(input, "pauldr");
+    expect(optionNames()).toEqual(["Larkspur Pauldrons"]);
+  });
+});

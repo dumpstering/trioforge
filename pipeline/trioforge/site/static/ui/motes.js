@@ -88,6 +88,7 @@ const split = (ident) => {
 
 export function createMotes(root, env) {
   const { records, listed, trio, level, view, onView, words, announce, fetchImpl, base, stallMs, bodyMs, track } = env;
+  const hides = typeof words?.spoil?.hides === "function" ? words.spoil.hides : () => false; // does the spoiler filter keep an item from being shown? (the page gives it in `words`; what is announced must not name such an item)
   const top = topOf(listed?.topTier); // (the highest tier of the world: 10 when the manifest says none)
   const topWords = top > MOTE_TOP ? `+${MOTE_TOP} or above` : `+${MOTE_TOP}`;
   const doc = env.doc ?? root.ownerDocument;
@@ -352,7 +353,7 @@ export function createMotes(root, env) {
     const lines = run.steps.length;
     if (lines === 0) return endWords(run);
     const how = lines === run.spent ? "" : ` in ${lines} ${plural(lines, "line", "lines")}`;
-    return `Spend your motes: ${run.spent} ${plural(run.spent, "mote", "motes")}${how} for ${session.about}. First: ${stepText(run.steps[0])}. ${endWords(run)}`.trim();
+    return `Spend your motes: ${run.spent} ${plural(run.spent, "mote", "motes")}${how} for ${session.about}. First: ${hides(run.steps[0].key) ? "a new item (hidden)" : stepText(run.steps[0])}. ${endWords(run)}`.trim();
   }
 
   /** Draw the run: the lines that are not yet drawn (the list is made again when it was another run's), the line about it and the end. */
@@ -369,7 +370,7 @@ export function createMotes(root, env) {
       if (moved !== "") facts.push(" ", el("span", { class: "owned-meta", text: moved }));
       facts.push(" ", el("span", { class: "owned-meta", text: `kit value ${whole(step.F.toNumber())}` }));
       if (step.spent !== step.index) facts.push(" ", el("span", { class: "owned-meta", text: `${step.spent} ${plural(step.spent, "mote", "motes")} so far` })); // (a run makes the motes differ from the lines)
-      list.append(el("li", {}, ...facts));
+      list.append(el("li", { "data-item": step.key, "data-where": words.slotLabel(step.place) }, ...facts));
     }
     about.textContent = `For ${session.about}: kit value now ${whole(run.walk.start.toNumber())}.`;
     about.hidden = false;

@@ -25,7 +25,7 @@ export const ANALYTICS_ORIGIN = `http://127.0.0.1:${ANALYTICS_PORT}`;
 export const ANALYTICS_TOKEN = "0123456789abcdef0123456789abcdef";
 
 // the fourth preview is the fixture made from a small catalog of its own (pipeline/tests/preview_catalog.py, TRIOFORGE_PREVIEW_CATALOG=1 for scripts/preview.mjs), so that the page of an item names who drops it:
-// only tests-e2e/item-creatures.spec.mjs uses it. It is always that generated fixture, whatever TRIOFORGE_RESULTS says (scripts/preview-plan.mjs: resultsChoice).
+// only tests-e2e/item-creatures.spec.mjs and tests-e2e/spoilers.spec.mjs use it (the catalog also tags some items as new, for the spoiler filter). It is always that generated fixture, whatever TRIOFORGE_RESULTS says (scripts/preview-plan.mjs: resultsChoice).
 const CATALOG_PORT = Number(process.env.TRIOFORGE_PREVIEW_CATALOG_PORT ?? PORT + 3);
 export const CATALOG_ORIGIN = `http://127.0.0.1:${CATALOG_PORT}`;
 

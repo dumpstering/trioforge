@@ -228,13 +228,13 @@ export const costOf = (from, to, arrival = from) => ({ exp: 2 ** to - 2 ** from,
  * optimizer. `view` is the view of the page, which a test may change with `setView` (the page code tells the section that it changed). The answer speaks through `spoken`, the gear
  * input through `said`. `pauseMs` is the answer's pause before it sends (the default is the section's own).
  */
-export function mountAnswer({ items = table(), engine = fakeEngine(), pauseMs, onUpdated = vi.fn(), reload = vi.fn(), level = 50, announce = true, onGear, top } = {}) {
+export function mountAnswer({ items = table(), engine = fakeEngine(), pauseMs, onUpdated = vi.fn(), reload = vi.fn(), level = 50, announce = true, onGear, top, spoil } = {}) {
   const root = mountPage('<p id="announce" class="sr-only" role="status" aria-live="polite"></p>');
   wake(root);
   root.dataset.level = String(level);
   const said = [];
   const spoken = [];
-  const gear = createGearInput(root, { items, trio: TRIO, doc: document, win: window, announce: (text) => said.push(text), ...(top === undefined ? {} : { top }) });
+  const gear = createGearInput(root, { items, trio: TRIO, doc: document, win: window, announce: (text) => said.push(text), ...(top === undefined ? {} : { top }), ...(spoil === undefined ? {} : { spoil }) });
   let view = { ...VIEW };
   const watchers = new Set();
   const answer = createUpgradeAnswer(root, {
@@ -247,7 +247,7 @@ export function mountAnswer({ items = table(), engine = fakeEngine(), pauseMs, o
       watchers.add(callback);
       return () => watchers.delete(callback);
     },
-    words: words(),
+    words: { ...words(), ...(spoil === undefined ? {} : { spoil }) }, // (`spoil`: the spoiler filter of the page, which the page code puts in the words it gives the section)
     clientPath: CLIENT_PATH,
     loadEngine: engine.loadEngine,
     ...(announce ? { announce: (text) => spoken.push(text) } : {}),

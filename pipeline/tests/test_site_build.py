@@ -64,7 +64,7 @@ LICENCE_SENTENCE = (
 #: WebAssembly carries the first 16 hex digits of the SHA-256 of its content, the scripts and the stylesheet esbuild's hash) and its data
 #: files in assets/engine/data/ (the item table and the bundles, with the first 16 hex digits of their SHA-256)
 HASHED_ASSET = (
-    r"(?:(?:site|app|boot|notfound|upgrade-input|shared-kit|weights|exalt|chunk)-[A-Z0-9]{8}\.(?:css|js)|[a-z0-9]+(?:-[a-z0-9]+)*-[A-Z0-9]{8}\.png|engine/(?:client|worker|kitvalue)-[A-Z0-9]{8}\.js|engine/highs-[A-Z0-9]{16}\.wasm"
+    r"(?:(?:site|app|boot|notfound|upgrade-input|shared-kit|weights|exalt|spoil-on|chunk)-[A-Z0-9]{8}\.(?:css|js)|[a-z0-9]+(?:-[a-z0-9]+)*-[A-Z0-9]{8}\.png|engine/(?:client|worker|kitvalue)-[A-Z0-9]{8}\.js|engine/highs-[A-Z0-9]{16}\.wasm"
     r"|engine/data/(?:items|[a-z]{3}-[a-z]{3}-[a-z]{3}-l[0-9]{1,3})-[A-Z0-9]{16}\.json)"
 )
 #: the optimizer's list of files: one fixed address, outside /assets/, so that it is asked for again on every visit
@@ -1515,7 +1515,7 @@ def gz(data_bytes: bytes) -> int:
 def test_the_page_budgets_hold(site):
     out, summary = site
     trio_html = (out / PAGES["trio"]).read_bytes()
-    assert len(trio_html) <= build.LIMITS["trio_html"] == 66 * 1024, len(trio_html)
+    assert len(trio_html) <= build.LIMITS["trio_html"] == 72 * 1024, len(trio_html)
     trio = page(out, PAGES["trio"])
     scripts = [out / s.get("src").lstrip("/") for s in trio.find_all("script")]
     sheets = [out / s.get("href").lstrip("/") for s in trio.find_all("link", rel="stylesheet")]
@@ -1526,7 +1526,7 @@ def test_the_page_budgets_hold(site):
     first_load_raw = sum(p.stat().st_size for p in scripts)
     assert first_load_raw <= 100 * 1024, first_load_raw
     lazy = [p for p in (out / "assets").glob("*.js") if p not in scripts and not p.name.startswith("notfound-")]  # (the script of the 404 page is the first load of that page, not code loaded on first use)
-    assert {p.name.split("-")[0] for p in lazy} == {"upgrade", "shared", "weights", "exalt", "chunk"}  # (the section's, the panel of a shared kit, the sliders', the effects', and what they share: how many chunks esbuild makes of that is its own)
+    assert {p.name.split("-")[0] for p in lazy} == {"upgrade", "shared", "weights", "exalt", "spoil", "chunk"}  # (the section's, the panel of a shared kit, the sliders', the effects', the spoiler filter's, and what they share: how many chunks esbuild makes of that is its own)
     for chunk in lazy:
         assert chunk.stat().st_size <= 100 * 1024, chunk.name
         assert gz(chunk.read_bytes()) <= 40 * 1024, chunk.name
@@ -1569,7 +1569,7 @@ def test_the_section_get_these_first_is_a_closed_summary_and_an_empty_container_
 def test_the_budget_check_reports_each_limit_that_is_broken():
     noise = random.Random(7)
     files = {
-        "trio/pal-mnk-ber/index.html": b"x" * (67 * 1024),
+        "trio/pal-mnk-ber/index.html": b"x" * (73 * 1024),
         "assets/app-AAAAAAAA.js": noise.randbytes(40 * 1024),  # incompressible: 40 KB gzip on the first load
         "assets/other-BBBBBBBB.js": noise.randbytes(70 * 1024),  # 110 KB of JavaScript in all
         "data/pal-mnk-ber/strict-own.json": b"{" + b" " * (241 * 1024) + b"}",  # over 240 KB raw (but tiny gzipped)
@@ -2605,7 +2605,7 @@ def test_license_data_has_the_attribution_and_the_licence_sentence_of_the_site()
 def test_every_data_file_carries_the_release_the_licence_and_the_attribution(site):
     out, _ = site
     files = sorted((out / "data").rglob("*.json"))
-    assert len(files) == 4 + 2 + 1 + 1  # four shards, two runner-up files (one for each build, every tier in it), the robust file, the list of the pictures of the items
+    assert len(files) == 4 + 2 + 1 + 1 + 1  # four shards, two runner-up files (one for each build, every tier in it), the robust file, the list of the pictures of the items, the list of the new items
     for path in files:
         document = json.loads(path.read_text(encoding="utf-8"))
         assert list(document)[:4] == ["v", "release", "license", "attribution"], path.name
@@ -3069,6 +3069,32 @@ def test_the_scopes_of_the_results_are_checked_trio_by_trio_against_those_named_
     assert build.check_scopes([results], {"pal-mnk-ber": (0, 4, 10)}) is None
     with pytest.raises(build.BuildError, match=r"pal-shd-ber is not a trio of the results"):  # a scope named for a trio that is not there is a mistake, not a pass
         build.check_scopes([results], {**FIXTURE_SCOPES, "pal-shd-ber": (0, 4, 10)})
+
+
+def test_an_indexable_build_holds_the_tier_of_the_default_view_to_the_default_tier_of_its_world(results):
+    """The default view opens at +4 in a world of ten tiers and at the top tier, +11, in a world of eleven. A trio whose scope is right but whose ``defaults.json`` was written for the other tier
+    (results of a writer that made +4 the default) would be served as pages that open at the wrong tier, so the scope check refuses it. The plan of Effects to exalt is held to the tier of
+    ``defaults.json`` by the reader of the file (``test_site_exalt``), so it follows."""
+    assert results.defaults.tier == 4
+    assert build.check_default_tier(results, 10) is None  # (a world of ten tiers: +4)
+    with pytest.raises(build.BuildError) as caught:
+        build.check_default_tier(results, 11)
+    message = str(caught.value)
+    assert message.startswith("pal-mnk-ber: defaults.json is for +4, but the default view of this world opens at +11"), message
+    assert "--noindex" in message and "precompute" in message and "\n" not in message
+    opened_at_top = dataclasses.replace(results, defaults=dataclasses.replace(results.defaults, tier=11))
+    with pytest.raises(build.BuildError, match=r"defaults\.json is for \+11, but the default view of this world opens at \+4"):
+        build.check_default_tier(opened_at_top, 10)  # (and the other way: a world of ten tiers does not open at +11)
+
+
+def test_the_scope_check_of_a_trio_of_the_grid_holds_its_default_view_to_its_world(results):
+    """A trio of the grid with the tiers of a full run (+0, +4, +10) and results whose default view is the other tier of the world is refused where the scope is checked; a sample that names its scope is not."""
+    grid_trio = dataclasses.replace(results, meta=dataclasses.replace(results.meta, slug="pal-shd-ber"))
+    assert build.check_scopes([grid_trio], None, 10) is None
+    stale = dataclasses.replace(grid_trio, defaults=dataclasses.replace(grid_trio.defaults, tier=11))
+    with pytest.raises(build.BuildError, match=r"^pal-shd-ber: defaults\.json is for \+11, but the default view of this world opens at \+4"):
+        build.check_scopes([stale], None, 10)
+    assert build.check_scopes([stale], {"pal-shd-ber": (0, 4, 10)}, 10) is None  # (a sample names its scope: a fixture of a world of its own, held to its rows by check_defaults)
 
 
 def test_an_indexable_build_refuses_a_trio_with_other_tiers_than_a_full_run_of_it_and_a_preview_takes_any(tmp_path):
@@ -4877,14 +4903,14 @@ def test_the_page_script_loads_the_upgrade_chunk_by_a_dynamic_import_and_imports
     # no chunk shared by the page script and the section: the files under assets/ are the page's, its stylesheet, the section's, the code of a shared kit (a chunk of its own, which the
     # section loads by a dynamic import), the sliders' (a chunk of its own as well) and the modules that those share (the chunks that esbuild makes of them), and the optimizer's folder
     names = sorted({p.name.split("-")[0] for p in (out / "assets").iterdir() if p.is_file() and p.suffix != ".png"})  # (the pictures of the theme are PNGs beside the stylesheet)
-    assert names == ["app", "boot", "chunk", "exalt", "notfound", "shared", "site", "upgrade", "weights"]  # (notfound: the 404 page's own script, a bundle that shares nothing with the page script)
+    assert names == ["app", "boot", "chunk", "exalt", "notfound", "shared", "site", "spoil", "upgrade", "weights"]  # (notfound: the 404 page's own script, a bundle that shares nothing with the page script)
     chunk = chunks[0].read_text(encoding="utf-8")
     assert "initUpgrade" in chunk and "createGearInput" in chunk and "createGearInput" not in app
 
 
 def test_what_the_section_adds_is_counted_apart_from_the_first_load(site):
     out, summary = site
-    lazy = [p.read_bytes() for p in sorted((out / "assets").glob("*.js")) if p.name.split("-")[0] in ("upgrade", "shared", "weights", "exalt", "chunk")]
+    lazy = [p.read_bytes() for p in sorted((out / "assets").glob("*.js")) if p.name.split("-")[0] in ("upgrade", "shared", "weights", "exalt", "spoil", "chunk")]
     assert len(lazy) == len(list((out / "assets").glob("*.js"))) - 3  # (every script but the page script, the boot script and the 404 page's own script is loaded on first use)
     assert summary.sizes["lazy_js"] == sum(len(c) for c in lazy) and summary.sizes["lazy_js_gzip"] == sum(gz(c) for c in lazy)  # (all the code loaded on first use: the sum of its chunks)
     app = next((out / "assets").glob("app-*.js")).read_bytes()

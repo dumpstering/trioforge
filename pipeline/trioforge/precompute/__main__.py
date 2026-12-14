@@ -2,7 +2,7 @@
 
 ``--tiers`` (a comma-separated list) is the **scope** of the run: the tiers that are precomputed. The default is +0, +4 and +10 (and +11 as well, in a world whose
 rules give an item a top tier of 11) and, for the milestone trio pal-mnk-ber, every tier (0 to the top of the world); the other tiers of a trio of the grid are solved in the browser, or by the service. The scope must have
-tier 4, the tier of the default view (a run without it is refused), and an indexable site is built only from the scope above: a run of other
+the tier of the default view of its world (+4, or +11 in a world whose top tier is 11; a run without it is refused), and an indexable site is built only from the scope above: a run of other
 tiers makes a preview. A run that has all of its scope is a full grid, not a partial one. ``--races``, ``--roles``, ``--evidence`` and
 ``--buffs`` (comma-separated lists) narrow the grid for a quick look or a test, and so does ``--limit``: the result files are then marked
 ``partial``, and are good for nothing but a look (a site built from them has only those races and roles, and an indexable build refuses them).
@@ -113,7 +113,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--tiers", type=_list(_whole),
         help="the scope of the run, the tiers to precompute, e.g. 0,4,10 (default: 0,4,10, with the top tier added where the world has one above 10, +11; every tier, 0 to the top, for pal-mnk-ber); it must "
-        "include 4, and only the default scope makes a site that is not a preview. A run that has all of its scope is not partial",
+        "include the tier of the default view of its world (+4, or +11 where the top tier of the world is 11; a run without it is refused), and only the default scope makes a site that is not a preview. A run that has all of its scope is not partial",
     )
     parser.add_argument("--evidence", type=_list(str.lower), help="narrow the grid to these evidence levels: strict, wiki (a partial run)")
     parser.add_argument("--buffs", type=_list(str.lower), help="narrow the grid to these buff sets: own, group (a partial run)")

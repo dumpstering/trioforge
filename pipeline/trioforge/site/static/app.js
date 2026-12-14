@@ -4,6 +4,7 @@ import { kit, loadedAddress } from "./first.js";
 import { addCounter } from "./counter.js";
 import { initPicker } from "./picker.js";
 import { bindThemeToggle, getStorage } from "./theme.js";
+import { initSpoil } from "./spoil.js";
 import { initTrio } from "./trio.js";
 
 /**
@@ -25,8 +26,9 @@ function keepHistory(doc) {
 function start() {
   bindThemeToggle(document, getStorage(window));
   keepHistory(document);
+  const spoil = initSpoil({ document, window }); // (the switch of the spoiler filter, and what it hides on this page: first, so that the rows the page draws are sorted as they come)
   const page = document.getElementById("main")?.dataset.page;
-  if (page === "trio") initTrio({ document, window, fetch: window.fetch.bind(window), kit, exaltAhead: true });
+  if (page === "trio") initTrio({ document, window, fetch: window.fetch.bind(window), kit, exaltAhead: true, spoil });
   if (page === "home") initPicker(document);
   // last: a page whose script failed before this is not counted, and a page that was opened from a kit link never is (counter.js has the rules)
   addCounter({ document, window, kit, loaded: loadedAddress, trustedTypes: window.trustedTypes });

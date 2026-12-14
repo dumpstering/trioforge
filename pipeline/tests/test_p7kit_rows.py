@@ -166,6 +166,36 @@ def test_a_stat_past_its_cap_shows_nothing_lost_and_the_reason():
     assert text.endswith("No close alternative.")
 
 
+def test_a_stat_past_its_cap_says_so_beside_the_heroic_points_of_the_same_stat_that_are_worth_something():
+    vec = Vec({"STA": 40})
+    vec.heroic = {"STA": 2}
+    text = view.why_text(place(("HEROIC_STA", 35.0, None), ("STA", 0.0, "stat-cap")), vec, [])
+    assert text.startswith("Lost without it: Heroic STA +2: 35. Worth nothing here: STA +40 (past the stat cap).")
+    assert "not valued in this view" not in text
+
+
+def test_heroic_points_that_a_whole_number_hides_say_that_they_are_too_small_for_the_next_point():
+    vec = Vec({})
+    vec.heroic = {"AGI": 2}
+    text = view.why_text(place(("HEROIC_AGI", 0.0, "step")), vec, [])
+    assert text.startswith("Worth nothing here: Heroic AGI +2 (too small to reach the next whole point).")
+    assert "not valued in this view" not in text
+
+
+def test_the_rules_behind_the_stats_of_a_trio_page_name_the_amplification_when_a_row_has_heroic_stats_and_not_otherwise(world):
+    """The item page names ``tier.amplification`` for a table with heroic rows; the trio page does the same for its rows, after the stat rule that the plain stats follow."""
+    assert [rule.id for rule in world.page.stat_rules] == list(view.STAT_RULES)  # (the frozen world: no row has a heroic stat)
+    live = content.load_rulebook(rules_module.RULES_PATH)
+
+    def with_heroic(key, tier):
+        return dataclasses.replace(world.vecs(key, tier), heroic={"STA": 2})
+
+    heroic = frozen.trio_page(world.results, live, world.caps, world.pages, with_heroic)
+    assert [rule.id for rule in heroic.stat_rules] == ["tier.stat_rule", "tier.amplification", *view.STAT_RULES[1:]]
+    plain = frozen.trio_page(world.results, live, world.caps, world.pages, world.vecs)
+    assert [rule.id for rule in plain.stat_rules] == list(view.STAT_RULES)  # (a live rulebook alone changes nothing: the rows have to carry the stats)
+
+
 def test_the_next_best_item_is_the_runner_up_for_the_slot(world):
     d = world.results.defaults
     runners = world.results.runnerups.view(d.race, d.role, d.tier)

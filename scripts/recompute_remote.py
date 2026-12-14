@@ -368,7 +368,7 @@ def verify(args: argparse.Namespace, say: Callable[[str], None]) -> int:
 
 def _inputs(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--trios", required=True, help="all, a slice of the list of 560 such as 0-255 (both ends in it), or slugs joined by commas such as war-clr-pal,war-clr-rng")
-    parser.add_argument("--tiers", help="the scope of the run, such as 0,4,10,11 (it must have 4); not given: the scope of the world of the rules (0, 4, 10 and the top tier for a trio of the grid, every tier for pal-mnk-ber)")
+    parser.add_argument("--tiers", help="the scope of the run, such as 0,4,10,11 (it must have 4, and 11 as well in the live world: the tier of its default view); not given: the scope of the world of the rules (0, 4, 10 and the top tier for a trio of the grid, every tier for pal-mnk-ber)")
     parser.add_argument("--evidence", default="wiki", help="wiki (the default); strict is refused, it needs the private seen flags")
 
 

@@ -123,6 +123,8 @@ const NOT_LOADED_EXALT = "Couldn't load the effects. Reload the page to try agai
 /** The two files of the section Effects to exalt, as the page names them: the shared one and the trio's (the section only fetches an address of this form). */
 const EXALT_FILES = /^\/data\/(?:[a-z]{3}-[a-z]{3}-[a-z]{3}\/)?(?:effects|exalt)\.json$/;
 const NO_KIT = Object.freeze({ payload: null, source: null, cleared: false });
+/** What the sections are given of the spoiler filter when the page has none (the tests that start a page without it): nothing is hidden. */
+const NO_SPOIL = Object.freeze({ hides: () => false, reveal: () => {}, active: () => false });
 /** Where the pages of the items are. The build writes it as the `data-items` of the page when every item the page can show has a page, and the names the code paints are links only then. */
 const ITEM_BASE = "/item/";
 /** What the key of an item may be in an address: the one pattern of an item key (data.py: KEY_PATTERN, which the reader of the results and the build use as well), so that nothing a data file holds can steer a link elsewhere. */
@@ -168,6 +170,19 @@ class DataUpdated extends Error {
 class WeightsNotLoaded extends Error {}
 
 const field = (parent, name) => parent.querySelector('[data-f="' + name + '"]');
+
+/**
+ * Say which items an element names, for the spoiler filter (spoil.js reads it: `data-item`, the element that has the placeholder when the item is new, and `data-item-row` for a row of Wear this): the keys, with
+ * a space between, and none (an empty place, an item with no key) takes the mark off. Whatever the code draws about an item says so, new or not: the code that draws never reads the list of the new items.
+ */
+function markItem(node, ...keys) {
+  if (node) node.setAttribute("data-item", keys.filter((key) => typeof key === "string" && key !== "").join(" "));
+}
+
+/** The row of a kit names an item: its name, deity, source, stats and worn haste are hidden with it (the stylesheet knows which parts), and the placeholder stands before the name. */
+function markRow(row, key) {
+  row.setAttribute("data-item-row", key);
+}
 
 /** The line about the backstab for the piercing weapons a kit holds in the places that count: `found` is [name, place] for each, in the order of `BACKSTAB_PLACES`. */
 function backstabWords(found) {
@@ -271,6 +286,7 @@ export function initTrio(env = {}) {
     env.loadWeights ?? (() => import("./ui/weights.js")),
     env.loadExalt ?? (() => import("./ui/exalt.js")),
   );
+  app.spoil = env.spoil ?? NO_SPOIL; // the spoiler filter of the page (static/spoil.js): the sections ask it whether an item is kept from being shown, for what they announce, and tell it of an item the visitor named
   app.exaltAhead = env.exaltAhead === true; // the page's own script asks for the section's code and files to be loaded once the page has shown (tests of the older kind do not)
   app.start();
   return app;
@@ -288,6 +304,7 @@ class TrioApp {
     this.kit = kit; // the kit link that came in the address: {payload, source, cleared} (first.js took it out)
     this.loadWeights = loadWeights; // gives the module of the sliders and of the answers for the settings no shard has (tests give another)
     this.loadExalt = loadExalt; // gives the module of the section Effects to exalt (tests give another)
+    this.spoil = NO_SPOIL;
     this.exalt = null; // what the module made of the section, once it was loaded
     this.wakingExalt = false;
     this.exaltAhead = false;
@@ -338,7 +355,7 @@ class TrioApp {
     this.focusAfterRetry = false; // a retry that works moves the focus to the answer, since the button goes away
     this.rows = [...root.querySelectorAll("#kit-body tr")];
     // what the page was built with in the panel of each row (the stats and the why line of the default view), kept to be put back when the view comes back to it
-    this.bakedKit = this.rows.map((row) => ({ stats: field(row, "stats")?.textContent ?? "", why: field(row, "why")?.textContent ?? null }));
+    this.bakedKit = this.rows.map((row) => ({ stats: field(row, "stats")?.textContent ?? "", why: field(row, "why")?.textContent ?? null, whyKeys: field(row, "why")?.getAttribute("data-new") ?? "" }));
     this.statIndex = new Map(); // item key -> {tier: text of its stats}, from every shard that was loaded: the stats of an item the optimizer's answer names
     this.places = null; // the picture of each of the 22 places (names or null: the pouch in a held place), from the first shard that has them: what a row shows for an item with no picture of its own
     this.openRows = new Set(); // the rows whose panel (stats and why) is open
@@ -717,6 +734,7 @@ class TrioApp {
               roleLabel: (code) => this.roleLabel(code),
               tierLabel,
               itemHref: (key) => this.itemHref(key),
+              spoil: this.spoil,
             },
             announce: (text) => this.announce(text),
             onUpdated: () => this.dataUpdated(),
@@ -911,6 +929,7 @@ class TrioApp {
         const kept = baked && item ? this.bakedKit[index].why : null;
         why.textContent = kept ?? "";
         why.hidden = kept === null || kept === "";
+        markItem(why, ...(kept === null ? [] : this.bakedKit[index].whyKeys.split(" "))); // (the line names the next best item as well: the keys of the new ones among them are what the page was made with)
       }
       panel.hidden = !item; // (a place left empty has nothing to open)
       if (item) this.labelToggle(index, item.name, baked && why !== null && !why.hidden);
@@ -1024,6 +1043,7 @@ class TrioApp {
               raceName: (code) => this.raceName(code),
               viewText: () => this.viewText(),
               setupText: (code) => this.setupPhrase(code),
+              spoil: this.spoil,
             },
           });
           // handed over: the section has its own handlers now. A start that fails leaves these where they are, so that a file given afterwards is still kept for the next use
@@ -1803,6 +1823,8 @@ class TrioApp {
   /** A row of the section: the item's name (a link where the kit rows link it), 2x when the roles that wear it wear two, what it needs and which roles lack it, then its slot and how it is had, in the words of the kit rows. */
   commonRow({ item, place, copies, missing }, tier, make) {
     const li = make("li");
+    markItem(li, item.key);
+    li.setAttribute("data-where", this.slotLabel(place));
     const href = this.itemHref(item.key);
     const name = make(href === null ? "span" : "a", item.name, href === null ? "common-name" : undefined);
     if (href !== null) name.setAttribute("href", href);
@@ -1959,6 +1981,7 @@ class TrioApp {
         setField(row, "deity", "");
         for (const name of ["tier", "arrival", "source"]) setField(row, name, DASH);
         setField(row, "reach", "");
+        markRow(row, "");
       } else {
         setName(row, item.name, this.itemHref(item.key));
         setField(row, "deity", deityText(item.deity));
@@ -1966,6 +1989,7 @@ class TrioApp {
         setField(row, "arrival", arrivalText(item.arrival));
         setField(row, "reach", reachText(item.arrival, scenario.tier));
         setField(row, "source", item.source);
+        markRow(row, item.key);
       }
       const deity = field(row, "deity");
       if (deity) deity.hidden = !(item && item.deity.length > 0);
@@ -2001,9 +2025,13 @@ class TrioApp {
     const marked = this.root.dataset.piercing;
     if (marked === undefined) return;
     let found = [];
+    const keys = []; // (the keys of the weapons the line names, for the spoiler filter: the line is hidden, whole, while one of them is a new item that is not shown)
     if (kit === null) {
       const held = new Set(marked.split(" ").filter(Boolean).map(Number));
       found = BACKSTAB_PLACES.filter(([index]) => held.has(index)).map(([index, place]) => [field(this.rows[index], "name")?.textContent ?? "", place]);
+      for (const [index] of BACKSTAB_PLACES) {
+        if (held.has(index)) keys.push(...(this.rows[index].getAttribute("data-new-row") ?? "").split(" ")); // (the mark is the row's: the build writes it on the row, not on the name)
+      }
     } else {
       for (const [index, place] of BACKSTAB_PLACES) {
         const item = kit[index] ?? null;
@@ -2012,7 +2040,10 @@ class TrioApp {
           found = null;
           break;
         }
-        if (item.pierce) found.push([item.name, place]);
+        if (item.pierce) {
+          found.push([item.name, place]);
+          keys.push(item.key);
+        }
       }
     }
     let line = this.doc.getElementById("backstab"); // (made here, for a trio with a Rogue)
@@ -2028,6 +2059,7 @@ class TrioApp {
     }
     const words = backstabWords(found);
     if (line.textContent !== words) line.textContent = words;
+    markItem(line, ...keys);
     line.hidden = false;
   }
 
@@ -2117,7 +2149,7 @@ class TrioApp {
    * The range line and the note of the bow setup. They are not in the markup of a page whose first answer is not the bow's (the markup pays for the controls of the setup and for nothing else, and a trio
    * page has little room), so they are made the first time the bow setup is shown, with the same words as the generator's (view.py BOW_NOTE), and are out of sight in any other setup.
    */
-  paintBow(show, name) {
+  paintBow(show, name, key) {
     let row = this.q(".bow-line");
     let note = this.q(".bow-note");
     const list = this.q("#weapons dl.pairs");
@@ -2147,7 +2179,10 @@ class TrioApp {
     }
     if (row) {
       row.hidden = !show;
-      if (show) row.lastElementChild.textContent = name; // (the value of the line: the line is made here or baked with the value last)
+      if (show) {
+        row.lastElementChild.textContent = name; // (the value of the line: the line is made here or baked with the value last)
+        markItem(row.lastElementChild, key);
+      }
     }
     if (note) note.hidden = !show;
   }
@@ -2158,8 +2193,10 @@ class TrioApp {
     setField(this.root, "w-setup", this.setupLabel(s.setup));
     setField(this.root, "w-haste", s.hasteAssumed + "%");
     setField(this.root, "w-main", main ? main.name : "Empty");
+    markItem(field(this.root, "w-main"), main?.key);
     setField(this.root, "w-off", off ? off.name : "Empty");
-    this.paintBow(s.setup === "ranged", range ? range.name : "Empty");
+    markItem(field(this.root, "w-off"), off?.key);
+    this.paintBow(s.setup === "ranged", range ? range.name : "Empty", range?.key);
     const list = this.q("#w-others");
     if (!list) return;
     list.replaceChildren();
@@ -2172,6 +2209,7 @@ class TrioApp {
       const pair = setup === "ranged" ? (r ? r.name : "nothing") + " with " + hands : hands; // (the bow, and the hands as for the others)
       const li = this.doc.createElement("li");
       li.textContent = this.setupLabel(setup) + ": " + pair + " (" + fmtSigned(displayInt(other.value - s.value)) + ")";
+      markItem(li, m?.key, o?.key, ...(setup === "ranged" ? [r?.key] : []));
       list.append(li);
     }
     const box = this.q("#other-setups");
@@ -2294,6 +2332,7 @@ class TrioApp {
       for (const [itemIndex, delta] of swaps) {
         const item = data.items[itemIndex];
         const li = this.doc.createElement("li");
+        markItem(li, item.key);
         li.append(this.span("r-name", item.name), this.doc.createTextNode(" "), this.span("r-delta", fmtSigned(displayInt(delta))));
         if (item.deity.length > 0) li.append(this.doc.createTextNode(" "), this.span("r-deity", deityText(item.deity), "deity"));
         list.append(li);
@@ -2345,6 +2384,7 @@ class TrioApp {
         const item = scenario.kit[index];
         const li = this.doc.createElement("li");
         li.textContent = this.slotLabel(index) + ": " + (item ? item.name : "empty") + " " + EN_DASH + " " + label;
+        markItem(li, item?.key);
         list.append(li);
       }
       list.hidden = depending.length === 0;

@@ -22,7 +22,7 @@ from trioforge.site import data
 BOW = make_item("w9101", "Test Bow Alpha", ["RANGE"], classes=["RNG"], weapon=weapon("Archery", 12, 40), weight=3.0)  # a wiki item: seen in no game here
 SHIELD_FOR_ALL = make_item("w9201", "Test Shield Omega", ["SECONDARY"], stats={"AC": 5, "STA": 3}, item_type="Shield", weight=2.0)  # a shield every class can wear: the casting builds have both setups
 SEEN = {"w9001", "w9003", "w9006", "w9011", "w9013"}  # strict by their seen flag: a helm, a ring, a chest and two weapons; no bow among them
-TIERS = (0, 4)
+TIERS = (0, 4, 11)  # (the checkout's world has eleven tiers: a run has the tier of its default view, +11)
 
 
 def run(tmp_path, trio, *, items=CATALOG, seen=None, **options):

@@ -628,6 +628,8 @@ class KitRow:
     stats: str = ""  # the stats of the item at the tier shown (:func:`item_stat_text`); empty for an empty place or when the page was given no figures
     why: str = ""  # what each of its stats is worth in this kit, and the next best item for the place (:func:`why_text`); empty when the results have none
     haste: str = ""  # the worn haste of the item at the tier shown, as the chip beside its name says it (:func:`haste_chip`); empty for an item with none, an empty place, or a page given no figures
+    new: str = ""  # the key of the item when it is a new item (the spoiler filter hides what names or describes it), else empty
+    why_new: str = ""  # the keys of the new items that the why line names: the row's own item and the next best one (it names that one), with a space between, or empty
 
 
 @dataclass(frozen=True)
@@ -663,6 +665,7 @@ class Swap:
     name: str
     delta: str
     deity: str
+    new: str = ""  # the key of the item when it is a new item, else empty
 
 
 @dataclass(frozen=True)
@@ -785,6 +788,11 @@ class TrioPage:
     piercing: tuple[int, ...] | None = None  # for a trio with a Rogue: the places of the default kit that hold a piercing weapon (:data:`BACKSTAB_PLACES`), written as ``data-piercing`` for the line about the backstab; None for any other trio
     stab_nomain: str = ""  # for a trio with a Rogue: the weapon setups whose main hand no piercing weapon can stand in, with spaces between (``data-nomain`` of the select: the requirement "main" can never be met under them)
     stab: str | None = None  # for a trio with a Rogue: the line under the select of the backstab weapon (:data:`STAB_HINT`) in the Weapons assumption, and the select is there; None for any other trio (a requirement for a piercer is the Rogue's)
+    w_main_new: str = ""  # the key of the item in the main hand, the off hand and the range when it is a new item, else empty (the spoiler filter: :func:`new_keys`)
+    w_off_new: str = ""
+    w_range_new: str = ""
+    w_others_new: tuple[str, ...] = ()  # for each line of ``w_others``, the keys of the new items it names (space between, empty for none)
+    robust_new: tuple[str, ...] = ()  # the same for each line of ``robust_items``
 
 
 def rule_ref(book: RuleBook, rule_id: str) -> RuleRef:
@@ -854,6 +862,8 @@ WHY_REASON_TEXT = {
     "haste-cap": "past the haste cap",
     "haste-covered": "another piece gives as much haste",
     "ac-softcap": "past the AC softcap, where it adds nothing at this role's weights",
+    "stat-cap": "past the stat cap",
+    "step": "too small to reach the next whole point",
 }
 WHY_NO_REASON = "not valued in this view"
 WHY_TOP = 3  # the losses a row names, the largest first
@@ -861,6 +871,13 @@ WHY_TOP = 3  # the losses a row names, the largest first
 #: the roles whose weights have a rule of their own besides ``roles.templates``: the Ranged role's is the Melee template with the factors of this rule
 ROLE_RULES = {"ranged": "roles.ranged_template"}
 STAT_RULES = ("tier.stat_rule", "haste.worn_per_tier", "regen.per_tier", "tier.weight_pct", "tier.weapon_damage_pct", "roles.templates")
+#: the rule of the heroic stats (the Amplification), which the rules of a table of stats name besides these where a row carries heroic stats, after the stat rule
+AMPLIFICATION_RULE = "tier.amplification"
+
+
+def stat_rule_ids(heroic: bool) -> tuple[str, ...]:
+    """The rules the stats of the rows of Wear this follow (:data:`STAT_RULES`), with the Amplification after the stat rule when a row has heroic stats, as the page of an item names it for its table."""
+    return (STAT_RULES[0], AMPLIFICATION_RULE, *STAT_RULES[1:]) if heroic else STAT_RULES
 
 
 def _figure(term: str, amount: int) -> str:
@@ -941,12 +958,20 @@ def haste_notes(name: str, percent: int, cap: int, bonus: int, *, ticked: bool =
 
 
 def _term_figure(term: str, vec: Any) -> str:
-    """How a term of the why is named: the stat with its figure at the tier, or the weapon's damage and delay."""
+    """How a term of the why is named: the stat with its figure at the tier (a heroic term as the row of the item says it: ``Heroic STR +4``), or the weapon's damage and delay."""
+    if term.startswith("HEROIC_"):
+        key = term.removeprefix("HEROIC_")
+        return f"Heroic {_figure(key, vec.heroic.get(key, 0))}"
     if term == "DAMAGE":
         return f"Damage {fmt_int(vec.weapon.dmg)}/{fmt_int(vec.weapon.delay)}"
     if term == "HASTE":
         return _figure(term, vec.haste)
     return _figure(term, vec.sv.get(term, 0) if term in _RESIST_ORDER else vec.stats.get(term, 0))
+
+
+def next_best(swaps: Sequence[data.Swap]) -> data.Swap | None:
+    """The next best item for a place, the one the why line names: the first runner-up that anyone can wear (it needs no deity), or None."""
+    return next((swap for swap in swaps if swap.item.deity is None), None)
 
 
 def why_text(place: data.WhyPlace, vec: Any, swaps: Sequence[data.Swap] = ()) -> str:
@@ -965,7 +990,7 @@ def why_text(place: data.WhyPlace, vec: Any, swaps: Sequence[data.Swap] = ()) ->
     if costs:
         worst = costs[-1]
         sentences.append(f"Costs: {_term_figure(worst.stat, vec)} takes {_under_one(-worst.loss)} off.")
-    better = next((swap for swap in swaps if swap.item.deity is None), None)
+    better = next_best(swaps)
     sentences.append(f"Next best: {better.item.name}, {_less(better.delta)}." if better is not None else "No close alternative.")
     return " ".join(sentences)
 
@@ -1003,9 +1028,23 @@ def tier_vecs(records: Mapping[str, Mapping[str, Any]], defaults: Mapping[str, A
     return vec
 
 
+def _carries_heroic(scenario: data.Scenario, vecs: Callable[[str, int], Any] | None) -> bool:
+    """Whether a row of the kit has heroic stats at the tier of the scenario (an item at the top tier of a world that has the Amplification)."""
+    return vecs is not None and any(any(vecs(item.key, scenario.tier).heroic.values()) for item in scenario.kit if item is not None)
+
+
+def new_keys(new: Collection[str], *items: Any) -> str:
+    """The keys, among those of ``items`` (items of a shard or None for an empty place), that are in ``new`` (the keys of the new items, for the spoiler filter): each once, in the order given, with a space between; empty for none."""
+    found: list[str] = []
+    for item in items:
+        if item is not None and item.key in new and item.key not in found:
+            found.append(item.key)
+    return " ".join(found)
+
+
 def kit_rows(
     scenario: data.Scenario, pages: Collection[str] | None = None, vecs: Callable[[str, int], Any] | None = None, why: data.Why | None = None,
-    runner_view: data.RunnerUpView | None = None, icons: Mapping[str, str] | None = None,
+    runner_view: data.RunnerUpView | None = None, icons: Mapping[str, str] | None = None, new: Collection[str] = (),
 ) -> tuple[KitRow, ...]:
     """The 22 rows of "Wear this". ``pages`` are the keys of the items that have a page of their own (:func:`trioforge.site.build.item_page_keys`): the name of such an item links to
     its page, and that of any other (a disputed or a hidden item has no page) stays plain text, as it does when no pages are given.
@@ -1016,7 +1055,9 @@ def kit_rows(
     ``icons`` (an item's key to the picture of what it is: :func:`trioforge.site.art.own_icon`) gives a row the picture of its item (:func:`trioforge.site.art.row_icon`): in a worn place the item's own,
     else the place's, and never a picture of the held things (which stay on a held row); in the main hand, the off hand and the range the item's own and else the pouch; in an any row the item's own, else the
     pouch if it fits a held place, else what its page heading shows; an empty row has the picture of its place (none for a held one). Given no ``icons``, no item has a picture of its own known: a row with an
-    item has the place's (the pouch in a held place that it fits) and an empty row its place's."""
+    item has the place's (the pouch in a held place that it fits) and an empty row its place's.
+
+    ``new`` are the keys of the new items (:func:`trioforge.site.newitems.new_items`): the row of one carries its key (``new``), and the template marks what names or describes the item."""
     rows = []
     for index, (label, group, item) in enumerate(zip(SLOT_LABELS, data.SLOT_INSTANCES, scenario.kit, strict=True)):
         icon = art.slot_icon(group)
@@ -1041,6 +1082,8 @@ def kit_rows(
                 stats=item_stat_text(vec) if vec is not None else "",
                 haste=haste_chip(vec) if vec is not None else "",
                 why=why_text(place, vec, swaps) if vec is not None and place is not None else "",
+                new=new_keys(new, item),
+                why_new=new_keys(new, item, next_best(swaps).item if why is not None and next_best(swaps) is not None else None),
             )
         )
     return tuple(rows)
@@ -1089,8 +1132,10 @@ def _range_name(scenario: data.Scenario) -> str:
     return item.name if item else "Empty"
 
 
-def other_setups(shard: data.Shard, scenario: data.Scenario) -> tuple[str, ...]:
+def other_setup_lines(shard: data.Shard, scenario: data.Scenario, new: Collection[str] = ()) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The lines of "Other weapon setups for this role" and, for each, the keys of the new items it names (empty for none)."""
     lines = []
+    keys = []
     for setup in shard.setups_for(scenario.role):
         if setup == scenario.setup:
             continue
@@ -1100,14 +1145,17 @@ def other_setups(shard: data.Shard, scenario: data.Scenario) -> tuple[str, ...]:
         pair = main.name if main else "nothing"
         if off is not None:
             pair += f" + {off.name}"
+        named = [main, off]
         if setup == "ranged":  # the bow setup's answer is the bow in the range place and, as for the others, the hands (stat sticks: an off-hand shield counts its armor class)
             bow = other.kit[data.SLOT_INSTANCES.index("RANGE")]
             pair = f"{bow.name if bow else 'nothing'} with {pair}"
+            named.append(bow)
         lines.append(f"{SETUP_LABELS[setup]}: {pair} ({fmt_signed(display_int(other.value - scenario.value))})")
-    return tuple(lines)
+        keys.append(new_keys(new, *named))
+    return tuple(lines), tuple(keys)
 
 
-def runner_rows(view: data.RunnerUpView | None) -> tuple[RunnerRow, ...]:
+def runner_rows(view: data.RunnerUpView | None, new: Collection[str] = ()) -> tuple[RunnerRow, ...]:
     rows = []
     for index, label in enumerate(SLOT_LABELS):
         swaps = view.slots[index] if view is not None else ()
@@ -1115,7 +1163,7 @@ def runner_rows(view: data.RunnerUpView | None) -> tuple[RunnerRow, ...]:
             RunnerRow(
                 label,
                 tuple(
-                    Swap(s.item.name, fmt_signed(display_int(s.delta)), deity_text(s.item.deity))
+                    Swap(s.item.name, fmt_signed(display_int(s.delta)), deity_text(s.item.deity), new_keys(new, s.item))
                     for s in swaps
                 ),
             )
@@ -1125,19 +1173,26 @@ def runner_rows(view: data.RunnerUpView | None) -> tuple[RunnerRow, ...]:
 
 def robust_text(labels: tuple[str, ...] | None, scenario: data.Scenario) -> tuple[str, tuple[str, ...]]:
     """The summary sentence and the list of picks that depend on an assumption."""
+    return robust_lines(labels, scenario)[:2]
+
+
+def robust_lines(labels: tuple[str, ...] | None, scenario: data.Scenario, new: Collection[str] = ()) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+    """:func:`robust_text` and, for each line of the list, the key of the new item it names (empty for none)."""
     if labels is None:
-        return ("", ())
+        return ("", (), ())
     depending = [(i, label) for i, label in enumerate(labels) if label != "robust"]
     held = len(labels) - len(depending)
     if not depending:
-        return (f"All {len(labels)} picks hold in every check.", ())
+        return (f"All {len(labels)} picks hold in every check.", (), ())
     verb = "depends" if len(depending) == 1 else "depend"
     summary = f"{held} of {len(labels)} picks hold in every check. The other {len(depending)} {verb} on an assumption:"
     items = []
+    keys = []
     for index, label in depending:
         item = scenario.kit[index]
         items.append(f"{SLOT_LABELS[index]}: {item.name if item else 'empty'} {EN_DASH} {label}")
-    return (summary, tuple(items))
+        keys.append(new_keys(new, item))
+    return (summary, tuple(items), tuple(keys))
 
 
 def robust_note(robust: data.Robust) -> str:
@@ -1149,8 +1204,9 @@ def robust_note(robust: data.Robust) -> str:
     return f"Robustness checks cover the default race at {named} only."
 
 
-def description(scenario: data.Scenario, name: str, level: int) -> str:
-    picks = [scenario.kit[i].name for i in _DESCRIPTION_SLOTS if scenario.kit[i] is not None]
+def description(scenario: data.Scenario, name: str, level: int, new: Collection[str] = ()) -> str:
+    """The description of a trio page names the items of a few places of its kit, but never a new item (the spoiler filter: the head of a page is read by a search engine, and no mark can hide it)."""
+    picks = [scenario.kit[i].name for i in _DESCRIPTION_SLOTS if scenario.kit[i] is not None and not new_keys(new, scenario.kit[i])]
     while True:
         if len(picks) > 1:
             named = ", ".join(picks[:-1]) + " and " + picks[-1]
@@ -1177,6 +1233,7 @@ def trio_page(
     *,
     tables_root: Path | str,
     top: int = rules_module.DEFAULT_TOP_TIER,
+    new: Collection[str] = (),
 ) -> TrioPage:
     """The trio page with its default answer baked in. ``top`` is the top tier of the world of the build (:func:`trioforge.rules.top_tier`), the tier the page calls the endgame. ``remote`` is a remote build (the kit is worked out by the kit service): the one line that says where a kit is worked out says so. The answer is the view ``defaults.json`` names: its role, tier,
     evidence level (the wiki level: no item is strict in a release) and buffs, the best race there and that race's best setup. The page words no evidence level and offers no
@@ -1199,7 +1256,9 @@ def trio_page(
     ``icons`` are the pictures of the items (an item's key to its asset: :func:`kit_rows`); the rows of the page given none have the pictures of their places.
 
     ``tables_root`` is the folder the races table (the starting stats and who can start the trio) is read from, laid out like the checkout (:func:`races_table`): a build gives the root of its own tables, the
-    one the caps of the trio come from (``caps``: :func:`trio_caps`), and reads no race of the checkout; it is required, so that a caller that forgets it fails and does not read the checkout."""
+    one the caps of the trio come from (``caps``: :func:`trio_caps`), and reads no race of the checkout; it is required, so that a caller that forgets it fails and does not read the checkout.
+
+    ``new`` are the keys of the new items (:func:`trioforge.site.newitems.new_items`, the keys that the item table has): every row, line and name that names or describes one carries its key, so that the spoiler filter can hide it."""
     meta = results.meta
     if pages is not None:
         unlinked = sorted(item.key for item in data.used_items(results) if item.key not in pages)
@@ -1253,7 +1312,8 @@ def trio_page(
     every = {s for level in results.shards.values() for r in level.roles for s in level.setups_for(r)}
     all_setups = [s for s in data.SETUPS if s in every]
     # the seals are baked in only if they were made for the view the page opens on
-    summary, items = robust_text(results.robust.labels_for(race, role, tier, setup, defaults.evidence, defaults.buffs), scenario)
+    summary, items, items_new = robust_lines(results.robust.labels_for(race, role, tier, setup, defaults.evidence, defaults.buffs), scenario, new)
+    others, others_new = other_setup_lines(shard, scenario, new)
     runner_view = results.runnerups.view(race, role, tier)
     if runner_view is not None and runner_view.setup != setup:
         runner_view = None  # runner-ups are for the role's best setup only
@@ -1263,7 +1323,7 @@ def trio_page(
         name=name,
         level=meta.level,
         title=f"{name} best gear, level {meta.level} · TrioForge",
-        description=description(scenario, name, meta.level),
+        description=description(scenario, name, meta.level, new),
         best_name=race_names[race],
         runner_up_name=race_names[defaults.runner_up],
         margin=fmt_signed(display_int(defaults.margin)),
@@ -1296,20 +1356,20 @@ def trio_page(
         assume_haste=haste_text(scenario.haste_assumed),
         summary_assumes=", ".join([SETUP_PHRASES[setup], *([STANCE_PHRASE] if stances[role] else []), BUFF_PHRASES[defaults.buffs]]),
         runnerups_assumes=f"{BUFF_PHRASES[defaults.buffs]}, the role's best weapon setup and the role's own weights",
-        rows=kit_rows(scenario, pages, vecs, defaults.why, runner_view, icons),
+        rows=kit_rows(scenario, pages, vecs, defaults.why, runner_view, icons, new),
         value=fmt_int(value),
         gain=fmt_signed(gain),
         totals=totals,
         w_setup=SETUP_LABELS[setup],
         w_main=_hand_names(scenario)[0],
         w_off=_hand_names(scenario)[1],
-        w_others=other_setups(shard, scenario),
+        w_others=others,
         w_range=_range_name(scenario),
         bow_note=BOW_NOTE,
         weapons_rule=rule_ref(book, "weapons.damage_weight"),
         bow_rule=rule_ref(book, "weapons.ranged_factor"),
         roles_rule=rule_ref(book, "roles.templates"),
-        runnerups=runner_rows(runner_view),
+        runnerups=runner_rows(runner_view, new),
         runnerups_available=runner_view is not None,
         runnerups_files=results.runnerups.roles(),  # the files the page may ask for: one for each role, with every tier of the run in it
         robust_summary=summary,
@@ -1328,7 +1388,7 @@ def trio_page(
         items_base=ITEM_BASE if pages is not None else "",
         kit_stats=vecs is not None,
         kit_why=vecs is not None and defaults.why is not None,
-        stat_rules=tuple(rule_ref(book, rule_id) for rule_id in STAT_RULES) if vecs is not None else (),
+        stat_rules=tuple(rule_ref(book, rule_id) for rule_id in stat_rule_ids(_carries_heroic(scenario, vecs))) if vecs is not None else (),
         exalt_files=(EXALT_EFFECTS, EXALT_TRIO.format(slug=meta.slug)) if exalt is not None and exalt.has(meta.slug) else None,
         race_cards=cards,
         race_intro=intro,
@@ -1349,6 +1409,11 @@ def trio_page(
         piercing=piercing_places(scenario, piercer) if piercer is not None and "ROG" in meta.trio else None,
         stab=(STAB_HINT_REMOTE if remote else STAB_HINT) if "ROG" in meta.trio else None,
         stab_nomain=" ".join(weapons_module.TWO_HANDER_MAIN_SETUPS) if "ROG" in meta.trio else "",
+        w_main_new=new_keys(new, scenario.kit[20]),
+        w_off_new=new_keys(new, scenario.kit[21]),
+        w_range_new=new_keys(new, scenario.kit[data.SLOT_INSTANCES.index("RANGE")]),
+        w_others_new=others_new,
+        robust_new=items_new,
     )
 
 
@@ -1472,6 +1537,7 @@ class ItemPage:
     icon: str | None = None  # the icon of what the item is (``art.own_icon``), else that of its slot (``art.item_icon``), drawn beside its name, or None when there is none
     origin_name: str | None = None  # the site the item's stats and drops were read from when it is not the wiki (EQ Legends Tools), and the address of the item's page there; both None otherwise
     origin_href: str | None = None
+    new: bool = False  # whether the item is a new item (the spoiler filter hides its name, stats, sources and credits on this page until the visitor shows them)
 
 
 def default_kit_keys(results: data.TrioResults) -> frozenset[str]:
@@ -1647,9 +1713,10 @@ def item_page(
     origin: str | None = None,
     own_icon: str | None = None,
     mobs: Mapping[str, Sequence[str]] | None = None,
+    new: bool = False,
 ) -> ItemPage:
     """The page of one item, from its record in the item table of the results (``defaults`` is the table's own; ``rules`` the rules object ``at_tier`` reads, ``book`` the rules as the
-    pages show them). ``wiki`` is the title and the revision of the wiki page the item was read from, ``wearers`` the ``(slug, name)`` of every trio whose default answer wears it. ``mobs`` is what the catalog says of the creatures that drop it, by zone (:func:`_sources`; none for a build without the catalog: the page then names the zones alone).
+    pages show them). ``wiki`` is the title and the revision of the wiki page the item was read from, ``wearers`` the ``(slug, name)`` of every trio whose default answer wears it. ``mobs`` is what the catalog says of the creatures that drop it, by zone (:func:`_sources`; none for a build without the catalog: the page then names the zones alone). ``new`` says that the item is a new item.
 
     The page credits the wiki page it was read from, and an item that has no wiki page (:func:`has_wiki_page`) has none to credit: ``wiki`` is None for it, and its page has no credit. The two
     go together, and a record and a ``wiki`` that do not are a ``ValueError`` that names the item: an item from the wiki must not lose its credit, and a credit must not name a page that is not there.
@@ -1693,4 +1760,5 @@ def item_page(
         icon=own_icon or art.item_icon(record["slots"]),
         origin_name=None if origin is None else EQLT_NAME,
         origin_href=None if origin is None else eqlt_item_url(origin),
+        new=new,
     )

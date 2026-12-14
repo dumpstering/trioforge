@@ -47,7 +47,7 @@ from engine_fixture import REPO, SLUG, catalog
 
 #: the level of the results: the live rules' ``level.current``
 LEVEL = 55
-#: the tier the default view of the narrow grid is at, and the views whose kits are compared: ``(role, setup, tier, evidence, buffs)`` of the Ogre (the default race of the grid)
+#: the tier the default view of the narrow grid is at (the run is asked for it: the live world opens its pages at +11, and this grid has no such tier), and the views whose kits are compared: ``(role, setup, tier, evidence, buffs)`` of the Ogre (the default race of the grid)
 DEFAULT_VIEW = ("tank", "dw", 4, "strict", "own")
 COMPARED_VIEWS = [
     DEFAULT_VIEW,
@@ -284,7 +284,7 @@ def make(out: Path, root: Path = REPO, *, processes: int = 1, variant: bool = Fa
     catalog_path.write_bytes(json.dumps(catalog_of(variant), sort_keys=True, separators=(",", ":")).encode("utf-8"))
     results = out / "results"
     summary = precompute.run(
-        SLUG, results, catalog=catalog_path, processes=processes, races=shard_fixture.RACES, roles=shard_fixture.ROLES, tiers=shard_fixture.TIERS, robustness=True, tables_root=root
+        SLUG, results, catalog=catalog_path, processes=processes, races=shard_fixture.RACES, roles=shard_fixture.ROLES, tiers=shard_fixture.TIERS, robustness=True, tables_root=root, view_tier=DEFAULT_VIEW[2]
     )
     if summary.violations:
         raise SystemExit("the precompute run on the invented catalog has violations: " + "; ".join(summary.violations))

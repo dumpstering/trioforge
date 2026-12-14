@@ -76,8 +76,9 @@ describe("a swap of Every slot that carries the mark of the service", () => {
     const t = await withSlots(FILE);
     finishSlots(t.engine.runs[1], { 1: [{ ident: "w80305@4", delta: 120 }, { ident: "w80307@4", delta: -3, belowHaste: true }] });
     await flush();
-    expect(itemOf(1, 0).outerHTML).toBe('<li><span class="swap-what">Corbel Cap +4</span> <span class="delta">+120</span></li>');
-    expect(itemOf(1, 1).outerHTML).toBe('<li><span class="swap-what">Sedge-woven Mantle +4</span> <span class="delta">−3</span></li>');
+    // (a swap names an item, and says so for the spoiler filter: its item and its place; the rest of the markup is as it was)
+    expect(itemOf(1, 0).outerHTML).toBe('<li data-item="w80305" data-where="Face"><span class="swap-what">Corbel Cap +4</span> <span class="delta">+120</span></li>');
+    expect(itemOf(1, 1).outerHTML).toBe('<li data-item="w80307" data-where="Face"><span class="swap-what">Sedge-woven Mantle +4</span> <span class="delta">−3</span></li>');
   });
 
   it("is a mark that is true or nothing: the protocol refuses a swap that says false, so the page never draws one", async () => {

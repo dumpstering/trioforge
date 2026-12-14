@@ -1,5 +1,5 @@
 {% extends "base.html.j2" %}
-{% from "base.html.j2" import seal, rule_seal, rule_links with context %}
+{% from "base.html.j2" import seal, rule_seal, rule_links, new_mark with context %}
 {#- The page of one item: what it is, its stats at every tier, where it comes from, the trios whose default answer wears it and the credit to the wiki page it was read from (an item that has no wiki page has none).
 Every text is the wiki's or the catalog's and is escaped as it is printed; none is ever marked safe. A table of tiers scrolls inside its own region on a narrow screen (the row headers stay
 in view), so the page itself is never wider than the window; the region is named by the caption of its table, so that it does not share the name of the section round it. The page loads the stylesheet, the boot script and the page script that every page loads, and nothing else. -#}
@@ -19,8 +19,8 @@ in view), so the page itself is never wider than the window; the region is named
 </div>
 {%- endmacro %}
 {% block main %}
-<main id="main" tabindex="-1" class="wrap item" data-page="item">
-<h1>{% if page.icon %}<span class="art art-{{ page.icon }}" aria-hidden="true"></span>{% endif %}{{ page.name }}</h1>
+<main id="main" tabindex="-1" class="wrap item" data-page="item"{% if page.new %} data-new-page="{{ page.key }}"{% endif %}>
+<h1>{% if page.icon %}<span class="art art-{{ page.icon }}" aria-hidden="true"></span>{% endif %}{% if page.new %}<span{{ new_mark(page.key) }}>{{ page.name }}</span>{% else %}{{ page.name }}{% endif %}</h1>
 <dl class="pairs">
 {% for fact in page.facts %}
 <div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div>

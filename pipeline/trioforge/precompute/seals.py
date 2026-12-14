@@ -4,7 +4,7 @@ A page answers with one kit, and the kit rests on judgment weights and on rules 
 the answer depends on them, and both are made here from the solver's robustness variants
 (:func:`trioforge.solver.robust.describe_perturbations`), solved exactly and without a time limit:
 
-* the **seal** of a slot (``robust.json``): for the default race, each role and the tiers +4 and +10, whether the item worn in
+* the **seal** of a slot (``robust.json``): for the default race, each role and the tiers +4 and +10 (and the tier of the default view of the world where it is another, +11), whether the item worn in
   a slot is the same under every variant. :func:`seal_hook` is the hook of :func:`trioforge.precompute.run`: it takes a
   :class:`trioforge.precompute.grid.RobustScenario`, solves the scenario and its variants with the module, and answers
   ``{place: "robust" or the label of the variant that changed the pick}`` for the 22 places of a kit. The module works in the 18

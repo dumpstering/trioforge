@@ -162,7 +162,9 @@ def parse_job_trios(text: str) -> list[str]:
 
 
 def parse_tiers(text: str) -> tuple[int, ...] | None:
-    """The scope of the run: None for none given (the batch's own scope), else the tiers in order. It must have +4, as the batch itself insists."""
+    """The scope of the run: None for none given (the batch's own scope), else the tiers in order. It must have +4. The batch itself insists on the tier of the default view of its world, which is +4 in a world of
+    ten tiers and the top tier, +11, in the live world, and it refuses a trio whose scope leaves it out. This module reads no rules (the first job installs nothing, and the loader of the rules needs a package that
+    is not installed there), so it cannot tell the world: a scope that has +4 and not +11 passes here and fails for every trio of a run in the live world, so give +11 there."""
     if not isinstance(text, str) or len(text) > MAX_TEXT:
         raise Refused("the tiers are too long")
     word = text.strip(" ")
@@ -177,7 +179,7 @@ def parse_tiers(text: str) -> tuple[int, ...] | None:
     if len(set(tiers)) != len(tiers) or any(tier > TIER_CEILING for tier in tiers):
         raise Refused(f"the tiers are different numbers from 0 to {TIER_CEILING}: not {_shown(word)}")
     if 4 not in tiers:
-        raise Refused("the tiers must include +4, the tier of the default view: the pages and the files of a trio are made at it")
+        raise Refused("the tiers must include +4, and +11 as well in the live world (the tier of the default view of its world): the default view of a trio, its pages and its seals are made at them")
     return tuple(sorted(tiers))
 
 

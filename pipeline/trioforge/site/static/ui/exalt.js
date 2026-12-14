@@ -376,10 +376,10 @@ export function initExalt(section, env) {
     return (typeof inKit?.name === "string" && inKit.name !== "" ? inKit.name : null) ?? exaltDoc.names?.[key] ?? donorInfo.get(key)?.name ?? key;
   }
 
-  /** A name, a link to the item's page where the page says it has one (`linked` is false for an item the files do not list as having a page). */
+  /** A name, a link to the item's page where the page says it has one (`linked` is false for an item the files do not list as having a page). It says which item it names (`data-item`: the spoiler filter hides the name of a new item). */
   function nameNode(key, text, linked = true) {
     const href = linked ? words.itemHref(key) : null;
-    return href ? el(doc, "a", { href, text }) : doc.createTextNode(text);
+    return href ? el(doc, "a", { href, text, "data-item": key }) : el(doc, "span", { text, "data-item": key });
   }
 
   /**
@@ -392,8 +392,12 @@ export function initExalt(section, env) {
     const others = found.texts.length - 1 + found.more;
     const href = others > 0 && donorInfo.get(key)?.page === true ? words.itemHref(key) : null;
     const more =
-      others === 0 ? null : href ? el(doc, "a", { class: "exalt-more", href, "aria-label": `+${others} more sources of ${name}, on its item page`, text: `+${others} more` }) : el(doc, "span", { class: "exalt-more", text: `+${others} more` });
-    return [el(doc, "span", { class: "exalt-from", text: found.texts[0] }), more];
+      others === 0
+        ? null
+        : href
+          ? el(doc, "a", { class: "exalt-more", href, "aria-label": `+${others} more sources of ${name}, on its item page`, text: `+${others} more`, "data-item-also": key })
+          : el(doc, "span", { class: "exalt-more", text: `+${others} more`, "data-item-also": key });
+    return [el(doc, "span", { class: "exalt-from", text: found.texts[0], "data-item-also": key }), more];
   }
 
   function accessNode(effect, key, kit) {
@@ -401,7 +405,7 @@ export function initExalt(section, env) {
     const info = donorInfo.get(key);
     const name = itemName(key, kit);
     const from = fromNodes(key, name);
-    return el(doc, "span", {}, nameNode(key, name, info?.page ?? false), " ", el(doc, "span", { class: "muted" }, el(doc, "span", { class: `exalt-dot ${dot}`, "aria-hidden": "true" }), text, from.length > 0 ? [" · ", from] : null));
+    return el(doc, "span", {}, nameNode(key, name, info?.page ?? false), " ", el(doc, "span", { class: "muted", "data-item-also": key }, el(doc, "span", { class: `exalt-dot ${dot}`, "aria-hidden": "true" }), text, from.length > 0 ? [" · ", from] : null));
   }
 
   /** The "unverified" mark of a row: a button that opens the reasons, for a keyboard and for a phone alike. */
@@ -526,7 +530,7 @@ export function initExalt(section, env) {
           { scope: "row" },
           el(doc, "span", { class: "exalt-slot", text: words.slotLabel(index) }),
           nameNode(row.h, itemName(row.h, kit), hostLinked(row.h, fromEquip)),
-          el(doc, "span", { class: "exalt-line", text: `usable by ${classWords(row.c)}` }),
+          el(doc, "span", { class: "exalt-line", text: `usable by ${classWords(row.c)}`, "data-item-also": row.h }),
         ),
         el(
           doc,
@@ -537,7 +541,7 @@ export function initExalt(section, env) {
           el(doc, "span", { class: "exalt-chip", text: KIND_ONE[row.k] }),
           marks,
           el(doc, "span", { class: "exalt-line" }, `(${notes.join("; ")})`),
-          el(doc, "span", { class: "exalt-line" }, donor ? ["From ", donor] : "It is already on this item."),
+          el(doc, "span", { class: "exalt-line", ...(donor ? { "data-item": row.d } : {}) }, donor ? ["From ", donor] : "It is already on this item."),
         ),
       );
     });
@@ -597,7 +601,7 @@ export function initExalt(section, env) {
       const tail = need ? `needs +${need}` : "no level needed";
       const name = itemName(key, kit);
       const from = fromNodes(key, name);
-      return el(doc, "li", {}, nameNode(key, name, donorInfo.get(key)?.page ?? false), `: `, el(doc, "span", { class: `exalt-dot ${dot}`, "aria-hidden": "true" }), from.length > 0 ? [text, " · ", from, `, ${tail}`] : `${text}, ${tail}`);
+      return el(doc, "li", { "data-item": key }, nameNode(key, name, donorInfo.get(key)?.page ?? false), `: `, el(doc, "span", { class: `exalt-dot ${dot}`, "aria-hidden": "true" }), from.length > 0 ? [text, " · ", from, `, ${tail}`] : `${text}, ${tail}`);
     });
     return [el(doc, "h4", { id: "exalt-donors-h", text: "Donor items to farm" }), el(doc, "ul", { id: "exalt-donors", class: "exalt-donors" }, ...items)];
   }
@@ -886,6 +890,7 @@ export function initExalt(section, env) {
     return { unit: el(doc, "span", { class: "exalt-where" }, "(", button, ")"), panel };
   }
 
+  /** A line under a place of Wear this is about two items, the donor it names and the item of that place (`row.h`): while either is a new item the visitor has not shown, the line is hidden. */
   function hintLine(row, effect, kit) {
     const need = SLOT_TIER[row.k];
     const [access] = accessOf(effect, row.d);
@@ -894,10 +899,10 @@ export function initExalt(section, env) {
     link.addEventListener("click", (event) => toPlan(event, effect));
     const found = sources.get(row.d);
     if (found === undefined) {
-      return el(doc, "span", { class: "exalt-hint" }, "Exalt: ", effectNode(effect), ` (${row.k}, +${need}) from ${name} (${access}); ${row.u ? "level both to" : "level this item to"} +${need} `, link);
+      return el(doc, "span", { class: "exalt-hint", "data-item": `${row.d} ${row.h}` }, "Exalt: ", effectNode(effect), ` (${row.k}, +${need}) from ${name} (${access}); ${row.u ? "level both to" : "level this item to"} +${need} `, link);
     }
     const where = sourceDisclosure(row.d, name, access, found);
-    return el(doc, "span", { class: "exalt-hint" }, "Exalt: ", effectNode(effect), ` (${row.k}, +${need}) from ${name} `, where.unit, `; ${row.u ? "level both to" : "level this item to"} +${need} `, link, where.panel);
+    return el(doc, "span", { class: "exalt-hint", "data-item": `${row.d} ${row.h}` }, "Exalt: ", effectNode(effect), ` (${row.k}, +${need}) from ${name} `, where.unit, `; ${row.u ? "level both to" : "level this item to"} +${need} `, link, where.panel);
   }
 
   /**

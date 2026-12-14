@@ -97,7 +97,7 @@ def run_with_close_pct(tmp_path, close_pct):
     path.write_text(json.dumps(rules), encoding="utf-8")
     catalog = write_catalog(root / "catalog.json", CATALOG)
     out = tmp_path / "results"
-    pc.run(SLUG, out, catalog=catalog, tables_root=world, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=(0, 4), robustness=False)
+    pc.run(SLUG, out, catalog=catalog, tables_root=world, processes=1, races=("OGR", "TRL"), roles=("tank",), tiers=(0, 4, 11), robustness=False)  # (+11 is the tier of the default view in the checkout's world)
     return json.loads((out / SLUG / "defaults.json").read_text(encoding="utf-8"))
 
 

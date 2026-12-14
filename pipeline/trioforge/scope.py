@@ -17,12 +17,14 @@ from collections.abc import Sequence
 
 from trioforge.classes import CLASS_CODES
 
-__all__ = ["ALL_TIERS", "DEFAULT_TOP", "GRID_TIERS", "MILESTONE_TRIO", "TIER_CEILING", "all_tiers", "default_tiers", "grid_tiers", "trio_codes"]
+__all__ = ["ALL_TIERS", "DEFAULT_TIER", "DEFAULT_TOP", "GRID_TIERS", "MILESTONE_TRIO", "TIER_CEILING", "all_tiers", "default_tier", "default_tiers", "grid_tiers", "trio_codes"]
 
 #: the top tier of a world whose rules do not say (``trioforge.rules.DEFAULT_TOP_TIER``, which a test holds this to)
 DEFAULT_TOP = 10
 #: the highest top tier any world has (``trioforge.rules.TOP_TIER_CEILING``, which a test holds this to): the ceiling of a tier in a format that is read before the rules are
 TIER_CEILING = 11
+#: the tier the default view is made at in a world of ten tiers (:func:`default_tier` says it for a world with a higher top)
+DEFAULT_TIER = 4
 #: the tiers of a world of ten tiers (+0 to +10): the tiers of the game before the rule ``tier.top``
 ALL_TIERS: tuple[int, ...] = tuple(range(DEFAULT_TOP + 1))
 #: the tiers the grid of trios is precomputed at in a world of ten tiers; the others solve in the browser (:func:`grid_tiers` for another top)
@@ -59,9 +61,15 @@ def grid_tiers(top: int = DEFAULT_TOP) -> tuple[int, ...]:
     return (*GRID_TIERS, top) if _top(top) > GRID_TIERS[-1] else GRID_TIERS
 
 
+def default_tier(top: int = DEFAULT_TOP) -> int:
+    """The tier of the default view of a world whose top tier is ``top``: the top tier itself where the world has more than ten (every trio page opens on it), and :data:`DEFAULT_TIER`, +4, in a world of ten tiers (the
+    frozen level-50 world and its fixtures). ``top`` is read as :func:`all_tiers` reads it: a whole number from 10 to :data:`TIER_CEILING`."""
+    return _top(top) if _top(top) > DEFAULT_TOP else DEFAULT_TIER
+
+
 def default_tiers(trio: str | Sequence[str], top: int = DEFAULT_TOP) -> tuple[int, ...]:
     """The scope of a trio: +0, +4 and +10 for a trio of the grid (and +``top`` where the world's top is above +10), and every tier (0 to ``top``) for the milestone trio, PAL/MNK/BER.
 
-    ``trio`` is the slug or the class codes, in any order and case; ``top`` is the top tier of the world (:func:`trioforge.rules.top_tier`: 10 for a world whose rules do not say). Every scope has +4, the tier of the
-    default view."""
+    ``trio`` is the slug or the class codes, in any order and case; ``top`` is the top tier of the world (:func:`trioforge.rules.top_tier`: 10 for a world whose rules do not say). Every scope has the tier of the
+    default view of its world (:func:`default_tier`: +4 in a world of ten tiers, the top tier in a world of eleven; +4 is in the scope of a world of eleven too)."""
     return all_tiers(top) if trio_codes(trio) == MILESTONE_TRIO else grid_tiers(top)

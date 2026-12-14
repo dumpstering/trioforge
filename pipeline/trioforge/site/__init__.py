@@ -5,6 +5,7 @@
 * :mod:`trioforge.site.view` words everything the pages show (labels, numbers, the trio page's contents).
 * :mod:`trioforge.site.content` reads the other inputs of the pages (the rules file, the sources manifest, the
   changelog).
+* :mod:`trioforge.site.newitems` says which items are new, for the spoiler filter (the definition is ``new_content.json``), and writes the one small file that the browser reads.
 * :mod:`trioforge.site.build` is the command line and the orchestration: ``python -m trioforge.site.build``.
 
 ``templates/`` holds the Jinja2 templates (autoescape on, undefined values are errors) and ``static/`` the

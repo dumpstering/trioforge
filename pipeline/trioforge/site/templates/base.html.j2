@@ -4,6 +4,11 @@
 {% macro seal(kind, icon, label, keyed=false) -%}
 <span class="seal seal-{{ kind }}"{% if not keyed and kind in seal_titles %} title="{{ seal_titles[kind] }}"{% endif %}><svg aria-hidden="true"><use href="#{{ icon }}"></use></svg>{{ label }}</span>
 {%- endmacro %}
+{#- The marks of the spoiler filter. An element that names or describes a new item carries the item's key: ``data-new`` on the element that the filter puts a placeholder before when it hides it, with a button that shows it, and
+    ``data-new-row`` on the row of a table of items (its name, deity, source, stats and worn haste are hidden with it, and the placeholder stands before its name). Nothing else in the page changes: the text is there
+    for a search engine and for a reader with no script, and the filter (static/spoil.js, switched on by static/boot.js before the page paints) hides what is marked; its switch is made by the page script. -#}
+{% macro new_mark(keys) -%}{% if keys %} data-new="{{ keys }}"{% endif %}{%- endmacro %}
+{% macro row_mark(keys) -%}{% if keys %} data-new-row="{{ keys }}"{% endif %}{%- endmacro %}
 {% macro rule_seal(ref) -%}
 {{ seal(ref.seal, ref.seal_icon, ref.seal_label) }}{% if ref.open_test %} <span class="open-test">open test {{ ref.open_test }}</span>{% endif %}
 {%- endmacro %}

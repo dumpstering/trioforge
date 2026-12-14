@@ -8,8 +8,6 @@ import dataclasses
 import json
 import math
 
-import pytest
-
 import frozen
 import solver_helpers as H
 from trioforge import rules as rules_module
@@ -145,19 +143,21 @@ def test_the_stats_of_a_reincarnated_player_are_the_three_of_the_cap_rule_and_th
     assert all(counted <= max(body["cap"], 520 + (value - 520) // 5) for counted, value in zip(body["counted"], body["totals"]))
 
 
-def test_the_why_of_a_kit_with_a_heroic_stat_is_refused_and_a_kit_without_one_is_made():
+def test_the_why_of_a_kit_with_a_heroic_stat_has_a_term_for_it_and_a_kit_without_one_has_none():
     from trioforge.precompute import kitwhy
 
     profile = H.make_profile(TRIO, "ERU", {"HP": 1})
     plain = H.make_item("a", {"HEAD"}, stats={"STA": 40})
+    head = SLOT_INSTANCES.index("HEAD")
     kit = [None] * len(SLOT_INSTANCES)
-    kit[SLOT_INSTANCES.index("HEAD")] = plain
-    assert kitwhy.why_places(profile, kit, None, None)[SLOT_INSTANCES.index("HEAD")]["key"] == "a"
-    kit[SLOT_INSTANCES.index("HEAD")] = dataclasses.replace(plain, heroic={"STA": 5})
-    with pytest.raises(ValueError, match="item a: the why of a kit with heroic stats is not made"):
-        kitwhy.why_places(profile, kit, None, None)
-    kit[SLOT_INSTANCES.index("HEAD")] = dataclasses.replace(plain, heroic={"STA": 0})  # (a zero entry is no heroic stat)
-    assert kitwhy.why_places(profile, kit, None, None)[SLOT_INSTANCES.index("HEAD")]["key"] == "a"
+    kit[head] = plain
+    assert [term for term, _, _ in kitwhy.why_places(profile, kit, None, None)[head]["loss"]] == ["STA"]
+    kit[head] = dataclasses.replace(plain, heroic={"STA": 5})
+    place = kitwhy.why_places(profile, kit, None, None)[head]
+    assert place["key"] == "a" and sorted(term for term, _, _ in place["loss"]) == ["HEROIC_STA", "STA"]
+    assert all(loss > 0 for _, loss, _ in place["loss"])  # (10 hit points a point of heroic stamina, besides the stamina the point counts as)
+    kit[head] = dataclasses.replace(plain, heroic={"STA": 0})  # (a zero entry is no heroic stat)
+    assert [term for term, _, _ in kitwhy.why_places(profile, kit, None, None)[head]["loss"]] == ["STA"]
 
 
 # ---- a world with no amplification --------------------------------------------------------------------------------------------------------

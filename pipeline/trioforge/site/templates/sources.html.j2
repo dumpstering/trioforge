@@ -1,4 +1,5 @@
 {% extends "base.html.j2" %}
+{% from "base.html.j2" import new_mark with context %}
 {% block main %}
 <main id="main" tabindex="-1" class="wrap prose" data-page="sources">
 <h1>Sources and licences</h1>
@@ -15,7 +16,7 @@
 </thead>
 <tbody>
 {% for row in revisions %}
-<tr><th scope="row">{% if row.page %}<a href="{{ row.page }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}</th><td><a href="{{ row.url }}" rel="noopener noreferrer">{{ row.revid }}</a></td><td><code>{{ row.key }}</code></td></tr>
+<tr{{ new_mark(row.new) }}><th scope="row">{% if row.page %}<a href="{{ row.page }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}</th><td><a href="{{ row.url }}" rel="noopener noreferrer">{{ row.revid }}</a></td><td><code>{{ row.key }}</code></td></tr>
 {% endfor %}
 </tbody>
 </table>
@@ -49,7 +50,7 @@
 </thead>
 <tbody>
 {% for row in eqlt_rows %}
-<tr><th scope="row">{% if row.page %}<a href="{{ row.page }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</th><td><a href="{{ row.url }}" rel="noopener noreferrer">eqlegendstools.com</a></td><td><code>{{ row.key }}</code></td></tr>
+<tr{{ new_mark(row.new) }}><th scope="row">{% if row.page %}<a href="{{ row.page }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</th><td><a href="{{ row.url }}" rel="noopener noreferrer">eqlegendstools.com</a></td><td><code>{{ row.key }}</code></td></tr>
 {% endfor %}
 </tbody>
 </table>

@@ -1,14 +1,38 @@
 # Changelog
 
+## 2026-12-13: Pages open at +11, and new items can be hidden
+
+- **Opens at +11.** A trio page now opens on the top tier, +11, where it opened on +4. An address that names a tier opens at that tier, and one that names none opens at +11.
+- **Best race.** The best race and the runner-up are for +11. The races that could flip under an open rule are worked out again at +11 too.
+- **What a place loses.** The lines "Lost without it" and "Next best" are for the +11 kit. Each heroic stat of an item is a line of its own, worth what the kit loses without it. A stat past its cap now says so.
+- **Robust labels.** The robust-core labels cover the default race at +4, +10 and +11. They were made at +4 and +10.
+- **Effects to exalt.** The plan of the section is for the +11 kit of the best race.
+- **Other tiers.** The other tiers stay as they were, and their kits are the ones of the release before.
+- **Not counted yet.** +11 kits count the heroic stats, but not the worn haste or the weapon damage that the game may add at +11. Nobody has read either in the game.
+- **The step into +11.** It needs one Void Fragment of the Beyond for each item, besides copies.
+- **Hide new items.** A switch, "Hide new items (spoilers)", is in the header of every page and under the picker on the home page. It is off until you turn it on.
+- **What is hidden.** The name, the picture of its kind, the stats, the sources (zones, creatures and vendors) and the quest of a new item, in the places listed next. The slot, the tier and the totals of a kit stay in view.
+- **Where.** Wear this, the weapons, the backstab line, the runner-ups, Get these first, Upgrade, Effects to exalt, the sources page and the page of the item itself, with its tab title.
+- **Which items are new.** Items found in the 27 zones of Rulers of Kunark, the 69 items that were held until the expansion, and the class epics (the wiki tags Epics Era and EpicQuests Era).
+- **Old items.** An item that can also be had in an older zone stays shown, and so does one the wiki says drops in various zones, or an old item that only carries a Kunark tag.
+- **Nektropos Castle.** Items found in Nektropos Castle or in the Nektropos Undercrofts count as new too, unless an older zone has them as well.
+- **How many.** 1,158 of the wearable items on the site are new.
+- **Showing them.** A hidden item says "New item (hidden)" and has a Show button that names its place, such as "Show the new item in Chest". "Show all new items" shows every one on the page. What you show is forgotten when you reload.
+- **Upgrade.** While the switch is on, the list you pick from leaves out the new items you have not shown. An item you type in full is yours, and is shown.
+- **Your choice.** It stays in your browser's local storage. It is never sent, never in an address or a kit link, and never counted.
+- **Other tabs.** A tab of the same browser follows the switch, and so does a page that you come back to with the Back button.
+- **Without scripts.** The page script does the hiding. A page read without it, a search engine and the data files that the pages load still hold every name, as before.
+- **Data release.** The kits of this release are [data-2026-12-13](https://github.com/dumpstering/trioforge/releases/tag/data-2026-12-13), and you can download it there. They are made on the item data of 2026-12-12, the date the page names.
+
 ## 2026-12-12: Rulers of Kunark items, +11 and the Amplification
 
 - **Rulers of Kunark.** Items of the expansion with a source the site can check now count in kits: drops, vendor stock, quest rewards and recipes. The numbers are the wiki's, except for the 176 items that EQ Legends Tools lists, whose tooltips decide.
 - **Class epics.** The class epic items count too, except the Shaman's and the Berserker's: no source for them can be checked yet. The wiki tags Epics Era and EpicQuests Era are now read as in era, as are the tags of Kunark and of Chardok.
 - **Old items.** Items of the old world that carry a Kunark tag on the wiki and drop where they always did now count too, with the numbers of their pages.
-- **Two items still held.** Jagged Blade of War (the old warrior epic blade) and Nature Walkers Scimitar (the druid epic scimitar) stay out of every kit.
+- **Two items still held.** The old warrior epic blade and the druid epic scimitar stay out of every kit.
 - **Why.** No number for them is confirmed since the expansion: their wiki pages are from July, and EQ Legends Tools does not list them.
 - **Held items you own.** Upgrade says so for an item you own that is still held, as before. Each comes in when its page or EQ Legends Tools gives numbers made since the expansion.
-- **Celestial Fists.** The Monk epic counts as an item of the hands slot: its stats and its click count. Fighting with the Fists when both hands are empty is not valued, so a Monk who wears no weapon gets no damage from them.
+- **The Monk epic.** It counts as an item of the hands slot: its stats and its click count. Fighting with it when both hands are empty is not valued, so a Monk who wears no weapon gets no damage from it.
 - **+11.** The top tier of an item is now +11, on trio pages, in Upgrade and on item pages. The step into +11 needs one Void Fragment of the Beyond (a raid drop) for each item, besides copies. Void-touched motes still reach +10.
 - **The Amplification.** At +11 an item carries heroic stats: a fifth of each of its STR, STA, AGI, DEX, WIS and INT before tiers, in whole numbers toward zero, never charisma. They count on top of the caps.
 - **What heroic stats add.** Hit points, mana for every mana pool of the trio, attack, dexterity and Evasion, and endurance: ten times the mean of the four heroic stats, in whole numbers toward zero.
