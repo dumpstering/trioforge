@@ -20,7 +20,12 @@ and returns the items of the catalog and a report.
 * **An item the wiki lacks** is added with the key ``rlt-<slug>``, **no wiki page** (``wiki`` is null) and the tooltip's data. Its
   tooltip must state a ``Class:`` line and a ``Slot:`` line, or the item is left out and listed in the report under ``skipped`` (the
   parser's default of all classes would be made up, and a missing slot cannot be solved); the catalog build warns about each.
-* **A name on more than one wiki page** is a build error naming the item (``ValueError``): a person must say which page it is.
+* **A name on more than one wiki page** is a build error naming the item (``ValueError``): a person must say which page it is. The one thing that says it is the spelling: when the wiki has two pages of the item whose names
+  differ only in the marks the comparison ignores (a straight apostrophe on one page and a backtick on the other), and the name of exactly one of them is the name on the site's page, letter for letter, that page is the item. The
+  other page stays as it is, a copy the site does not list.
+* **An item that cannot be upgraded.** A page whose restriction note says so (``EqltItem.no_upgrade``) gives its item the tier rule ``never`` and the reason ``no_upgrade_source`` = ``eqlegendstools``, for an item the wiki also has as for
+  one it lacks. A wiki copy that says it itself keeps the rule and its reason ``wiki`` when the tooltip is silent (one source that says it is enough: a site that does not write the note says nothing against it), and the tooltip's
+  reason is the one kept when both say it.
 * Every item that comes from this site has ``origin`` = ``{"source": "eqlegendstools", "slug": ..., "overrides_wiki": bool}``;
   the page of the item is ``https://eqlegendstools.com/items/<slug>/``.
 
@@ -109,7 +114,9 @@ def build_item(item: EqltItem) -> dict[str, Any]:
     built["wiki"] = None
     built["origin"] = {"source": SOURCE_ID, "slug": item.slug, "overrides_wiki": False}
     built["sources"]["drops"] = _drops(built)
-    built["tier_rule"] = _tier_rule(built["name"], set(built["flags"]), built["sources"])
+    if item.no_upgrade:
+        built["no_upgrade_source"] = SOURCE_ID  # (normalize says "wiki" for the sentence of a page: this page is this site's)
+    built["tier_rule"] = _tier_rule(built["name"], set(built["flags"]), built["sources"], item.no_upgrade)
     return built
 
 
@@ -151,7 +158,12 @@ def _override(
     merged["sources"]["drops"] = _drops(built)
     merged["parse_warnings"] = copy.deepcopy(built["parse_warnings"])
     merged["parse_warnings_overflow"] = built["parse_warnings_overflow"]
-    merged["tier_rule"] = _tier_rule(merged["name"], set(merged["flags"]), merged["sources"])
+    reason = built.get("no_upgrade_source") or wiki_item.get("no_upgrade_source")  # (the tooltip's own reason first: normalize wrote "wiki" on a built item only for a page that says it, and build_item made that this site's)
+    merged["tier_rule"] = _tier_rule(merged["name"], set(merged["flags"]), merged["sources"], reason is not None)
+    if reason is not None:
+        merged["no_upgrade_source"] = reason
+    else:
+        merged.pop("no_upgrade_source", None)
     merged["origin"] = {"source": SOURCE_ID, "slug": slug, "overrides_wiki": True}
     return merged, unknown
 
@@ -258,6 +270,10 @@ def merge_eqlegendstools(
         built = build_item(page)
         validate_item(built)
         matches = sorted(set(by_name.get(_same_name(page.name), [])))
+        if len(matches) > 1:
+            spelled = [index for index in matches if items[index]["name"] == page.name]  # (the page whose name is the site's, letter for letter)
+            if len(spelled) == 1:
+                matches = spelled
         if len(matches) > 1:  # a guess would be wrong, and a copy added beside both would put the item in the catalog three times
             raise ValueError(
                 f"the page {page.slug} ({page.name}) names {len(matches)} wiki items with that name ({', '.join(items[i]['key'] for i in matches)}): "

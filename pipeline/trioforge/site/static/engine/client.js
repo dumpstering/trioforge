@@ -618,6 +618,7 @@ export function createEngineClient(options = {}) {
           k: job.request.k,
           limit: job.request.limit,
           tierMode: job.request.tierMode,
+          fixed: job.fixed,
           kit: job.request.kit,
           tier: job.request.tier, // (a best kit wears only items of this tier)
           path: job.pathWatch,
@@ -889,7 +890,7 @@ export function createEngineClient(options = {}) {
 
   // ---- requests, one at a time ----
 
-  function makeJob(request, { onProgress, onStep, onSent }, resolve, reject) {
+  function makeJob(request, { onProgress, onStep, onSent, fixed }, resolve, reject) {
     let finishResolve;
     let finishReject;
     const finished = new Promise((resolveFinished, rejectFinished) => {
@@ -900,6 +901,7 @@ export function createEngineClient(options = {}) {
     const job = {
       id: nextId,
       request,
+      fixed, // (the keys of the items that cannot be upgraded, which the replies are held to: protocol.js `tierFits`)
       onProgress,
       onStep,
       onSent,
@@ -1052,8 +1054,8 @@ export function createEngineClient(options = {}) {
    * With `replaceWaiting` a best-kit request takes the place of the best-kit requests that have not reached the worker, and with `signal` a request can be taken back, alone (see the
    * head of this file); `onSent` says when the worker has the request.
    */
-  function runScenario(request, { onStep, onProgress, onSent, signal, replaceWaiting } = {}) {
-    return submit(request, { onProgress, onStep, onSent, signal }, { scenario: true, replaceWaiting: replaceWaiting === true });
+  function runScenario(request, { onStep, onProgress, onSent, signal, replaceWaiting, fixed } = {}) {
+    return submit(request, { onProgress, onStep, onSent, signal, fixed }, { scenario: true, replaceWaiting: replaceWaiting === true });
   }
 
   /**

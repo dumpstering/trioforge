@@ -14,7 +14,7 @@
 // `options` the builder's options (`any_rule`, `haste_assumed`, `owned_caps`, `new_keys`, `max_new`, `upgrades`, and `monk_bins` for a Monk whose
 // weight is scored; the same checks as `buildMilp` makes), and `owned` the idents (`key@tier`) of owned items besides the keys of `owned_caps`. Pass
 // it the same setup, buffset and options as the builder: the groups an item fits depend on the setup and on the Any rule, and the weapon index on the
-// setup. (The ranking of the weapons of a hand does not depend on the haste, so the pruned pool is the same for every haste the truthful solve assumes.) The input is not changed and the items that come back are the very objects that went in.
+// setup. (The ranking of the weapons of a hand does not depend on the haste, so the pruned pool is the same for every haste the truthful solve assumes; but for two bows in the range place, whose timer the floor of 0.7 seconds holds, it does, so a bow is replaced by no other: each has a column of its own. Python does the same unless the scenario is held to one haste that it is given: a build held to the rule `haste.wear_best` with `options.haste_assumed` set, which the browser's engine, that knows no such rule, never is.) The input is not changed and the items that come back are the very objects that went in.
 //
 // With `options.backstab` ("any" or "main": the kit must hold a piercing weapon a Rogue can use where the requirement counts one, see model.js) one more dimension is compared, `STAB`: 1 for an item that `isPiercer`
 // calls a piercer and that has a column in a group where the requirement counts it, else 0, so that a piercer is replaced only by a piercer (the reason it stays exact is in the module docstring of prune.py).
@@ -261,7 +261,7 @@ function procColumns(column, placed, setup, procs) {
     const entries = placed.map(({ item, fits }) => (fits.has(hand) ? procs.every(item, hand) : null)); // (the rank of the best proc the item counts there: the first of the list)
     column(ranksOf(entries.map((found) => (found === null ? null : found.length > 0 ? found[0].value : ZERO))));
     if (setup !== "dw" && lore.size === 0) continue;
-    const hosted = placed.map(({ item }) => item.tier >= procs.socketTier);
+    const hosted = placed.map(({ item }) => item.tier >= procs.socketTier && !item.no_upgrade);
     column(hosted.map((one) => (one ? 1 : 0)));
     column(hosted.map((one) => (one ? 0 : 1)));
     const sets = placed.map(({ item, fits }) => new Map(fits.has(hand) ? procs.every(item, hand).map((entry) => [entry.effect, procs.sources(item, hand, entry.effect)]) : []));
@@ -298,8 +298,13 @@ function matrixOf(placed, p, setup, scored, weightRule, hasteAssumed, procs, bac
   }
   if (scoredSet.has("DMG")) {
     for (const hand of setup === "ranged" ? [...HANDS, RANGE_GROUP] : HANDS) {
-      const index = placed.map(({ item, fits }) => (fits.has(hand) ? damageIndex(item, hand, setup ?? "stick", hasteAssumed, p.dwFactor, p.rangedFactor, p.swing, p.level) : null));
+      const index = placed.map(({ item, fits }) => (fits.has(hand) ? damageIndex(item, hand, setup ?? "stick", hasteAssumed, p.dwFactor, p.rangedFactor, p.swing, p.level, p.arrowDmg, p.quiverCut) : null));
       column(ranksOf(index));
+      if (hand === RANGE_GROUP) {
+        index.forEach((value, own) => {
+          if (value !== null) column(index.map((_, at) => (at === own ? 1 : 0))); // (a column of its own for each bow: none is at least as good as another)
+        });
+      }
     }
     if (procs !== null && ["1h-shield", "2h", "dw"].includes(setup)) procColumns(column, placed, setup, procs);
   }

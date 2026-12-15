@@ -189,3 +189,38 @@ describe("the walk refuses what the reference refuses (motes.py), with a MoteErr
     expect(() => moteWalkOf({ bundle, records: new Map(), race: "OGR", role: "tank", buffs: "own", evidence: "wiki", setup: "dw", places: [{ slotIndex: 0, key: head.key, tier: head.tier }] })).toThrow(MoteError);
   });
 });
+
+describe("an item that cannot be upgraded in the mote order (the tier rule `never`)", () => {
+  // motes.py never offers one a step and does not count it in what is left: its vector has `no_upgrade` (as ItemVec does), which the walk reads.
+  const row = cases.find((one) => one.name.startsWith("the whole order of a small kit: an Ogre with few items"));
+  const stuck = "w90001"; // the first item of that kit (at +4): the other two are a hoop of haste at +0 and a ring at +4
+  const records = new Map(table.records);
+  records.set(stuck, { ...table.records.get(stuck), tier_rule: "never" });
+  const walkWith = (kit, changes = {}) => {
+    const { race, role, buffs, evidence, setup, deity } = row.scenario;
+    return moteWalkOf({ bundle, records, race, role, buffs, evidence, deity: deity ?? null, setup, chosen: row.buffs, motes: null, places: placesOf(kit), ...changes });
+  };
+
+  it("is offered no step, in a kit with others, and is no part of what is left", () => {
+    const others = row.steps.filter((step) => step.key !== stuck);
+    const motes = others.reduce((total, step) => total + step.motes, 0);
+    expect(row.steps.some((step) => step.key === stuck)).toBe(true); // (the order of the kit as it is, with the item that can be upgraded, does raise it)
+    expect(walkWith(row.kit).left()).toBe(motes); // (before any step: the tiers left under +10 of the others alone)
+    const whole = collect(walkWith(row.kit));
+    expect(whole.steps.some((step) => step.key === stuck)).toBe(false);
+    expect(whole.steps.length).toBe(others.length);
+    expect(whole).toMatchObject({ ending: "top", left: 0, spent: motes });
+  });
+
+  it("leaves a kit of such items with nothing to spend a mote on: the order is at its top before it starts, which is not 'no gain'", () => {
+    const kit = row.kit.map((ident) => (ident !== null && split(ident)[0] === stuck ? ident : null));
+    expect(kit.filter((ident) => ident !== null)).toHaveLength(1);
+    expect(collect(walkWith(kit))).toMatchObject({ steps: [], ending: "top", left: 0, spent: 0, nextRun: null });
+  });
+
+  it("has the field on the vector of such an item alone, and the item table that does not say so is the order that the fixture records", () => {
+    expect(atTier(records.get(stuck), 4, bundle).no_upgrade).toBe(true);
+    expect(atTier(table.records.get(stuck), 4, bundle).no_upgrade).toBe(undefined);
+    expect(collect(walkOf(row)).steps.map(shown)).toEqual(row.steps);
+  });
+});

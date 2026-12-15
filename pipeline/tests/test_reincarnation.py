@@ -62,6 +62,62 @@ def test_the_cap_of_n_reincarnations_is_510_plus_10_each_and_never_above_1000():
     assert all(fm.stat_cap_at(n) <= 1000 for n in range(0, 400))
 
 
+def test_a_reincarnation_done_at_level_55_gives_11_points_and_one_done_at_50_gives_10_a_developer_statement():
+    """The cap rises by a fifth of the levels reincarnated away (three classes: level x 3 / 15): 10 points at level 50, 11 at level 55. The second count is the ones done at 55 (the first is the ones done at 50): the cap
+    is min(510 + 10 a + 11 b, 1000), the share past it a fifth from the first of either, and a plain count is a count of reincarnations done at 50."""
+    assert [fm.stat_cap_at(reinc.count_of(a, b)) for a, b in ((0, 0), (1, 0), (0, 1), (2, 1), (1, 2), (0, 3), (49, 49), (40, 40))] == [510, 520, 521, 541, 542, 543, 1000, 1000]
+    assert fm.stat_cap_at(reinc.count_of(3, 0)) == fm.stat_cap_at(3) == 540 and int(reinc.count_of(2, 1)) == 3 and reinc.count_of(2, 1).at_55 == 1
+    assert fm.past_cap_share_at(reinc.count_of(0, 1)) == F(1, 5) and fm.past_cap_share_at(reinc.count_of(0, 0)) == 0
+    with pytest.raises(ValueError):
+        reinc.Count(1, 2)  # (more done at 55 than there are)
+    # a total of 530 counts as it does for a cap of 521: the cap and a fifth of the 9 past it
+    assert fm.effective_stat(530, reinc.count_of(0, 1)) == 521 + 1 and fm.effective_stat(530, reinc.count_of(1, 0)) == 520 + 2
+
+
+def test_the_profile_takes_the_second_count_and_with_both_counts_0_it_is_the_profile_it_was_in_text_and_hash():
+    plain = profile()
+    assert profile(reincarnations_55=0) == plain
+    cap_521 = profile(reincarnations_55=1)
+    assert fm.stat_cap_at(cap_521.reincarnation_count) == 521 and cap_521.reincarnations_55 == 1 and cap_521.reincarnations == 0 and int(cap_521.reincarnation_count) == 1  # (the two fields are the plain numbers; the count is built inside)
+    assert dataclasses.replace(cap_521, level=50) == cap_521  # (made again from itself: the count is not counted twice)
+    assert fm.stat_cap_at(profile(reincarnations=2, reincarnations_55=1).reincarnation_count) == 541
+    worn = kit(vec("a", STR=30))
+    low, high = evaluate(profile(naked=500, reincarnations=1), worn, {"STA": 0}), evaluate(profile(naked=500, reincarnations_55=1), worn, {"STA": 0})
+    assert high.F != low.F  # (the total 530 counts as 521 + 1 and not as 520 + 2: the cap is the number that moved)
+    assert evaluate(profile(naked=500, reincarnations=1, reincarnations_55=0), worn, {"STA": 0}).F == low.F
+
+
+def test_the_two_counts_are_plain_whole_numbers_a_count_is_only_built_inside_and_a_replace_of_either_takes_effect():
+    from trioforge.model.profile import Profile, make_profile
+
+    cap_521 = profile(reincarnations_55=1)
+    assert dataclasses.replace(cap_521, reincarnations_55=0) == profile() and dataclasses.replace(cap_521, reincarnations_55=0).reincarnation_count == 0  # (a 0 is a number too: it is not "none given")
+    assert fm.stat_cap_at(dataclasses.replace(cap_521, reincarnations_55=5).reincarnation_count) == 510 + 55
+    assert dataclasses.replace(cap_521, reincarnations=2).reincarnation_count == reinc.count_of(2, 1) and dataclasses.replace(cap_521, reincarnations=2).reincarnations == 2
+    args = ("OGR", ("PAL", "MNK", "BER"), 50, "tank", None, None, TABLES)
+    for bad in (reinc.Count(3, 0), reinc.Count(3, 1), True, -1, 1.0, "1"):  # (a Count is built from the two numbers and given as neither of them, in the profile of the model and in that of the evaluator alike)
+        for field in ("reincarnations", "reincarnations_55"):
+            with pytest.raises(ValueError):
+                profile(**{field: bad})
+            with pytest.raises(ValueError):
+                make_profile(*args, **{field: bad})
+    with pytest.raises(ValueError):
+        Profile.from_dict({**make_profile(*args).to_dict(), "reincarnations_55": reinc.Count(3, 0)})
+    made = make_profile(*args, reincarnations=3, reincarnations_55=2)
+    assert Profile.from_json(made.to_json()) == made and fm.stat_cap_at(made.eval_profile.reincarnation_count) == fm.stat_cap_at(Profile.from_json(made.to_json()).eval_profile.reincarnation_count) == 562
+
+
+def test_the_profile_of_the_model_leaves_the_second_count_out_of_its_text_while_it_is_0_and_reads_it_back():
+    from trioforge.model import profile as profile_module
+    from trioforge.model.profile import make_profile
+
+    assert reinc.CAP_PER_REINCARNATION_AT_55 == 11 and "reincarnations_55" in profile_module.OPTIONAL_FIELDS
+    made = make_profile("OGR", ("PAL", "MNK", "BER"), 50, "tank", None, None, TABLES, reincarnations=2, reincarnations_55=1)
+    assert json.loads(made.to_json())["reincarnations_55"] == 1 and profile_module.Profile.from_json(made.to_json()) == made
+    assert fm.stat_cap_at(made.eval_profile.reincarnation_count) == 541
+    assert "reincarnations_55" not in json.loads(make_profile("OGR", ("PAL", "MNK", "BER"), 50, "tank", None, None, TABLES, reincarnations=2).to_json())
+
+
 def test_the_page_offers_the_counts_up_to_the_one_that_reaches_the_limit_of_the_cap():
     """49 reincarnations are the first that make the cap 1000: more would change nothing, so the select ends there."""
     assert reinc.MOST_ON_THE_PAGE == 49
@@ -351,10 +407,10 @@ def profile_of_the_bundle():
 def test_a_profile_object_without_the_field_has_none():
     from trioforge.model.profile import Profile
 
-    assert dataclasses.fields(Profile)[-1].name == "reincarnations" and Profile.__dataclass_fields__["reincarnations"].default == 0
-    assert "reincarnations" not in json.loads(profile_of_the_bundle().to_json())  # (the profile of the bundle, and its text, are what they were)
-    plain = types.SimpleNamespace(**{field.name: getattr(profile(), field.name) for field in dataclasses.fields(EvalProfile) if field.name != "reincarnations"})
-    assert fm.compile_profile(plain).reincarnations == 0
+    assert dataclasses.fields(Profile)[-1].name == "reincarnations_55" and Profile.__dataclass_fields__["reincarnations"].default == 0 and Profile.__dataclass_fields__["reincarnations_55"].default == 0
+    assert not {"reincarnations", "reincarnations_55"} & set(json.loads(profile_of_the_bundle().to_json()))  # (the profile of the bundle, and its text, are what they were: both counts are left out while 0)
+    plain = types.SimpleNamespace(**{field.name: getattr(profile(), field.name) for field in dataclasses.fields(EvalProfile) if field.name not in ("reincarnations", "reincarnations_55")})
+    assert fm.compile_profile(plain).reincarnations == 0 and fm.compile_profile(plain).reincarnations_55 == 0
 
 
 def test_the_breakdown_has_the_fields_it_always_had_at_any_count():
@@ -373,7 +429,7 @@ def test_the_parity_file_is_what_the_model_makes_now():
 
 
 def test_the_cap_per_reincarnation_is_the_reading_for_a_reincarnation_done_at_level_50_and_the_code_and_the_docs_say_so():
-    """10 is three classes of 50 levels (150 levels given up) at a point of cap for every 15 levels; the same reading gives 11 at level 55, and the page cannot know at which level a character reincarnated, so 10 is kept."""
+    """10 is three classes of 50 levels (150 levels given up) at a point of cap for every 15 levels; the same reading gives 11 at level 55, which a developer has stated, and the page asks for the two counts."""
     assert reinc.CAP_PER_REINCARNATION == 10 == (3 * 50) // 15 and (3 * 55) // 15 == 11
     from pathlib import Path
 
@@ -381,6 +437,6 @@ def test_the_cap_per_reincarnation_is_the_reading_for_a_reincarnation_done_at_le
     source = (repo / "pipeline" / "trioforge" / "model" / "reincarnation.py").read_text(encoding="utf-8")
     before = source.split("CAP_PER_REINCARNATION = 10")[0].splitlines()
     comment = " ".join(line.lstrip("# ") for line in before[-3:])  # (the three lines of comment above the constant)
-    assert "level 50" in comment and "every 15 levels" in comment and "11 for one done at level 55" in comment and "cannot know at which level" in comment
+    assert "level 50" in comment and "every 15 levels" in comment and "gives 11 (3 x 55" in comment and "a developer's statement" in comment
     decisions = (repo / "docs" / "DECISIONS.md").read_text(encoding="utf-8")
-    assert "the same reading gives 11 for one done at level 55" in decisions
+    assert "the same reading gives 11 for one done at level 55" in decisions or "11 points and one done at level 50 gives 10" in decisions

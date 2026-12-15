@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any
 
 from trioforge.model import formulas as fm
+from trioforge.model.weapons import default_setups
 from trioforge.precompute import shards
 from trioforge.precompute.assemble import ReleaseRefused
 from trioforge.service import schema
@@ -426,7 +427,7 @@ def _check_defaults(plan: Plan, seen: Mapping[tuple[str, str, str], Fraction]) -
             missing.append(Problem(name, f"no value: the service has none {what}, so the file cannot be held to it"))
             continue
         top: tuple[float, str] | None = None
-        for setup in setups:
+        for setup in default_setups(view.get("role"), setups):  # (the Bow setup of Tank and Melee damage is never the best setup: the values of every setup are held, the best is chosen without it)
             number = float(seen[(plan.shard.name, race, setup)])
             if top is None or number > top[0]:
                 top = (number, setup)

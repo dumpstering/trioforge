@@ -505,11 +505,11 @@ def source_summary(item: Mapping[str, Any], live: Sequence[str] | set[str] | Non
 def arrival_tier(tier_rule: str, rules: Any) -> int | None:
     """The highest tier at which a copy of an item exists without merging, from where it comes: a drop at the highest fresh
     drop (``tier.max_fresh_drop``; a drop shows up at the instance difficulty, +0 up to that), a quest, vendor or crafted item
-    at +0, and None for a summoned item (its tier is its spell rank, so there is no tier to count copies from). The site counts
+    at +0, an item that cannot be upgraded (``never``) at +0 too (it stays there), and None for a summoned item (its tier is its spell rank, so there is no tier to count copies from). The site counts
     the copies of a higher tier from this number: a copy at +k is worth 2^k of the 2^N needed."""
     if tier_rule == "drop":
         return int(rules.get("tier.max_fresh_drop"))
-    if tier_rule == "fixed0":
+    if tier_rule in ("fixed0", "never"):
         return 0
     return None
 

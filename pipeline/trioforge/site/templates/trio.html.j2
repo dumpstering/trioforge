@@ -100,7 +100,7 @@
 <span class="opt sub"><input type="checkbox" id="buffs-haste" data-phrase="with a haste spell"{% if page.haste_spells_json %} data-spells="{{ page.haste_spells_json }}" data-free="{{ page.haste_free }}" data-bonus="{{ page.haste_bonus }}"{% endif %} disabled><label for="buffs-haste">I have a haste spell</label></span>
 {% if page.haste_spells_json %}<p class="hint" id="haste-spell-note" data-rules="{{ page.haste_rules|map(attribute='id')|join(' ') }}"{% if not page.haste_box_note %} hidden{% endif %}>{{ page.haste_box_note }}</p>
 {% endif %}
-{% if page.reinc %}<div class="reinc"><label for="sw-reinc">Reincarnations</label> <select id="sw-reinc" name="reinc" aria-describedby="reinc-note" data-cap="{{ page.reinc.cap }}" data-step="{{ page.reinc.step }}" data-limit="{{ page.reinc.limit }}" disabled><option>0</option></select></div>
+{% if page.reinc %}<div class="reinc"><label for="sw-reinc">Reincarnations at level 50</label> <select id="sw-reinc" name="reinc" aria-describedby="reinc-note" data-cap="{{ page.reinc.cap }}" data-step="{{ page.reinc.step }}" data-step55="{{ page.reinc.step_55 }}" data-limit="{{ page.reinc.limit }}" disabled><option>0</option></select> <label for="sw-reinc55">at level 55</label> <select id="sw-reinc55" name="reinc55" aria-describedby="reinc-note" disabled><option>0</option></select></div>
 <p class="hint" id="reinc-note">{{ page.reinc.hint }} <span data-f="reinc-cap" hidden></span></p>
 {% endif %}
 </fieldset>
@@ -176,7 +176,7 @@
 </table>
 </section>
 
-<section class="weapons" id="weapons" aria-labelledby="weapons-h">
+<section class="weapons" id="weapons" aria-labelledby="weapons-h"{% if page.bow_attrs %} data-arrow="{{ page.bow_words.arrow_data }}" data-quiver="{{ page.bow_words.quiver_data }}"{% endif %}>
 <h2 id="weapons-h">Weapons</h2>
 <dl class="pairs">
 <div><dt>Setup</dt><dd data-f="w-setup">{{ page.w_setup }}</dd></div>
@@ -185,7 +185,7 @@
 {% if page.default.setup == "ranged" %}<div class="bow-line"><dt>Range</dt><dd data-f="w-range"{{ new_mark(page.w_range_new) }}>{{ page.w_range }}</dd></div>
 {% endif %}</dl>
 <p class="hint"><a href="/rules/#{{ page.weapons_rule.id }}">How weapons are scored</a> {{ rule_seal(page.weapons_rule) }}</p>
-{% if page.default.setup == "ranged" %}<p class="hint bow-note">{{ page.bow_note }} <a href="/rules/#{{ page.bow_rule.id }}">How a bow is scored</a> {{ rule_seal(page.bow_rule) }}</p>
+{% if page.default.setup == "ranged" %}<p class="hint bow-note">{{ page.bow_note }} {% if page.bow_words %}{{ page.bow_words.counts }} <a href="/rules/#{{ page.bow_words.arrow_rule.id }}">{{ page.bow_words.arrow }}</a>, <a href="/rules/#{{ page.bow_words.quiver_rule.id }}">{{ page.bow_words.quiver }}</a> {{ rule_seal(page.bow_words.seal) }} {{ page.bow_words.tip }} {% endif %}<a href="/rules/#{{ page.bow_rule.id }}">How a bow is scored</a> {{ rule_seal(page.bow_rule) }}</p>
 {% endif %}
 <p id="weapons-haste" class="hint">Scored at <span data-f="w-haste" data-rules="{{ page.haste_rules|map(attribute='id')|join(' ') }}">{{ page.assume_haste }}</span> haste: {{ rule_links(page.haste_rules) }}</p>
 <details class="expander" id="other-setups"{% if not page.w_others %} hidden{% endif %}>

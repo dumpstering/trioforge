@@ -95,6 +95,8 @@
         "haste_bonus": {"type": "number", "minimum": 0},
         "nd_pct": {"type": "number", "minimum": 0},
         "ranged_factor": {"type": "number", "minimum": 0},
+        "arrow_dmg": {"type": "number", "minimum": 0},
+        "quiver_cut": {"type": "number", "minimum": 0, "exclusiveMaximum": 1},
         "stance": {
           "oneOf": [
             {"type": "null"},
@@ -181,7 +183,7 @@
         "weapon": {"type": "object"},
         "item_type": {"type": "string"},
         "item_type_source": {"type": ["string", "null"]},
-        "tier_rule": {"enum": ["drop", "fixed0", "spell"]},
+        "tier_rule": {"enum": ["drop", "fixed0", "spell", "never"]},
         "evidence": {
           "type": "object",
           "properties": {
@@ -685,7 +687,7 @@
           "items": {
             "type": "object",
             "properties": {
-              "rule": {"enum": ["drop", "fixed0", "spell"]},
+              "rule": {"enum": ["drop", "fixed0", "spell", "never"]},
               "mode": {"enum": ["ready4", "arrives", "fixed"]},
               "D": {"type": "integer", "minimum": 0, "maximum": 4},
               "N": {"type": ["integer", "null"], "minimum": 0, "maximum": 10},
@@ -700,7 +702,7 @@
           "items": {
             "type": "object",
             "properties": {
-              "rule": {"enum": ["drop", "fixed0", "spell"]},
+              "rule": {"enum": ["drop", "fixed0", "spell", "never"]},
               "D": {"type": "integer", "minimum": 0, "maximum": 4},
               "from": {"$ref": "#/$defs/tier"},
               "to": {"$ref": "#/$defs/tier"},

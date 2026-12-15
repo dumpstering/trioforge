@@ -221,8 +221,9 @@ export function createMotes(root, env) {
       }
       const key = /\/item\/([^/?#]+)\/?$/.exec(link.getAttribute("href") ?? "")?.[1];
       const tier = /^\+(\d{1,2})$/.exec((rows[slotIndex].querySelector('[data-f="tier"]')?.textContent ?? "").trim());
-      if (key === undefined || !records.has(key) || tier === null || Number(tier[1]) > top) return null;
-      places.push({ slotIndex, key, tier: Number(tier[1]) });
+      const fixed = key !== undefined && records.get(key)?.tier_rule === "never"; // (an item that cannot be upgraded has no tier on its row: it stays at +0 in a kit of any tier, and the order spends no mote on it)
+      if (key === undefined || !records.has(key) || (!fixed && (tier === null || Number(tier[1]) > top))) return null;
+      places.push({ slotIndex, key, tier: fixed ? 0 : Number(tier[1]) });
     }
     return places;
   }
@@ -243,7 +244,7 @@ export function createMotes(root, env) {
     }
     const shown = view();
     const who = doc.querySelector('[data-engine="remote"]') === null ? "the optimizer's" : "the calculation's"; // (a remote build asks the kit service, not the optimizer)
-    if (shown.reincarnations || shown.backstab) return { words: noPublishedFor(shown.reincarnations, shown.backstab, who) };
+    if (shown.reincarnations || shown.reincarnations_55 || shown.backstab) return { words: noPublishedFor(shown.reincarnations || shown.reincarnations_55, shown.backstab, who) };
     if (shown.weights || (shown.buffs !== "own" && shown.buffs !== "group")) return { words: noPublished(who) };
     const places = shownKit();
     if (places === null) return { words: NO_READ };
@@ -522,7 +523,7 @@ export function createMotes(root, env) {
           return;
         }
         const { scenario, weights, places } = target;
-        const shared = { bundle, records, race: scenario.race, role: scenario.role, buffs: scenario.buffs, evidence: scenario.evidence, deity: null, weights, setup: scenario.setup, places, ...(scenario.reincarnations ? { reincarnations: scenario.reincarnations } : {}) };
+        const shared = { bundle, records, race: scenario.race, role: scenario.role, buffs: scenario.buffs, evidence: scenario.evidence, deity: null, weights, setup: scenario.setup, places, ...(scenario.reincarnations ? { reincarnations: scenario.reincarnations } : {}), ...(scenario.reincarnations_55 ? { reincarnations_55: scenario.reincarnations_55 } : {}) };
         let chosen = target.chosen;
         if (chosen === null) {
           const found = await engine.bestBuffsOfKit(shared, { signal: mine.controller.signal }); // (a promise in a remote build, where the service works it out)

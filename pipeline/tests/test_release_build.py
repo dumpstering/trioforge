@@ -29,8 +29,9 @@ from types import SimpleNamespace
 
 import frozen
 import pytest
+from precompute_items import make_item, weapon
 from release_helpers import FakeGit, ShardFile, change_sources, edit, load
-from test_precompute import TOOLS_INPUTS, small_world, write_catalog
+from test_precompute import CATALOG, TOOLS_INPUTS, small_world, write_catalog
 from test_privacy_helpers import commit, gitenv, make_repo, privacy_files, write_key_file  # noqa: F401 (gitenv is a fixture)
 from test_privacy_helpers import git as run_git
 from test_release_assemble import make_junction
@@ -39,6 +40,7 @@ from test_site_build import reindex
 from trioforge import rules as rules_module
 from trioforge.data.jsonio import load_strict
 from trioforge.effects import files as effects_files
+from trioforge.model import archery
 from trioforge.precompute import assemble, release, shards
 from trioforge.precompute import service_parity as sp
 from trioforge.precompute.assemble import ReleaseRefused
@@ -64,11 +66,18 @@ def pass_parity(folder, sample, files):
     return 0, "ok\n"
 
 
+def archery_items() -> list[dict]:
+    """The arrow and the quiver that the live rules name, as items of an invented catalog: a release under the live rules is refused when the catalog lacks them (:func:`trioforge.precompute.release.check_archery`)."""
+    live = rules_module.load(REPO / "rules" / "rules.json")
+    arrow, quiver = archery.arrow(live), archery.quiver(live)
+    return [make_item(arrow["item"], arrow["name"], ["AMMO"], weapon=weapon(None, arrow["dmg"], None)), make_item(quiver["item"], quiver["name"], [])]
+
+
 def make_world(directory: Path) -> SimpleNamespace:
     """A world: tables, catalog, privacy lists and key, and empty build/, releases/ and reports/ folders."""
     root = directory
     small_world(root)
-    catalog = write_catalog(root / "derived" / "catalog.json")
+    catalog = write_catalog(root / "derived" / "catalog.json", items=[*CATALOG, *archery_items()])
     (root / "rules" / "held.json").write_text(json.dumps({"version": "2026-12-04", "zones": [], "items": []}), encoding="utf-8")  # (a release is refused without the list: this world holds nothing)
     privacy_files(root)
     key = write_key_file(root / "keys")
@@ -707,6 +716,34 @@ def test_a_catalog_built_without_the_eql_legends_tools_source_is_refused_before_
         build(world, tmp_path, name="no-entry", runner=lambda spec: calls.append(spec.slug))
     assert calls == []
     nothing_left(copy.root)
+
+
+def test_a_release_is_refused_when_the_arrow_or_the_quiver_of_the_rules_is_not_in_the_catalog_as_the_rules_say():
+    """The rules ``archery.arrow`` and ``archery.quiver`` are held to the public catalog before any hour is spent (:func:`trioforge.model.archery.check`, which only a test called): an arrow that is not in the
+    catalog, one that is not the best live arrow (its name and its damage are the rule's) and a quiver the catalog lacks refuse the release, and the rules of the frozen world, which hold neither, refuse nothing."""
+    import copy
+
+    live = rules_module.load(REPO / "rules" / "rules.json")
+    document = json.loads((REPO / "derived" / "catalog.json").read_text(encoding="utf-8"))
+    release.check_archery(live, document)  # (the live rules and the committed catalog agree)
+    arrow, quiver = archery.arrow(live), archery.quiver(live)
+
+    def without(key):
+        made = copy.deepcopy(document)
+        made["items"] = [item for item in made["items"] if item["key"] != key]
+        return made
+
+    with pytest.raises(ReleaseRefused, match=rf"archery.arrow: the item {arrow['item']} is not in the catalog"):
+        release.check_archery(live, without(arrow["item"]))
+    with pytest.raises(ReleaseRefused, match=rf"archery.quiver: the item {quiver['item']} is not in the catalog"):
+        release.check_archery(live, without(quiver["item"]))
+    renamed = copy.deepcopy(document)
+    next(item for item in renamed["items"] if item["key"] == arrow["item"])["weapon"]["dmg"] += 1  # (the catalog has another damage than the rule: the arrow is not the one the rule counts)
+    with pytest.raises(ReleaseRefused, match=r"archery.arrow: the damage of"):
+        release.check_archery(live, renamed)
+    release.check_archery(frozen.rules(), without(arrow["item"]))  # (the frozen document holds no such rule)
+    body = __import__("inspect").getsource(release.build_release)  # (and the build asks before it spends an hour: the check stands beside that of the EQ Legends Tools source)
+    assert 0 < body.index("check_eqlegendstools_source(") < body.index("check_archery(") < body.index("held = held_items(")
 
 
 # ---- the pruning spot check -----------------------------------------------------------------------------------------------------------------------

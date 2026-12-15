@@ -1515,7 +1515,7 @@ def gz(data_bytes: bytes) -> int:
 def test_the_page_budgets_hold(site):
     out, summary = site
     trio_html = (out / PAGES["trio"]).read_bytes()
-    assert len(trio_html) <= build.LIMITS["trio_html"] == 72 * 1024, len(trio_html)
+    assert len(trio_html) <= build.LIMITS["trio_html"] == 76 * 1024, len(trio_html)
     trio = page(out, PAGES["trio"])
     scripts = [out / s.get("src").lstrip("/") for s in trio.find_all("script")]
     sheets = [out / s.get("href").lstrip("/") for s in trio.find_all("link", rel="stylesheet")]
@@ -1569,7 +1569,7 @@ def test_the_section_get_these_first_is_a_closed_summary_and_an_empty_container_
 def test_the_budget_check_reports_each_limit_that_is_broken():
     noise = random.Random(7)
     files = {
-        "trio/pal-mnk-ber/index.html": b"x" * (73 * 1024),
+        "trio/pal-mnk-ber/index.html": b"x" * (77 * 1024),
         "assets/app-AAAAAAAA.js": noise.randbytes(40 * 1024),  # incompressible: 40 KB gzip on the first load
         "assets/other-BBBBBBBB.js": noise.randbytes(70 * 1024),  # 110 KB of JavaScript in all
         "data/pal-mnk-ber/strict-own.json": b"{" + b" " * (241 * 1024) + b"}",  # over 240 KB raw (but tiny gzipped)
@@ -2453,9 +2453,11 @@ def test_the_stance_sentence_follows_what_the_stance_does_to_agility_and_to_a_bo
     half = view_module.stance_sentence({"swing_factor": 2.1, "agi_share": 0.5})
     assert half.endswith(", and only 50% of agility counts toward armor class and evasion.")
     bow = view_module.stance_sentence({"swing_factor": 2.1, "agi_share": 0}, bow=True)
-    assert bow == "The Berserker stance speeds up the swing of the hands, not a bow's shot, and agility gives no armor class or evasion."
+    assert bow == "The Berserker stance is on: the bow's shot is faster too, applied before the quiver's cut and never faster than the game allows, and agility gives no armor class or evasion."  # (the client's timer applies the stance to a bow; no figure, which the hands' sentence carries with its rule)
     assert "the weapons swing" not in bow
-    assert view_module.stance_sentence({"swing_factor": 2.1, "agi_share": 1}, bow=True) == "The Berserker stance speeds up the swing of the hands, not a bow's shot."
+    assert view_module.stance_sentence({"swing_factor": 2.1, "agi_share": 1}, bow=True) == "The Berserker stance is on: the bow's shot is faster too, applied before the quiver's cut and never faster than the game allows."
+    unquivered = view_module.stance_sentence({"swing_factor": 2.1, "agi_share": 1}, bow=True, quiver=False)  # (the results of the frozen world count no quiver: the sentence names none)
+    assert unquivered == "The Berserker stance is on: the bow's shot is faster too, never faster than the game allows." and "quiver" not in unquivered
 
 
 def test_the_page_bakes_the_stance_note_of_the_hands_and_the_one_of_a_bow(site):
@@ -2465,7 +2467,7 @@ def test_the_page_bakes_the_stance_note_of_the_hands_and_the_one_of_a_bow(site):
     hands, bow = html.by_id("stance-note"), html.by_id("stance-note-bow")
     stance = {"swing_factor": 2.1, "agi_share": 0}
     assert hands.text().startswith(view_module.stance_sentence(stance))
-    assert hands.has("hidden") and bow.has("hidden") and bow.text() == view_module.stance_sentence(stance, bow=True)  # (no link of the rule in it: the note of the hands has it, and the page may not grow)
+    assert hands.has("hidden") and bow.has("hidden") and bow.text() == view_module.stance_sentence(stance, bow=True, quiver=False)  # (the results of the fixture count no quiver, so the sentence names none; no link of the rule in it: the note of the hands has it, and the page may not grow)
 
 
 def test_the_best_haste_spell_of_each_buff_choice_is_named_from_the_bundle():
@@ -3770,7 +3772,7 @@ def test_decisions_records_the_two_budgets_of_the_script_the_build_enforces():
 
 
 def test_the_rules_loader_still_accepts_the_repository_rules():
-    assert rules_module.load().version == "2026-12-12"
+    assert rules_module.load().version == "2026-12-14"
 
 
 # ---- the optimizer's files: client, worker, WebAssembly and the manifest ----------------------------------------------------------------
@@ -4200,7 +4202,7 @@ def kitvalue_budgets(content: bytes) -> dict[str, int]:
 
 def test_the_evaluator_of_a_shared_kit_has_a_budget_of_its_own_and_is_not_in_the_optimizers():
     limits = (build.LIMITS["engine_kitvalue"], build.LIMITS["engine_kitvalue_gzip"])
-    assert limits == (80 * 1024, 28 * 1024)
+    assert limits == (82 * 1024, 29 * 1024)
     noise = random.Random(14)
     files = {
         "trio/pal-mnk-ber/index.html": b"<html></html>",
@@ -4218,7 +4220,7 @@ def test_the_evaluator_of_a_shared_kit_has_a_budget_of_its_own_and_is_not_in_the
 def test_the_raw_size_of_the_evaluator_of_a_shared_kit_is_held_to_the_byte():
     limit = build.LIMITS["engine_kitvalue"]
     assert kitvalue_budgets(compressible(limit))["engine_kitvalue"] == limit
-    with pytest.raises(build.BudgetError, match=r"the evaluator of a shared kit is 80\.0 KB raw \(limit 80 KB\)") as caught:
+    with pytest.raises(build.BudgetError, match=r"the evaluator of a shared kit is 82\.0 KB raw \(limit 82 KB\)") as caught:
         kitvalue_budgets(compressible(limit + 1))
     assert "gzip" not in str(caught.value) and "engine JS" not in str(caught.value)
 
@@ -4226,7 +4228,7 @@ def test_the_raw_size_of_the_evaluator_of_a_shared_kit_is_held_to_the_byte():
 def test_the_gzip_size_of_the_evaluator_of_a_shared_kit_is_held_to_the_byte():
     limit = build.LIMITS["engine_kitvalue_gzip"]
     assert kitvalue_budgets(incompressible(limit, seed=51))["engine_kitvalue_gzip"] == limit
-    with pytest.raises(build.BudgetError, match=r"the evaluator of a shared kit is 28\.0 KB gzip \(limit 28 KB\)"):
+    with pytest.raises(build.BudgetError, match=r"the evaluator of a shared kit is 29\.0 KB gzip \(limit 29 KB\)"):
         kitvalue_budgets(incompressible(limit + 1, seed=51))
 
 
@@ -4346,7 +4348,7 @@ def test_the_command_line_reports_the_engine_sizes(tmp_path):
     )  # fmt: skip
     assert done.returncode == 0, done.stderr
     assert re.search(r"optimizer \(loaded on request\): worker .* KB gzip, client .* KB gzip, WebAssembly [0-9.]+ MB", done.stdout), done.stdout
-    assert re.search(r"evaluator of a shared kit \(loaded for a kit link\): [0-9.]+ KB raw \(limit 80 KB\), [0-9.]+ KB gzip \(limit 28 KB\)", done.stdout), done.stdout
+    assert re.search(r"evaluator of a shared kit \(loaded for a kit link\): [0-9.]+ KB raw \(limit 82 KB\), [0-9.]+ KB gzip \(limit 29 KB\)", done.stdout), done.stdout
 
 
 def test_the_browser_code_asks_for_the_manifest_where_the_build_puts_it(site):

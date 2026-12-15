@@ -55,8 +55,8 @@ def test_the_two_worlds_have_their_tops():
 def test_an_item_at_the_top_tier_has_the_client_table_numbers():
     # the game client's table at +11: base 20 -> 42, 40 -> 84 (base + max(n, base * n // 10)); a negative stat moves toward zero by the same, never past it
     vec = at_tier(record(), 11, LIVE)
-    assert vec.stats["STR"] == 42 and vec.stats["STA"] == 84 and vec.stats["HP"] == 5 + 11 and vec.stats["ATK"] == 7 and "AGI" not in vec.stats
-    assert vec.tier == 11 and vec.sv["FIRE"] == 10 + 11
+    assert vec.stats["STR"] == 42 and vec.stats["STA"] == 84 and vec.stats["HP"] == 5 + 11 + 1 and vec.stats["ATK"] == 7 and "AGI" not in vec.stats  # (HP and the resists also gain a fifth of their untiered value at +11: 5 // 5 = 1)
+    assert vec.tier == 11 and vec.sv["FIRE"] == 10 + 11 + 2
     assert at_tier(record(), 10, LIVE).stats["STR"] == 40
 
 
@@ -76,8 +76,8 @@ def test_the_item_model_keeps_ten_as_the_top_of_a_document_that_does_not_say():
 
 def test_a_weapon_at_the_top_tier_takes_the_weapon_rate_to_eleven_tiers():
     weapon = record(slots=["PRIMARY"], weapon={"skill": "1H Slashing", "dmg": 22, "delay": 26, "bonus": None})
-    assert at_tier(weapon, 11, LIVE).weapon.dmg == 22 + 22 * 11 * 10 // 100
-    assert at_tier(weapon, 11, LIVE, weapon_pct=5).weapon.dmg == 22 + 22 * 11 * 5 // 100
+    assert at_tier(weapon, 11, LIVE).weapon.dmg == 22 + 22 * 11 * 10 // 100 + 4  # (and the fifth of the untiered damage, 22 / 5 = 4.4, which the Amplification adds at +11)
+    assert at_tier(weapon, 11, LIVE, weapon_pct=5).weapon.dmg == 22 + 22 * 11 * 5 // 100 + 4
 
 
 # ---- the tier rules of the Upgrade tab ----------------------------------------------------------------------------------------

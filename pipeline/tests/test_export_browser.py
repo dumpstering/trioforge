@@ -390,7 +390,7 @@ def test_assemble_hands_out_copies_so_that_a_caller_cannot_change_the_bundle(pmb
 
 
 def test_the_profile_parts_are_split_by_what_varies_and_nothing_is_in_two_places(pmb):
-    fields = [item.name for item in dataclasses.fields(Profile) if item.name != "reincarnations"]  # (the field is left out of the JSON of a profile that has none, which every profile of the bundle is)
+    fields = [item.name for item in dataclasses.fields(Profile) if item.name not in ("reincarnations", "arrow_dmg", "quiver_cut", "reincarnations_55")]  # (the fields are left out of the JSON of a profile that has none, which every profile of this bundle, made under the frozen rules, is: test_archery_export.py holds the bundle of the live rules)
     common, race_part, role_part, buff_part = (
         set(pmb["profile_common"]),
         {"race", "naked", "iksar_ac"},
@@ -874,6 +874,21 @@ def test_a_regen_window_that_is_not_whole_is_a_reduced_ratio_of_integers(l50):
     assert made["roles"]["tank"]["weights"]["HPREG"] == 15  # 10 ticks a minute x 1.5 minutes x the HP weight of 1
 
 
+def test_a_window_for_each_resource_is_written_for_each_resource_and_the_regen_weights_follow_it(l50):
+    """The live rule holds a window for hit points, mana and endurance. The bundle's ``default_minutes`` then says each of them, as ratios (a document with one number keeps the one ratio it always had)."""
+    data = copy.deepcopy(RAW_RULES)
+    for rule in data["rules"]:
+        if rule["id"] == "regen.value_minutes":
+            rule["value"] = {"HP": 1, "MANA": 3, "END": 0.5}
+    other = Rules(data)
+    tables = dataclasses.replace(TABLES, rules=other)
+    made = bundle(("PAL", "MNK", "BER"), 50, tables, other, l50)
+    assert made["regen_ratios"]["default_minutes"] == {"HP": "1/1", "MANA": "3/1", "END": "1/2"}
+    assert {key: value for key, value in made["regen_ratios"].items() if key != "default_minutes"} == {"ticks_per_minute": "10/1", "max_minutes": "60/1", "match": "1/1000000000000"}
+    weights = made["roles"]["tank"]["weights"]
+    assert (weights["HPREG"], weights["ENDREG"]) == (10, 2.5) and weights["MANAREG"] == pytest.approx(10 * 3 * weights["MANA"])  # (hit points one minute, endurance half a minute, mana three)
+
+
 # ---- the item table: what it holds -----------------------------------------------------------------------------------
 
 
@@ -1291,7 +1306,7 @@ def setups_wanted(role, shield_in_pool):
 @pytest.mark.parametrize("case", POOLS)
 def test_each_evidence_level_lists_the_setups_its_own_pool_allows(case, tmp_path):
     listed, in_strict, in_wiki = POOLS[case]
-    config, meta = grid.load_inputs(PBM, catalog_path=write_catalog(tmp_path, listed))
+    config, meta = grid.load_inputs(PBM, catalog_path=write_catalog(tmp_path, listed), tables_root=frozen.ROOT)  # (the frozen world's tables, as the bundle below is made from: the live rules weigh a regeneration point otherwise)
     made = bundle(PBM, config.level, TABLES, RULES, config.spells, data_release=meta.data_release, catalog=listed)
     for role in roles.roles_for(PBM):
         assert made["roles"][role]["setups_by_evidence"] == {

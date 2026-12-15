@@ -696,7 +696,7 @@ FIELDS = [f.name for f in dataclasses.fields(Profile)]
 
 def test_the_json_lists_every_field_and_a_format_number():
     data = json.loads(build().to_json())
-    assert list(data) == ["format", *(name for name in FIELDS if name != "reincarnations")]  # (the count is in the JSON only when it is not 0: see test_profile_variants.py)
+    assert list(data) == ["format", *(name for name in FIELDS if name not in ("reincarnations", "arrow_dmg", "quiver_cut", "reincarnations_55"))]  # (the count, the arrow and the quiver are in the JSON only when they are not 0: see test_profile_variants.py and test_archery.py)
     assert data["format"] == 1
     for name in ("race", "trio", "level", "role", "evidence", "aa", "naked", "buff_totals", "spell_haste", "haste_cap",
                  "softcap", "cs_pct", "pe_pct", "defense_cap", "monk", "iksar_ac", "placement", "pools", "caps",

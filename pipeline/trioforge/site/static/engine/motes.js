@@ -13,6 +13,9 @@
 // left ("motes", with `nextRun` the fewest motes of the runs left, the shortest, or null when the limit was reached), or when no item has a run ("no-gain": nothing that is left gains anything, at any
 // length). It is greedy: the best run after the runs before it, not a proven best plan.
 //
+// An item that cannot be upgraded (the tier rule `never`: its vector has `no_upgrade`, as ItemVec does) is never offered a step, whatever tier the kit is at, and is not counted in `left()`, as `mote_order` of
+// motes.py has it.
+//
 //   createMoteWalk({profile, kit, itemAt, setup, monkBins, procs, buffset, buffs, motes}) -> {start, step(), ending(), left(), spent(), nextRun()}
 //       the walk: `kit` the 22 places, each an item as `atTier` gives it (frozen, with its `key` and its `tier`) or null (undefined is taken as null, as Python takes None); `itemAt(key, tier)` the
 //       item at another tier (it throws for an item with no record: that is found at the start, as the reference finds it, and is a MoteError); `setup`, `monkBins` and `buffset` the evaluator's
@@ -117,7 +120,7 @@ export function createMoteWalk({ profile, kit, itemAt, setup, monkBins, procs, b
   let spent = 0;
   let nextRun = null;
 
-  const left = () => slots.reduce((total, item) => (item === null ? total : total + (MAX_TIER - item.tier)), 0);
+  const left = () => slots.reduce((total, item) => (item === null || item.no_upgrade ? total : total + (MAX_TIER - item.tier)), 0);
 
   return {
     start,
@@ -139,7 +142,7 @@ export function createMoteWalk({ profile, kit, itemAt, setup, monkBins, procs, b
       let shortest = null; // the fewest motes of any run, fitting or not
       for (let place = 0; place < PLACES; place += 1) {
         const item = slots[place];
-        if (item === null || item.tier >= MAX_TIER) continue;
+        if (item === null || item.tier >= MAX_TIER || item.no_upgrade) continue;
         let run = null;
         for (let k = 1; item.tier + k <= MAX_TIER; k += 1) {
           const raised = itemAt(item.key, item.tier + k);

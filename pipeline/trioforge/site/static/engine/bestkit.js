@@ -13,7 +13,7 @@
 //   weightsAreOwn(weights)                        -> whether the weights of a request are the role's own (none, or all sliders at x1, no custom weight and no window)
 //   BestKitError                                  -> the visitor's choices that the bundle does not have (a race, a role, a buff set, a setup, a weight, a weapon tier rate): not a fault of the data
 //
-// What a view is. `scenario` is {race, role, buffs, evidence, setup, deity?, reincarnations?, backstab?}, `tier` the tier every item of the pool is at (0 to 10), `records` the item table (`readItemTable`:
+// What a view is. `scenario` is {race, role, buffs, evidence, setup, deity?, reincarnations?, reincarnations_55?, backstab?}, `tier` the tier every item of the pool is at (0 to 10), `records` the item table (`readItemTable`:
 // a Map from the key of an item to its record) and `bundle` the trio's bundle (`readBundle`). The pool is what the precompute solves (`select_items` and `Context.pool` in
 // pipeline/trioforge/precompute/grid.py):
 //   * the records of the evidence level: the strict ones for the strict level, the strict and the wiki ones for any other;

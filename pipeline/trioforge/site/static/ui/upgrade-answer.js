@@ -262,6 +262,10 @@ export function createUpgradeAnswer(root, env) {
   const expanders = []; // best sets, Every slot: the ones that ask the optimizer, in the order of the page
 
   const nameOf = (key) => records.get(key)?.name ?? key;
+  /** The keys of the items that cannot be upgraded (the tier rule `never`): the answers are held to it (a candidate of the tier mode is at +0, whatever the mode): protocol.js `tierFits`. */
+  const neverKeys = () => [...records].filter(([, record]) => record?.tier_rule === "never").map(([key]) => key);
+  /** An item with its tier as the page words it: an item that cannot be upgraded (`never`) has none to say, since it stays at +0 and nothing brings it up. */
+  const named = (key, tier) => (records.get(key)?.tier_rule === "never" ? nameOf(key) : `${nameOf(key)} ${words.tierLabel(tier)}`);
   // (the key of the view the section's answers were asked for: the backstab requirement of the page is not part of it, since the answers do not apply it, and its change is no reason to ask again)
   const viewKey = () => {
     const { backstab, ...asked } = view();
@@ -295,8 +299,11 @@ export function createUpgradeAnswer(root, env) {
     stopButton = null;
   }
 
-  /** Tell the page the kit that Equip now shows, or that there is none: each place `{key, name, tier}` or null, and the record of an item of the item table (it says what a class may wear and where). */
-  function publishEquip(kit) {
+  /**
+   * Tell the page the kit that Equip now shows, or that there is none: each place `{key, name, tier}` or null, the record of an item of the item table (it says what a class may wear and where) and the weapon `setup` the
+   * answer was worked out for (the section Effects to exalt places a proc on the hands that swing under it).
+   */
+  function publishEquip(kit, setup) {
     if (onEquipKit === null) return;
     try {
       onEquipKit(
@@ -310,6 +317,7 @@ export function createUpgradeAnswer(root, env) {
               }),
               record: (key) => records.get(key) ?? null,
               defaults: env.itemDefaults ?? null,
+              setup,
             },
       );
     } catch {
@@ -388,7 +396,7 @@ export function createUpgradeAnswer(root, env) {
         if (ident === null) cell = el("td", { class: "muted", text: words.emptyName });
         else {
           const [key, tier] = split(ident);
-          cell = el("td", {}, el("span", { class: "owned-name", text: `${nameOf(key)} ${words.tierLabel(tier)}`, "data-item": key, "data-where": words.slotLabel(index) }));
+          cell = el("td", {}, el("span", { class: "owned-name", text: named(key, tier), "data-item": key, "data-where": words.slotLabel(index) }));
           if (notes[index] !== "") cell.append(" ", el("span", { class: "owned-meta equip-where", text: notes[index], "data-item-also": key }));
         }
         return el("tr", {}, el("th", { scope: "row", text: words.slotLabel(index) }), cell);
@@ -404,7 +412,7 @@ export function createUpgradeAnswer(root, env) {
     equip.hidden = false;
     ctx.drawn = true;
     ctx.equip = step.kit === null ? null : { kit: [...step.kit], buffs: [...(step.buffs ?? [])] }; // (what Every slot starts from; none when no kit was found)
-    publishEquip(step.kit === null || filledOf(step.kit) === 0 ? null : step.kit);
+    publishEquip(step.kit === null || filledOf(step.kit) === 0 ? null : step.kit, ctx.request.scenario.setup);
     tellGear(gearOf(ctx), false);
     share.show(step.kit !== null && filledOf(step.kit) > 0);
     if (more !== null) more.hidden = false;
@@ -497,7 +505,7 @@ export function createUpgradeAnswer(root, env) {
     const what =
       step.kind === "upgrade"
         ? `Upgrade your ${name} ${words.tierLabel(step.sourceTier)} to ${words.tierLabel(tier)}`
-        : `Get ${step.kind === "copy" ? "another " : ""}${name} ${words.tierLabel(tier)}`;
+        : `Get ${step.kind === "copy" ? "another " : ""}${named(key, tier)}`;
     const source = withSource ? sourceText(records.get(key)) : "";
     // the gain: "Gain +341 kit value", or for a gain of 0 or below the words of the rule with their link (a node, where the others are text)
     const gain = inSet ? "" : step.gainValue > 0 ? `Gain ${gainOf(step)} kit value` : el("span", { class: "owned-meta step-gain" }, `${changeWords(step.gainValue)}: `, hasteLink());
@@ -558,7 +566,7 @@ export function createUpgradeAnswer(root, env) {
 
   const nameOfIdent = (ident) => {
     const [key, tier] = split(ident);
-    return `${nameOf(key)} ${words.tierLabel(tier)}`;
+    return named(key, tier);
   };
 
   /** The path of the answer in hand: the latest request, when nothing has superseded it. */
@@ -927,7 +935,7 @@ export function createUpgradeAnswer(root, env) {
       if (stamp !== epoch || !exp.isOpen()) return;
       controller = new AbortController();
       const ask = { controller, sent: false };
-      const asking = engine.runScenario(job.request(), { signal: controller.signal, onSent: () => (ask.sent = true) });
+      const asking = engine.runScenario(job.request(), { signal: controller.signal, onSent: () => (ask.sent = true), fixed: neverKeys() });
       onClient = ask;
       inFlight = asking
         .then(
@@ -985,7 +993,7 @@ export function createUpgradeAnswer(root, env) {
       trio,
       level,
       mode: FARM_PATH,
-      scenario: { race: shown.race, role: shown.role, buffs: shown.buffs, evidence: shown.evidence, setup: shown.setup, ...(shown.reincarnations ? { reincarnations: shown.reincarnations } : {}) },
+      scenario: { race: shown.race, role: shown.role, buffs: shown.buffs, evidence: shown.evidence, setup: shown.setup, ...(shown.reincarnations ? { reincarnations: shown.reincarnations } : {}), ...(shown.reincarnations_55 ? { reincarnations_55: shown.reincarnations_55 } : {}) },
       owned: pairs,
       tierMode: { ...tierMode },
       steps: LIMITS.maxPathSteps,
@@ -1198,7 +1206,7 @@ export function createUpgradeAnswer(root, env) {
       }
       pathAsk = ctx;
       inFlight = engine
-        .runScenario(request, { onStep: (step) => onStep(ctx, step), onProgress: (report) => onProgress(ctx, report), signal: ctx.controller.signal, onSent: () => (ctx.sent = true) })
+        .runScenario(request, { onStep: (step) => onStep(ctx, step), onProgress: (report) => onProgress(ctx, report), signal: ctx.controller.signal, onSent: () => (ctx.sent = true), fixed: neverKeys() })
         .then(
           (result) => finish(ctx, result),
           (error) => onFault(ctx, error),

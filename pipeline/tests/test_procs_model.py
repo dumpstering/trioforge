@@ -4,11 +4,17 @@ Every item, class pairing and effect here is invented. A proc is worth ``value``
 weapon index of the hand that swings it, with no haste factor; the off hand takes the dual-wield factor.
 """
 
+import dataclasses
+import json
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
 from solver_helpers import TABLES, kit_from_groups, make_item, make_profile
 
+from trioforge.classes import CLASS_CODES
+from trioforge.effects.plan import _fit as fit
+from trioforge.effects.plan import needs_primary
 from trioforge.model import formulas as fm
 from trioforge.model import roles
 from trioforge.model.items import SLOT_INSTANCES, WeaponVec
@@ -62,6 +68,16 @@ def test_below_the_socket_tier_an_item_counts_its_own_best_proc_only():
     assert [(e.effect, e.value, e.donor, e.mode) for e in entries] == [("e-flame", 500, "axe", "n")]  # one proc, the best of its own; nothing is hosted below +4
 
 
+def test_an_item_that_cannot_be_upgraded_hosts_no_proc_at_any_tier_of_the_kit_and_counts_its_own_alone():
+    cold = table(
+        [effect("frost", 300), effect("flame", 500), effect("borrowed", 900)],
+        [donor("frost", "axe"), donor("flame", "axe"), donor("borrowed", "far-off")],
+    )
+    fixed = dataclasses.replace(blade("axe", tier=11), no_upgrade=True)  # (the tier of the kit it is worn in: the item stays what it is at +0)
+    assert not cold.hosted(fixed) and cold.hosted(blade("axe", tier=11))
+    assert [(e.effect, e.donor, e.mode) for e in cold.entries(fixed, "PRIMARY")] == [("e-flame", "axe", "n")]
+
+
 def test_at_the_socket_tier_an_item_counts_the_best_proc_it_can_host_and_the_native_is_one_of_them():
     warm = table(
         [effect("frost", 300), effect("flame", 500), effect("borrowed", 900)],
@@ -98,10 +114,39 @@ def test_a_donor_needs_a_slot_in_common_with_the_host_and_a_primary_only_donor_n
         [donor("pole", "polearm", slots=("PRIMARY",), primary_only=True), donor("blunt", "club", slots=("SECONDARY",))],
     )
     item = blade("axe")
-    assert [e.effect for e in only.entries(item, "PRIMARY")] == ["e-pole", "e-blunt"]  # the club shares the secondary slot with the axe
+    assert [e.effect for e in only.entries(item, "PRIMARY")] == ["e-pole"]  # the club shares the secondary slot with the axe, but the axe is worn in the primary hand: the hand is not a slot of the club
     assert [e.effect for e in only.entries(item, "SECONDARY")] == ["e-blunt"]  # a primary-only donor is hosted in the primary hand alone
     plain = blade("pick", slots=("PRIMARY",))
     assert [e.effect for e in only.entries(plain, "PRIMARY")] == ["e-pole"]  # (no slot in common with the club)
+
+
+def test_the_table_hosts_what_the_exalt_plan_lets_a_proc_sit_on_for_the_real_items_of_the_catalog():
+    """The two answer the same question, whether the effect of a donor can sit on a host worn in a hand, and are held together on real items: one item of each kind of the live catalog (its slots, its classes, a
+    two-hander or not) for each of two trios and each hand. The rules that the table leaves to the setup of the kit (a weapon that swings) are not asked of the plan here."""
+    catalog = json.loads((Path(__file__).resolve().parents[2] / "derived" / "catalog.json").read_text(encoding="utf-8"))["items"]
+    kinds: dict[tuple, dict] = {}
+    for record in sorted(catalog, key=lambda r: r["key"]):
+        if record.get("slots") and record.get("weapon") and record.get("tier_rule") != "never":
+            kinds.setdefault((tuple(sorted(record["slots"])), tuple(sorted(record["classes"])), (record["weapon"].get("skill") or "").startswith("2H")), record)
+    assert len(kinds) > 20, "the live catalog must give many kinds of weapon, or the test says nothing"
+    seen_both = set()
+    for trio in (("WAR", "SHM", "ENC"), ("RNG", "ROG", "BER")):
+        for donor_record in kinds.values():
+            carried = {"key": donor_record["key"], "classes": donor_record["classes"], "slots": donor_record["slots"], "two_hand": (donor_record["weapon"].get("skill") or "").startswith("2H")}
+            usable = frozenset(c for c in trio if "ALL" in carried["classes"] or c in carried["classes"])
+            procs = table([effect("x", 500)], [ProcDonor("e-x", "donor", frozenset(carried["slots"]), usable, needs_primary(carried), False)], trio=trio)
+            for host_record in kinds.values():
+                host = {"classes": host_record["classes"], "slots": host_record["slots"], "tier_rule": host_record["tier_rule"], "weapon": host_record["weapon"]}
+                classes = CLASS_CODES if "ALL" in host["classes"] else host["classes"]
+                item = dataclasses.replace(make_item("host", host["slots"], tier=4), classes=frozenset(classes))  # (make_item reads no class list as every class; some pages list none)
+                for hand in ("PRIMARY", "SECONDARY"):
+                    if hand not in host["slots"]:
+                        continue  # (an item is worn in a hand only if the hand is one of its slots)
+                    plan_says = fit(carried, host, trio, hand)[0] is None
+                    table_says = bool(procs.entries(item, hand))
+                    assert table_says == plan_says, (trio, carried["key"], carried["slots"], host_record["key"], host["slots"], hand)
+                    seen_both.add(plan_says)
+    assert seen_both == {True, False}, "the real items must give a host and a refusal, or the test says nothing"
 
 
 def test_equal_values_record_the_donor_with_the_smallest_item_key():

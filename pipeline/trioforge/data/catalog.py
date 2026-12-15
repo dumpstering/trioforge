@@ -45,6 +45,9 @@ order.
 An item whose key is in the hand list ``not_shields`` is never typed as a shield, whatever its page or its name says.
 Everything else keeps ``item_type`` ``null`` and the source ``null``. See :func:`assign_item_types`.
 
+**Items that cannot be upgraded.** An item whose page says so has the tier rule ``never`` and the reason ``no_upgrade_source`` (``wiki``: the notes of the wiki page; ``eqlegendstools``: the restriction note of the item page of EQ Legends Tools,
+see :mod:`trioforge.data.eqlt_merge`). The hand list ``no_upgrade`` of ``rules/hand-lists.json`` says it of an item whose pages do not, and comes first: its reason is ``hand-list``. See :func:`assign_no_upgrade`.
+
 **Class and race lists.** A page that says ``Race: NONE`` (or ``Class: NONE``) states an empty list: nobody may wear
 (or use) the item. The list stays empty and the evidence ladder marks the item ``not-for-bis`` with the note
 ``race NONE`` (``class NONE``). A page with no ``Race:`` line is read as all races, as ever, and says nothing. A ``Class:`` or ``Race:`` line with nothing after it also gives an empty list, and the note says ``class left blank`` (``race left blank``), not NONE.
@@ -73,6 +76,7 @@ Exit status: 0 done, 2 refused or failed (one line on stderr, nothing written).
 from __future__ import annotations
 
 import argparse
+import copy
 import gzip
 import hashlib
 import importlib
@@ -92,6 +96,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import jsonschema
+
 import trioforge
 from trioforge.classes import CLASS_CODES
 from trioforge.community import CommunityError, read_document
@@ -105,20 +111,25 @@ from trioforge.data.evidence import (
     Report,
     classify,
     context_for,
+    handed_in,
     is_known_zone,
     load_aliases,
     load_hand_lists,
     load_held_lists,
+    out_of_era_tags,
     title_key,
 )
 from trioforge.data.jsonio import JsonFileError, load_strict, render
 from trioforge.data.normalize import (
     ITEM_TYPE_SOURCES,
+    NO_UPGRADE_SOURCES,
     SLOTS,
+    _tier_rule,
     normalize,
     promote_bullet_zones,
     sanitize_text,
     validate_item,
+    validate_sources,
 )
 from trioforge.data.eqlt_merge import merge_eqlegendstools
 from trioforge.privacy.textnorm import normalize_unicode
@@ -133,13 +144,20 @@ __all__ = [
     "ATTRIBUTION",
     "BuildError",
     "GENERATOR",
+    "HAND_DECISIONS",
     "LICENSE",
     "OUTPUT_FILES",
     "SHIELD_NAME",
+    "apply_source_overrides",
+    "overrides_over_eqlt",
+    "check_duplicate_originals",
     "assign_item_types",
+    "assign_no_upgrade",
     "build_catalog",
     "check_client",
+    "check_hand_decisions",
     "check_seen_output",
+    "hand_decision_report",
     "load_community_keys",
     "load_seen_keys",
     "main",
@@ -717,6 +735,121 @@ def assign_item_types(items: Sequence[dict[str, Any]], hand: HandLists) -> dict[
     }
 
 
+#: the lists of ``rules/hand-lists.json`` that decide about single items, which the builder checks against the pull and reports when an entry changes nothing
+HAND_DECISIONS = ("kept_quest_items", "in_era_items", "source_overrides", "duplicate_rows")
+
+
+def check_hand_decisions(items: Sequence[Mapping[str, Any]], hand: HandLists) -> None:
+    """Refuse an entry of the three decision lists (:data:`HAND_DECISIONS`) whose key is on no page of this pull or whose name is not the item's (names are compared as titles are): the list
+    would say something about an item that is not there or not that one. ``BuildError`` names the first problem and counts the others."""
+    names = {item["key"]: item["name"] for item in items}
+    problems = []
+    for section in HAND_DECISIONS:
+        for key, entry in getattr(hand, section).items():
+            if key not in names:
+                problems.append(f"{section}: {key} ({entry['name']}) is on no page of this pull")
+            elif title_key(names[key]) != title_key(entry["name"]):
+                problems.append(f"{section}: {key} is {names[key]!r} and not {entry['name']!r}")
+            elif section == "duplicate_rows" and entry["of"] == key:
+                problems.append(f"{section}: {key} repeats itself")
+            elif section == "duplicate_rows" and entry["of"] not in names:
+                problems.append(f"{section}: {key} repeats {entry['of']}, which is on no page of this pull")
+    if problems:
+        raise BuildError(f"rules/hand-lists.json: {len(problems)} problem(s), first: {problems[0]}")
+
+
+def apply_source_overrides(items: Sequence[dict[str, Any]], hand: HandLists) -> list[str]:
+    """Replace, in place, the sources of each item of the list ``source_overrides`` with a copy of its entry's, and return the keys of the entries that changed nothing (the item had these sources already).
+    The tier rule is made again from the new sources, as the wiki's parser and the EQ Legends Tools merge make it, so that an item has the rule its own sources give (an item that cannot be upgraded stays so)."""
+    idle = []
+    for item in items:
+        entry = hand.source_overrides.get(item["key"])
+        if entry is None:
+            continue
+        if item["sources"] == entry["sources"]:
+            idle.append(item["key"])
+        else:
+            item["sources"] = copy.deepcopy(entry["sources"])
+            item["tier_rule"] = _tier_rule(item["name"], set(item["flags"]), item["sources"], item.get("tier_rule") == "never")
+            try:
+                validate_sources(item["sources"])  # (the wiki's path and the EQ Legends Tools merge hold every item to the schema; so does an override, naming the entry that does not fit)
+            except jsonschema.ValidationError as error:
+                raise BuildError(f"rules/hand-lists.json: the sources of the source_overrides entry {item['key']} do not make a catalog item ({' '.join(str(error.message).split())[:160]})") from None
+    return idle
+
+
+def overrides_over_eqlt(items: Sequence[Mapping[str, Any]], hand: HandLists) -> list[str]:
+    """The keys of the entries of ``source_overrides`` that change the drops of an item whose origin is EQ Legends Tools (read before the overrides are applied): the page of the tools is the source of truth
+    for the drops of such an item, and a decision that replaces them says something against it. The build reports them (``hand_decisions.source_overrides.over_eqlt``) and does not refuse them."""
+    return sorted(
+        item["key"] for item in items
+        if item["key"] in hand.source_overrides and item.get("origin") and item["sources"]["drops"] != hand.source_overrides[item["key"]]["sources"]["drops"]
+    )  # fmt: skip
+
+
+def check_duplicate_originals(items: Sequence[Mapping[str, Any]], hand: HandLists) -> None:
+    """Refuse an entry of ``duplicate_rows`` whose original (``of``) is not a live row that can be worn: a row is hidden as a repeat of another only when the other stays in the kits (its evidence level is
+    strict or wiki and it has a slot), or the item would be lost from them. Read after the evidence is made; ``BuildError`` names the first problem and counts the others."""
+    by_key = {item["key"]: item for item in items}
+    problems = []
+    for key, entry in hand.duplicate_rows.items():
+        original = by_key.get(entry["of"])
+        if original is None or key not in by_key:
+            continue  # (check_hand_decisions refuses a key that is on no page)
+        level = (original.get("evidence") or {}).get("level")
+        if level not in ("strict", "wiki") or not original.get("slots"):
+            problems.append(f"duplicate_rows: {key} repeats {entry['of']}, which is {'at the level ' + str(level) if level not in ('strict', 'wiki') else 'an item with no slot'} and so no row to keep")
+    if problems:
+        raise BuildError(f"rules/hand-lists.json: {len(problems)} problem(s), first: {problems[0]}")
+
+
+def hand_decision_report(
+    items: Sequence[Mapping[str, Any]], context: Any, *, idle_overrides: Sequence[str], over_eqlt: Sequence[str] = ()
+) -> dict[str, dict[str, Any]]:
+    """For each decision list, how many entries it has and the keys of those that change nothing: a kept quest item that no quest asks for, an in-era item that has no out-of-era tag and an override
+    that left the sources as they were (``idle_overrides``, from :func:`apply_source_overrides`) and the entries that changed the drops of an item that EQ Legends Tools has a page for (``over_eqlt``, from :func:`overrides_over_eqlt`). An entry that does nothing is a decision the pull has outgrown: the build says so, and the list can be mended."""
+    hand = context.hand
+    by_key = {item["key"]: item for item in items}
+    return {
+        "kept_quest_items": {
+            "entries": len(hand.kept_quest_items),
+            "idle": [key for key in hand.kept_quest_items if key in by_key and not handed_in(by_key[key], context, decided=False)],
+        },
+        "in_era_items": {
+            "entries": len(hand.in_era_items),
+            "idle": [key for key in hand.in_era_items if key in by_key and not out_of_era_tags(by_key[key], hand, decided=False)],
+        },
+        "source_overrides": {"entries": len(hand.source_overrides), "idle": list(idle_overrides), "over_eqlt": list(over_eqlt)},
+        "duplicate_rows": {
+            "entries": len(hand.duplicate_rows),
+            "idle": [  # (an entry whose row is hidden for another reason, or that the ladder did not give the reason: the list changes nothing there)
+                key for key in hand.duplicate_rows
+                if key in by_key and by_key[key].get("evidence") and not any(reason["code"] == "duplicate-row" for reason in by_key[key]["evidence"]["reasons"])
+            ],
+        },
+    }
+
+
+def assign_no_upgrade(items: Sequence[dict[str, Any]], hand: HandLists) -> dict[str, Any]:
+    """Give every item that the hand list ``no_upgrade`` names the tier rule ``never`` and the reason ``hand-list``, in place, and say what is there: the hand list comes first, so that an item that a page also says cannot
+    be upgraded has the hand list as its reason (what the pages said is read by :func:`trioforge.data.normalize.normalize` and :func:`trioforge.data.eqlt_merge.merge_eqlegendstools`).
+
+    Returns the counts for the summary: ``by_source`` (every item of the catalog whose rule is ``never``, by the reason it gives, :data:`~trioforge.data.normalize.NO_UPGRADE_SOURCES`) and ``hand_list_stale`` (entries whose key is on
+    no page of this pull, or whose name is not the name of the item with that key: a key decides, the name is for the reader).
+    """
+    by_key = {item["key"]: item for item in items}
+    names = {key: title_key(item["name"]) for key, item in by_key.items()}
+    stale = 0
+    for key, entry in hand.no_upgrade.items():
+        item = by_key.get(key)
+        if item is None or names[key] != title_key(entry["name"]):
+            stale += 1
+        if item is not None:
+            item["tier_rule"], item["no_upgrade_source"] = "never", "hand-list"
+    by_source = Counter(item["no_upgrade_source"] for item in items if item["tier_rule"] == "never")
+    return {"by_source": {source: by_source[source] for source in NO_UPGRADE_SOURCES}, "hand_list_stale": stale}
+
+
 def _counts(items: Sequence[Mapping[str, Any]], skipped: Counter) -> dict[str, Any]:
     by_level = Counter(item["evidence"]["level"] for item in items)
     wearable = [item for item in items if item["slots"]]
@@ -846,6 +979,10 @@ def build_catalog(
         listed = ", ".join(stale[:10]) + (f" and {len(stale) - 10} more" if len(stale) > 10 else "")
         raise BuildError(f"rules/held.json: the held list names {len(stale)} item{'' if len(stale) == 1 else 's'} that no item of the catalog has: {listed}")
     item_types = assign_item_types(items, hand)
+    check_hand_decisions(items, hand)
+    over_eqlt = overrides_over_eqlt(items, hand)
+    idle_overrides = apply_source_overrides(items, hand)
+    no_upgrade = assign_no_upgrade(items, hand)
 
     context = context_for(
         items,
@@ -872,7 +1009,7 @@ def build_catalog(
             "date": snapshot.date,
         },
         {"file": "derived/client/zones.json", "sha256": client.file_sha256, "date": client.game_date},
-        {"file": "derived/quests.json", "sha256": _file_sha256(quests_file), "date": _first_input_date(quests_doc, generated)},
+        {"file": "derived/quests.json", "sha256": _file_sha256(quests_file), "date": _input_date(quests_doc, generated)},
         {"file": "rules/zone-aliases.json", "sha256": _file_sha256(rules / "zone-aliases.json"), "date": _version_of(rules / "zone-aliases.json", generated)},
         {"file": "rules/hand-lists.json", "sha256": _file_sha256(rules / "hand-lists.json"), "date": _version_of(rules / "hand-lists.json", generated)},
         {"file": "rules/held.json", "sha256": held_content_sha256(held), "hash_of": HELD_HASH_OF, "date": _version_of(rules / "held.json", generated)},
@@ -897,12 +1034,16 @@ def build_catalog(
             warnings.append({"key": item["key"], "code": warning["code"], "field": warning["field"]})
     unmapped = sorted(report.unmapped_zones.items(), key=lambda pair: (-pair[1], pair[0]))
     community_unknown = len(community - set(keys))
+    check_duplicate_originals(items, hand)
+    hand_decisions = hand_decision_report(items, context, idle_overrides=idle_overrides, over_eqlt=over_eqlt)
     counts = _counts(items, skipped)
     summary = {
         "provenance": provenance,
         "license": LICENSE,
         "counts": counts,
         "item_types": item_types,
+        "hand_decisions": hand_decisions,
+        "no_upgrade": no_upgrade,
         "unmapped_zones": [{"zone": zone, "items": count} for zone, count in unmapped[:MAX_UNMAPPED_ZONES]],
         "unmapped_zone_total": len(unmapped),
         "unknown_era_tags": {tag: report.unknown_eras[tag] for tag in sorted(report.unknown_eras)},
@@ -958,11 +1099,11 @@ def build_catalog(
     return summary
 
 
-def _first_input_date(document: Any, fallback: str) -> str:
+def _input_date(document: Any, fallback: str) -> str:
+    """The date of a derived file in the provenance of the catalog: the newest of the dates of its own inputs (a file made again with a later input is of that day), else ``fallback``."""
     inputs = ((document.get("provenance") or {}).get("inputs")) if isinstance(document, dict) else None
-    if isinstance(inputs, list) and inputs and isinstance(inputs[0], dict) and isinstance(inputs[0].get("date"), str):
-        return inputs[0]["date"]
-    return fallback
+    dates = [entry["date"] for entry in inputs if isinstance(entry, dict) and isinstance(entry.get("date"), str)] if isinstance(inputs, list) else []
+    return max(dates, default=fallback)
 
 
 def _version_of(path: Path, fallback: str) -> str:
@@ -1007,6 +1148,12 @@ def _print_summary(summary: Mapping[str, Any], out: Path) -> None:
     shields = types["shield_by_source"]
     print(f"shields ({sum(shields.values())}): " + ", ".join(f"{source} {n}" for source, n in shields.items()))
     print(f"hand lists: {types['shield_vetoed']} vetoed, {types['hand_list_stale']} stale")
+    for section, found in summary["hand_decisions"].items():
+        print(f"hand decisions, {section}: {found['entries']} entries, {len(found['idle'])} change nothing" + (f" ({', '.join(found['idle'])})" if found["idle"] else ""))
+        if found.get("over_eqlt"):
+            print(f"  WARNING: {', '.join(found['over_eqlt'])} change the drops of an item that EQ Legends Tools has a page for, which the tools' page is the source of truth for")
+    never = summary["no_upgrade"]
+    print(f"cannot be upgraded ({sum(never['by_source'].values())}): " + ", ".join(f"{source} {n}" for source, n in never["by_source"].items()) + f"; {never['hand_list_stale']} stale")
     if counts["skipped"]:
         print("skipped pages: " + ", ".join(f"{reason} {n}" for reason, n in counts["skipped"].items()))
     print("hidden because: " + ", ".join(f"{code} {n}" for code, n in counts["hidden_by_reason"].items()))

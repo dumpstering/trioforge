@@ -3,6 +3,8 @@
 export const SETUP_ORDER = ["1h-shield", "2h", "dw", "stick", "ranged"];
 /** The setup a build lists first where that is not the first of `SETUP_ORDER` (`_LISTED_FIRST` of model/weapons.py, which a test holds this to): the first of two setups of equal value wins a tie, and for the Caster that is the stat stick. */
 export const LISTED_FIRST = { caster: "stick" };
+/** The setups that are never the best setup of a build, though the build plays them (`NOT_DEFAULT_SETUPS` of model/weapons.py, which a test holds this to): the Bow setup of Tank and Melee damage. */
+export const NOT_DEFAULT_SETUPS = {"melee": ["ranged"], "tank": ["ranged"]};
 const KIT_SIZE = 22;
 const TOTALS_FIELDS = ["ac", "hp", "mana", "end", "haste", "atk", "mr", "fr", "cr", "dr", "pr", "hpreg", "manareg", "endreg"];
 
@@ -167,10 +169,12 @@ export class Shard {
     };
   }
 
-  /** The role's best setup here: the highest value, the earlier setup on a tie. */
+  /** The role's best setup here: the highest value, the earlier setup on a tie. The Bow setup of Tank and Melee damage is never the best, whatever it is worth (a build always has a default: a list with nothing else in it is taken as it is). */
   bestSetup(race, role, tier) {
     let best = null;
-    for (const setup of this.setupsFor(role)) {
+    const setups = this.setupsFor(role);
+    const left = setups.filter((setup) => !(NOT_DEFAULT_SETUPS[role] ?? []).includes(setup));
+    for (const setup of left.length > 0 ? left : setups) {
       const row = this.rows.get(rowKey(race, role, tier, setup));
       if (row && (best === null || row[5] > best.value)) best = { setup, value: row[5] };
     }

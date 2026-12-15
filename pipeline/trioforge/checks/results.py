@@ -29,6 +29,7 @@ from typing import Any
 
 from trioforge.classes import CLASS_CODES
 from trioforge.model.items import SLOT_GROUPS, ItemVec, at_tier
+from trioforge.model.weapons import default_setups
 from trioforge.oldresults import other_rules_files
 
 __all__ = [
@@ -311,7 +312,8 @@ def _kits_of(folder: Path, evidence: str | None, buffs: str, race: str | None) -
                 rows.setdefault((row[1], row[2]), []).append((number, row))
         kits = []
         for (role, tier), candidates in rows.items():
-            number, row = min(candidates, key=lambda c: (-c[1][5], order.get(c[1][1], {}).get(c[1][3], len(order))))
+            allowed = set(default_setups(role, {c[1][3] for c in candidates}))  # (the Bow setup of Tank and Melee damage is never the best setup)
+            number, row = min((c for c in candidates if c[1][3] in allowed), key=lambda c: (-c[1][5], order.get(c[1][1], {}).get(c[1][3], len(order))))
             totals = dict(zip(shard["totals_keys"], shard["totals"][row[7]], strict=True))
             lacking = [key for key in REQUIRED_TOTALS if key not in totals]
             if lacking:

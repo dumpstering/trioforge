@@ -594,7 +594,7 @@ def load_inputs(
     if effect_spells.is_file():  # (made for the learn limit of the rules, or refused whether the run has procs or not: the file is part of the inputs of a run that has them)
         from trioforge.effects.spells import SpellBook  # (imported here: the layer is heavy and only the parent needs it)
 
-        SpellBook.load(effect_spells, learn_cap=rules_module.learn_limit(rules))
+        SpellBook.load(effect_spells, learn_cap=rules_module.learn_limit(rules), expansions=rules_module.spell_expansions(rules))
     if procs and not effect_spells.is_file():
         raise FileNotFoundError(
             "derived/client/effect-spells.json is not there: the weapon procs of the score are made from it (derive it with trioforge.effects.derive, or ask for a run with no procs)"
@@ -639,7 +639,7 @@ def proc_table(items: Sequence[Mapping[str, Any]], trio: Sequence[str], rules: A
     if not carriers:
         return None
     j = judgment.Judgment.from_rules(rules)
-    book = effect_spell_book.SpellBook.load(effect_spells, learn_cap=j.learn_cap)
+    book = effect_spell_book.SpellBook.load(effect_spells, learn_cap=j.learn_cap, expansions=rules_module.spell_expansions(rules))
     # (an effect the catalog has and the file was not derived for would count 0 as a proc, in silence: the run stops and says which)
     book.check_names({derive.ALIASES.get(effect["name"], effect["name"]) for item in carriers for effect in item["effects"]})
     effects, _ = effect_donors.build_effects(carriers, book, j)
@@ -809,7 +809,7 @@ class Context:
 
     def view_profile(
         self, race: str, role: str, buffs: str, evidence: str, setup: str | None, *, deity: str | None = None, reincarnations: int = 0,
-        multipliers: Mapping[str, Any] | None = None, custom: Mapping[str, Any] | None = None, regen_T: Any = None,
+        multipliers: Mapping[str, Any] | None = None, custom: Mapping[str, Any] | None = None, regen_T: Any = None, reincarnations_55: int = 0,
     ) -> Profile:
         """The profile of a view: the race's in its role, made with the solve pool of the evidence level (so that its setups follow it), the ``deity``, the number of ``reincarnations`` and the request's weights
         (:func:`trioforge.model.profile.with_weights`). A :class:`ViewError` says which choice the data refuses (``role``, ``profile``, ``setup`` or ``weights``); ``ValueError`` for a buff set the context did not make.
@@ -822,7 +822,7 @@ class Context:
             raise ViewError("role", f"role {role!r} is not offered to {' '.join(self.trio)}; its roles are {', '.join(offered)}")
         try:
             profile = make_profile(
-                race, self.trio, self.config.level, role, self.buffsets[buffs], None, self.tables, evidence=evidence, deity=deity, items=pool, reincarnations=reincarnations
+                race, self.trio, self.config.level, role, self.buffsets[buffs], None, self.tables, evidence=evidence, deity=deity, items=pool, reincarnations=reincarnations, reincarnations_55=reincarnations_55
             )
         except ValueError as error:
             raise ViewError("profile", str(error)) from error
@@ -835,7 +835,7 @@ class Context:
 
     def view(
         self, race: str, role: str, buffs: str, evidence: str, tier: int, setup: str, *, deity: str | None = None, reincarnations: int = 0,
-        multipliers: Mapping[str, Any] | None = None, custom: Mapping[str, Any] | None = None, regen_T: Any = None, backstab: str | None = None,
+        multipliers: Mapping[str, Any] | None = None, custom: Mapping[str, Any] | None = None, regen_T: Any = None, backstab: str | None = None, reincarnations_55: int = 0,
     ) -> View:
         """The :class:`View` of a race in a role: what the best kit of it is solved from, put together as the precompute puts the default view together.
 
@@ -848,7 +848,7 @@ class Context:
         Raises :class:`ViewError` for a role the trio is not offered, a ``setup`` the role does not play at this evidence level and weights the rules refuse (:meth:`view_profile`), and ``ValueError`` for a buff
         set the context did not make, a race the tables do not have and a requirement or count that is none."""
         profile = self.view_profile(
-            race, role, buffs, evidence, setup, deity=deity, reincarnations=reincarnations, multipliers=multipliers, custom=custom, regen_T=regen_T
+            race, role, buffs, evidence, setup, deity=deity, reincarnations=reincarnations, multipliers=multipliers, custom=custom, regen_T=regen_T, reincarnations_55=reincarnations_55
         )
         buffset = self.buffsets[buffs]
         options = self.options if backstab is None else dataclasses.replace(self.options, backstab=backstab)

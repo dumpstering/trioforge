@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026-12-14: A fifth on plain values and on weapon damage at +11
+
+- **Items that cannot be upgraded.** Some items cannot be upgraded with motes, so a kit counts their +0 stats. Three are known so far, among the items of Rulers of Kunark. At +11 a trinket of 75 armor class is 75, not 150.
+- **Where they show.** Their row on a trio page says "Cannot be upgraded" and has no tier. Their page has the +0 column and a sentence. The Upgrade tool never brings one up a tier, and the order of motes skips it.
+- **Where it is read.** From the EQ Legends Tools page of the item or the wiki page, which say it in words.
+- **Fresh data.** The wiki and EQ Legends Tools pages of 14 December (11,581 wiki pages, 42 more than on 12 December): 11,595 items, 7,171 at the level wiki (42 more), 3,826 of them wearable (23 more).
+- **Berserker and Beastlord epics.** The wiki wrote both quests on 13 December. Their rewards now have a quest source and count in kits. The Shaman epic still has no source that can be checked.
+- **Class lists.** Following the wiki's own corrections of 13 and 14 December, 588 old items no longer list Beastlord and Berserker as classes that can use them. Kits of trios with those two classes change the most.
+- **A fifth on plain values.** At +11 the Amplification also adds a fifth of an item's untiered resists, charisma and mana, as players have read in the game. Armor class, hit points and endurance follow the same calculation, with no reading yet.
+- **A fifth on weapon damage.** A weapon also gains a fifth of its untiered damage at +11, as players have read: a damage of 22 reads 50, not 46. A resist of 15 reads 34, not 31.
+- **Charisma.** The game shows the fifth of charisma as a heroic stat. The site has no heroic charisma and adds those points to the charisma, so an item page shows the sum where the game shows the two apart.
+- **Rounding.** The game rounds the fifth of a weapon's damage half up and cuts the others down. The readings so far do not tell this from cutting all of them down.
+- **Regeneration.** A point of hit point or endurance regeneration is now valued over one minute, ten ticks, where it was three. At three minutes a point of hit point regeneration counted as 30 hit points, which put items that regenerate above what they are worth.
+- **Mana regeneration.** A point of mana regeneration is still valued over three minutes. A caster spends mana over a whole fight, and at one minute most caster kits dropped every item with mana regeneration.
+- **Spells of later expansions.** At levels 51 to 55 the game's files give classes spells of expansions the game lacks, such as teleports to zones that do not exist here. Kits no longer count them. Spells learned at level 50 or below are as before.
+- **What goes.** Seven own buffs stop counting: Divine Glory and Austerity (Paladin), Primal Essence and Form of the Great Bear (Shaman), Call of Darkness (Shadow Knight), Phantasmal Armor (Magician) and Gift of Insight (Enchanter). Austerity counted as 800 hit points and 160 armor class.
+- **Replaced.** A kit takes the next version of the line instead of each of them, so a kit that used one is worth less.
+- **Which kits.** The own buffs of the 395 trios with a Paladin, Shaman, Shadow Knight, Magician or Enchanter can change, and Full raid has 4 fewer buffs for every trio. Other own buffs and the 13 common group buffs are as they were.
+- **Weapon procs.** A proc's value follows the same class spells. A pet proc counts in full for 36 Druid trios, and eleven stun, root and fear procs do for Warrior, Rogue and Magician. One new proc, from the fresh items, counts in 105 trios.
+- **Exalt.** Effects to exalt measures foci against the class spells that the game has: 98 spells of later expansions are left out, and 35 more lose the classes that learn them at level 51 or above. Its lists can change.
+- **The Shadow Knight epic chest.** Players report it is kept and worn in the game, so it counts for kits now. It was left out because a quest takes it on hand-in.
+- **A Shadow Knight boot of the Plane of Fear.** Players report it is in the game, so it counts for kits now. It was held back for the wiki's out-of-era tag. The other items of that tag stay held back.
+- **A cord for the shoulders, arms or wrists.** EQ Legends Tools lists it as a drop in Chardok, with the creature that drops it. The wiki's quest for it is left out, as players report it is not in the game.
+- **Items the wiki says do not drop.** A page note that says an item does not drop in EverQuest Legends now leaves it out of kits, as the note about an item removed from the game does. Two items change, a shield and a weapon.
+- **Click effects.** EQ Legends Tools labels some clicks "Clicky Effect", which the site did not read, so 50 items had no click effect. They have one now. The Effects to exalt lists can change.
+- **One earring and one ring, one row each.** The wiki spells a Lore earring and a Lore ring two ways, so a kit could wear each once under each name. The row with the wiki's misspelling is left out.
+- **Items spelled two ways.** When two wiki items differ only by a quote mark in their name, the spelling that is exactly the same as EQ Legends Tools settles which one is meant.
+- **Notes in a drop list.** A bullet that says an item no longer drops leaves that drop out, and the item with it when it has no other source. One that says it is not confirmed in the game holds it back from kits.
+- **Small and negative values.** A value under 5 gains nothing, and a negative value gains a negative fifth. The kits of +11 count all of these numbers.
+- **Bows.** A bow's shot now counts an arrow (Shardwing Arrow, 12 damage) and the Fleeting Quiver, which cuts a bow's delay by 15%, as the game does. The Bow setup is never what Tank or Melee damage opens on.
+- **Reincarnations.** A developer has stated that the cap rises by a fifth of the levels given up: 11 points for a reincarnation done at level 55, 10 for one done at level 50. The page has a count for each.
+- **Bows and the Berserker stance.** The game's timer speeds a bow's shot up in the stance as it does the hands, before the quiver's cut, never below 0.7 seconds. Melee damage Bow rows of Berserker trios rise, in the older level-50 data too.
+- **Where a moved proc counts.** A proc moved onto a weapon counts only in a hand that the proc's own item can be worn in, as the exalt plan holds it. Kits that counted an off-hand item's proc in the main hand change.
+- **Not counted yet.** +11 kits do not count a fifth of attack or of the regenerations, nor the worn haste that the game may add at +11. Nobody has read any of them in the game.
+- **Where an item is worn.** The exalt plan no longer puts a hand item's effect on an item worn at the neck, and puts a proc only on a weapon in a hand that swings. It leaves out the three items that cannot be upgraded.
+- **Which proc it shows.** Among procs worth a full proc or more, the plan shows the one the kit counts.
+
 ## 2026-12-13: Pages open at +11, and new items can be hidden
 
 - **Opens at +11.** A trio page now opens on the top tier, +11, where it opened on +4. An address that names a tier opens at that tier, and one that names none opens at +11.

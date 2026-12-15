@@ -18,11 +18,13 @@ Which proc a weapon counts
 * **At or above it** any proc can be moved from a donor onto a like item, and the weapon counts the **best by value of the procs it can host, its own included**:
   one proc a hand, never a sum (whether a native and a socketed proc both fire is not known). A donor can be hosted by an item when
 
-  - the host shares a slot with the donor,
+  - the host shares a slot with the donor, and the hand it is worn in is one of the donor's slots (a donor of the secondary hand alone is no donor of an item in the primary hand: the item
+    is worn there afterwards),
   - a class of the trio can use both,
   - and a donor that fits only the primary hand (a two-hander, or an item whose one slot is the primary) is hosted in the primary hand itself.
 
-  These are the rules of :func:`trioforge.effects.plan._fit`, written out again here. The donor of an effect that is recorded for a host is its own item when the host is
+  These are the rules of :func:`trioforge.effects.plan._fit` that a kit's table can ask (a host that cannot be upgraded and one that does not swing are no entries of a table: the first
+  has its own proc only and the kit evaluator counts a proc for the hand that swings), and a test holds the two to each other on the real items of the catalog. The donor of an effect that is recorded for a host is its own item when the host is
   a donor of the effect (a native proc moves nothing), else the donor with the smallest item key among those that can be hosted. Entries are ordered by value, then by
   the donor's key and the effect's id, so that the solver's record, the evaluator's and a rerun's name the same donor.
 * **Two hands** couple only through the physical copies that supply a proc, and **one copy supplies one hand**, whichever proc it is and whatever the tiers of the two hands. The
@@ -156,13 +158,13 @@ class ProcTable:
         return bool(self.effects)
 
     def hosted(self, item: Any) -> bool:
-        """Whether ``item`` is at a tier from which a proc can be moved onto it."""
-        return item.tier >= self.socket_tier
+        """Whether ``item`` is at a tier from which a proc can be moved onto it (an item that cannot be upgraded never is: it stays at +0 whatever the tier of the kit)."""
+        return item.tier >= self.socket_tier and not getattr(item, "no_upgrade", False)
 
     def _can_host(self, donor: ProcDonor, item: Any, hand: str) -> bool:
         if donor.primary_only and not (hand == "PRIMARY" and "PRIMARY" in item.slots):
             return False
-        if not donor.slots & item.slots:
+        if not donor.slots & item.slots or hand not in donor.slots:
             return False
         return any(c in donor.classes and c in item.classes for c in self.trio)
 

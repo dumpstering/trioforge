@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-12",
+  "version": "2026-12-14",
   "strict_levels": true,
   "rules": [
     {
@@ -23,9 +23,23 @@
       "source": [
         {"kind": "public-text", "ref": "TrioForge judgment"}
       ],
-      "date": "2026-12-11",
+      "date": "2026-12-14",
       "status": "active",
-      "notes": "A character of the level in level.current casts as a caster of that level and has its hit points, mana, endurance, caps, skills and damage bonus, and knows the spells that are learned at this level or below. The limit is the level itself, 55, so a kit counts every spell a class learns at levels 51 to 55, by the game's files, with the numbers of a caster of level 55. The developers' own test spells in the client's text (names that start with BetaTestSpell) are left out. The first release at level 55 held the limit at 50, because about one in seven of the spells the client holds for the new levels has no confirmed source in the game. That is still true, so a kit may count a spell that a player cannot get yet. A spell counts at the level its class learns it at; the earlier level at which a rank of the player's own would let a character cast it is not used. A document without this rule knows the spells of its own level."
+      "notes": "A character of the level in level.current casts as a caster of that level and has its hit points, mana, endurance, caps, skills and damage bonus, and knows the spells that are learned at this level or below. The limit is the level itself, 55, so a kit counts the spells a class learns at levels 51 to 55 that the game has, by the game's files, with the numbers of a caster of level 55: the rule level.spell_expansions leaves out the spells of expansions the game does not have, which the client's text also gives to classes at these levels. The developers' own test spells in the client's text (names that start with BetaTestSpell) are left out. The first release at level 55 held the limit at 50, because about one in seven of the spells the client holds for the new levels had no confirmed source in the game. The spells that the expansion rule keeps are those of the original game and of Rulers of Kunark by the client's own text, so a kit may still count a spell that a player cannot get yet. A spell counts at the level its class learns it at; the earlier level at which a rank of the player's own would let a character cast it is not used. A document without this rule knows the spells of its own level."
+    },
+    {
+      "id": "level.spell_expansions",
+      "title": "Expansions whose spells a kit counts from a level",
+      "value": {"in_game": [1, 2], "from_level": 51},
+      "unit": "expansion numbers, and the level from which a spell is asked for one of them",
+      "seal": "client",
+      "source": [
+        {"kind": "client-file", "ref": "spells_us.txt"},
+        {"kind": "public-text", "ref": "developer announcements (the original world and Rulers of Kunark)"}
+      ],
+      "date": "2026-12-14",
+      "status": "active",
+      "notes": "The client's spell text gives each spell the expansion it comes from (1 is the original game, 2 is Rulers of Kunark, and 3 and above are the expansions after it; 0 is no expansion given). The same text gives class levels 51 to 55 to spells of expansions that the game does not have, among them teleports to zones that do not exist here and buffs of later expansions, and the number of hit points or armor class such a buff gives is no gain the game has. The game has the original world and Rulers of Kunark only (in_game), so a class counts a spell it learns at level from_level or above only when the spell's expansion is one of in_game. A spell learned at a level below from_level is counted as it was, whatever its expansion: those spells were checked against the class pages. The rule is read by the spells a character knows (level.spell_knowledge) and by the class spells of the effects layer's spell file. A document without the rule counts every spell its learn limit allows, which is what the frozen level-50 world does."
     },
     {
       "id": "naked.cap",
@@ -491,14 +505,15 @@
     {
       "id": "regen.value_minutes",
       "title": "Regen valuation window",
-      "value": 3,
-      "unit": "minutes",
+      "value": {"HP": 1, "MANA": 3, "END": 1},
+      "unit": "minutes, for hit points, mana and endurance",
       "seal": "model",
       "source": [
         {"kind": "public-text", "ref": "TrioForge judgment"}
       ],
-      "date": "2026-10-13",
-      "status": "active"
+      "date": "2026-12-14",
+      "status": "active",
+      "notes": "A judgment. A point of regeneration is worth the points it returns over a window at ten ticks a minute: each regen weight is ten times the window of its resource times the weight of the resource it returns. Hit points and endurance are valued over one minute, ten ticks: at three minutes a point of hit point regeneration counted as thirty hit points, which put an item that regenerates above what it is worth in a fight. Mana is valued over three minutes: a caster spends mana over a whole fight, and at one minute most caster kits dropped every item with mana regeneration. The windows are judgments set at level 55. A request that names one window replaces the window of all three resources."
     },
     {
       "id": "resist.cap",
@@ -696,15 +711,15 @@
     {
       "id": "tier.amplification",
       "title": "The slot the top tier opens: the Amplification",
-      "value": {"tier": 11, "divisor": 5, "stats": ["STR", "STA", "AGI", "DEX", "WIS", "INT"], "haste": 0, "damage": 0},
-      "unit": "slot tier, divisor, stats, worn haste, weapon damage",
+      "value": {"tier": 11, "divisor": 5, "stats": ["STR", "STA", "AGI", "DEX", "WIS", "INT"], "haste": 0, "damage": 5, "plain": ["AC", "HP", "MANA", "END", "CHA", "FIRE", "COLD", "MAGIC", "POISON", "DISEASE", "CORRUPTION"]},
+      "unit": "slot tier, divisor, heroic stats, worn haste, weapon damage divisor, plain stats and resists",
       "seal": "measured",
       "source": [
         {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"}
       ],
-      "date": "2026-12-11",
+      "date": "2026-12-14",
       "status": "active",
-      "notes": "At the top tier an item's tenth content slot holds an Amplification exaltation, made from the item itself: it adds a fifth of each of its untiered stats (the divisor and the stats of the value; never charisma) as heroic stats. The client also adds 5 worn haste for an item that has haste, and a weapon damage term for a weapon; both stay 0 here until they have been read in the game, so today the Amplification adds neither. What the model counts. The item's heroic stats are its untiered stat divided by the divisor in whole numbers as the client divides (toward zero: 9 gives 1 and -9 gives -1), for each stat of the value, which are the six attributes. The client's getter adds a fifth of every field of the donor to the same field of the host, so if the donor the server makes holds armor class, hit points, mana, endurance, resists, charisma or the backstab damage, the host gains a fifth of those as plain stats: nobody has read that in the game, and the model counts only the six heroic stats. The model reads a stat as the client does, the total up to the cap with the heroic points on top (the cap is raised by them), in every term of the value that reads the stat: the stamina the hit-point pools read, the bands of the mana, the average of the endurance, the attack, the dexterity, the Evasion and the sheet armor class. Besides it adds the flat points the client adds: 10 hit points a point of heroic stamina; 10 mana a point of heroic wisdom or intelligence for every mana class of the trio; 10 endurance times the mean of the four heroic stats (the sum divided by 4 in whole numbers, toward zero: a sum of -3 is 0) for every class of the trio; and for heroic agility a tenth of a point of Evasion, which the Berserker stance drops, and the avoidance, a whole number that is never below 0 (3 of every 10 heroic points, up to 1000), which the stance leaves. The haste of the value is an amount of worn haste added to an item whose base haste is above zero, and its damage is a divisor, not an amount (the item's untiered damage divided by it, rounded half up, is added to the weapon's damage; the client's term for an item that is its own donor is a fifth of it); both are 0 until they are read. What the model leaves out: the other lines the client makes of heroic stats (accuracy, shielding, damage-shield mitigation, strikethrough), none of which any term of the value reads; the regeneration that heroic stats add and raise the cap of, a point or two of regeneration on a kit; the shield's cap term of heroic strength (a tenth of a point of the softcap while a shield is in the off hand); the mana the client may add for the classes of the trio that have no mana pool; a fifth of the backstab damage; another item chosen as the donor, or moving one; the Void resist; the whole-number form of the Evasion's tenth of a point; and the average of the four stats of the endurance, which the client truncates before the curve, and the agility of the sheet, which the client never reads below 0 (they read a total below zero as the negative number it is, as the model always did)."
+      "notes": "At the top tier an item's tenth content slot holds an Amplification exaltation, made from the item itself: it adds a fifth of each of its untiered stats (the divisor and the stats of the value, which are the six attributes) as heroic stats. The same fifth is added to plain values too, on top of the tiered ones. Players have read it in game, on several items, for the damage of a weapon, for resists, for mana and for charisma, whose fifth the game shows as a heroic stat of the item beside the plain charisma; armor class, hit points and endurance follow the same calculation of the client and have no reading yet. The plain term of the value names the stats and the resists that gain it, and the damage term of the value is the divisor for a weapon. The client rounds the weapon term half up and cuts the others down toward zero; the readings so far do not tell that from cutting all of them down. Attack and the regenerations are not counted: nobody has read a fifth of them. The client also adds 5 worn haste for an item that has haste; that term stays 0 here until it has been read in the game. What the model counts. The item's heroic stats are its untiered stat divided by the divisor in whole numbers as the client divides (toward zero: 9 gives 1 and -9 gives -1), for each stat of the value, which are the six attributes. Each plain stat and resist of the value gains the same fifth of its untiered value, in whole numbers toward zero, added after the tier rule (a resist of 15 is 31 at +11 by the tier rule and 34 with the fifth; a value under 5 gains none; a negative value gains a negative fifth, so -500 mana gains -100 on what the tiers left). The game shows the fifth of charisma as a heroic stat of the item (a charisma of 15 reads 31 with 3 heroic beside it at +11); the model has no heroic form for charisma and counts those points as charisma, so an item page shows the sum where the game shows the two apart (34 against 31 and 3). The damage of a weapon gains its untiered damage divided by the damage term of the value, rounded half up, added after the tier rule (a damage of 22 is 46 by the tier rule and 50 with the fifth). The client's getter adds a fifth of every field of the donor to the same field of the host; the model counts the fields of the value, and the backstab damage is not one of them. The model reads a stat as the client does, the total up to the cap with the heroic points on top (the cap is raised by them), in every term of the value that reads the stat: the stamina the hit-point pools read, the bands of the mana, the average of the endurance, the attack, the dexterity, the Evasion and the sheet armor class. Besides it adds the flat points the client adds: 10 hit points a point of heroic stamina; 10 mana a point of heroic wisdom or intelligence for every mana class of the trio; 10 endurance times the mean of the four heroic stats (the sum divided by 4 in whole numbers, toward zero: a sum of -3 is 0) for every class of the trio; and for heroic agility a tenth of a point of Evasion, which the Berserker stance drops, and the avoidance, a whole number that is never below 0 (3 of every 10 heroic points, up to 1000), which the stance leaves. The haste of the value is an amount of worn haste added to an item whose base haste is above zero, 0 until it is read; the damage of the value is a divisor, not an amount (0 adds none). What the model leaves out: a fifth of attack and of the regenerations, which nobody has read; the other lines the client makes of heroic stats (accuracy, shielding, damage-shield mitigation, strikethrough), none of which any term of the value reads; the regeneration that heroic stats add and raise the cap of, a point or two of regeneration on a kit; the shield's cap term of heroic strength (a tenth of a point of the softcap while a shield is in the off hand); the mana the client may add for the classes of the trio that have no mana pool; a fifth of the backstab damage; another item chosen as the donor, or moving one; the Void resist; the whole-number form of the Evasion's tenth of a point; and the average of the four stats of the endurance, which the client truncates before the curve, and the agility of the sheet, which the client never reads below 0 (they read a total below zero as the negative number it is, as the model always did)."
     },
     {
       "id": "monk.weight_curve",
@@ -794,7 +809,7 @@
       ],
       "date": "2026-11-22",
       "status": "active",
-      "notes": "While the Berserker stance is on, the swing timer is divided by the factor after the haste cap, so worn haste keeps its full value with or without a haste spell, and agility adds nothing to mitigation or to evasion. The model plays the stance for the builds listed (the Melee damage build) of a trio that has a Berserker; the other builds are taken to play another stance. The stance needs endurance above one percent, which the model takes to be kept up. The factor multiplies the swing of both hands and not a bow, and not a weapon proc (a proc is paced by the minute)."
+      "notes": "While the Berserker stance is on, the swing timer is divided by the factor after the haste cap, so worn haste keeps its full value with or without a haste spell, and agility adds nothing to mitigation or to evasion. The model plays the stance for the builds listed (the Melee damage build) of a trio that has a Berserker; the other builds are taken to play another stance. The stance needs endurance above one percent, which the model takes to be kept up. The factor multiplies the swing of both hands, and the client's timer applies it to a bow's shot as well (before the quiver's cut and the floor of 0.7 seconds, which the rule archery.quiver has), but not to a weapon proc (a proc is paced by the minute)."
     },
     {
       "id": "buffs.min_duration_minutes",
@@ -931,7 +946,33 @@
       ],
       "date": "2026-11-18",
       "status": "active",
-      "notes": "A judgment, not a measurement. In the Bow setup the bow in the range place is scored on its own damage per delay, at the haste the kit counts (its damage over its delay, times one plus the haste), times this number. 1 says a bow shot counts as much as the swing of a main hand with the same damage and delay, before that main hand's bonus. The damage bonus of a main hand is not counted for a bow: nothing in the game data says that archery gets it, and no bow lists one. Arrow damage is not counted, and nothing else about shooting is."
+      "notes": "A judgment, not a measurement. In the Bow setup the bow in the range place is scored on its damage per delay, at the haste the kit counts (its damage plus the arrow's, over its delay, times one plus the haste), times the quiver's factor, times this number. 1 says a bow shot counts as much as the swing of a main hand with the same damage and delay, before that main hand's bonus. The damage bonus of a main hand is not counted for a bow: nothing in the game data says that archery gets it, and no bow lists one. A shot also counts the assumed arrow (the rule Assumed arrow: its damage is added to the bow's damage at its tier, before the division by the delay) and the quiver (the rule Quiver delay cut for a bow: a cut of the bow's delay, so a factor of its own on the whole shot), and nothing else about shooting is counted."
+    },
+    {
+      "id": "archery.arrow",
+      "title": "Assumed arrow",
+      "value": {"item": "w34712", "name": "Shardwing Arrow", "dmg": 12, "tier": "untiered"},
+      "unit": "one ammunition item, by its catalog key, with its damage at +0, which is added to the damage of the bow at its tier",
+      "seal": "model",
+      "source": [
+        {"kind": "url", "ref": "https://eqlwiki.com/Shardwing_Arrow"}
+      ],
+      "date": "2026-12-14",
+      "status": "active",
+      "notes": "A judgment, not a measurement. A kit has no ammunition place, and arrows are not used up in this game, so every kit that shoots a bow is taken to shoot the one arrow of the highest damage that has a live source (the wiki page of the item gives the damage). Its damage is counted at +0, as the page lists it: whether an arrow can be upgraded has not been read in the game. The shot of a bow in the range place of the Bow setup is the bow's damage at its tier plus this damage, over the bow's delay. The tests hold the choice to the catalog: the item is an ammunition-only item with this damage, no ammunition-only item with a live source has more, and every class that can use a live bow can use it."
+    },
+    {
+      "id": "archery.quiver",
+      "title": "Quiver delay cut for a bow",
+      "value": {"item": "w53148", "name": "Fleeting Quiver", "weight_reduction_pct": 60, "delay_cut_per_pct": "1/400"},
+      "unit": "the quiver's weight reduction in percent, and the part of a bow's delay that the client cuts for each percent of it (a fraction of the delay)",
+      "seal": "measured",
+      "source": [
+        {"kind": "game-client", "ref": "EverQuest Legends client, build of 2026-11-17: the client's own calculation"}
+      ],
+      "date": "2026-12-14",
+      "status": "active",
+      "notes": "Taken from the client's swing timer, and not from the wiki: the page of the Fleeting Quiver says it provides 20 percent bow haste, and the client does something else. After the haste and its cap, a bow's delay is cut by its delay times the weight reduction of the quiver in percent times a quarter of a percent (the term delay_cut_per_pct, one 400th), so a quiver of 60 percent weight reduction cuts the delay by 15 percent and the shot is worth 1 / (1 - 60 / 400), which is 20 / 17, times as much. The cut comes after the haste cap, so it is outside the cap and does not depend on the haste a kit counts. The client never lets the delay of a bow fall under 0.7 seconds, but only in the step that applies the quiver (the note of the client names no other minimum delay); the model assumes the quiver for every shot, so the floor holds for every bow in it (it binds a fast bow under a high haste, and in the Berserker stance); the client also subtracts one millisecond from the delay, which is not modelled. The quiver must sit in a top-level inventory slot, and the first quiver in slot order counts, not the best one. A kit has no such place, so every bow shot is taken to have this quiver in its first slot."
     },
     {
       "id": "defaults.race_close_pct",

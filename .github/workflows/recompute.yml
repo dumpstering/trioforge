@@ -78,7 +78,7 @@ jobs:
     name: batch ${{ matrix.job }} (${{ matrix.name }})
     needs: prepare
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 150
     strategy:
       # A trio that fails does not stop the others: the summary names it.
       fail-fast: false

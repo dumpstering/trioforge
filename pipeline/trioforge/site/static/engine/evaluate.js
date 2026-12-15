@@ -5,7 +5,8 @@
 //
 //   profile      what `assembleProfile` gives, Profile.to_dict(): the fields the evaluator reads are `level`, `naked`, `weights`, `pools`,
 //                `buff_totals`, `haste_cap`, `softcap`, `cs_pct`, `pe_pct`, `defense_cap`, `monk`, `iksar_ac`, `placement`, `caps`, `bands` and
-//                `dw_factor` and `ranged_factor` (the latter optional: a profile written without it has 1); the others are not looked at.
+//                `dw_factor` and `ranged_factor` (the latter optional: a profile written without it has 1), and `arrow_dmg` and `quiver_cut` (optional: a profile written without them has 0, which is every profile of the frozen
+//                level-50 world: a bow's shot then counts neither an arrow nor a quiver); the others are not looked at.
 //   kit          a list of the 22 places of SLOT_INSTANCES, each null or an item as `atTier` gives it (the fields read are `key`, `stats`, `sv`,
 //                `haste`, `weight10`, `weapon` and `is_shield`; `stats` and `sv` hold whole numbers).
 //   buffsChosen  null (or undefined): the buffs of the profile, the always-on ones. Else the ids of the optional buffs that are on, which
@@ -379,6 +380,11 @@ function compileProfile(raw) {
   const dwFactor = nonNegative(own(raw, "dw_factor"), "profile.dw_factor");
   // the multiplier of the damage per delay of a bow in the range place of the bow setup; a profile written without it has 1
   const rangedFactor = own(raw, "ranged_factor") === undefined ? ONE : nonNegative(own(raw, "ranged_factor"), "profile.ranged_factor");
+  // the damage of the assumed arrow, which the shot of a bow adds to the bow's own, and the part of the bow's delay that the quiver cuts, which makes the shot worth 1 / (1 - cut) times as much, after the haste cap (`arrow_dmg` and
+  // `quiver_cut` of formulas.py); a profile written without them has 0
+  const arrowDmg = own(raw, "arrow_dmg") === undefined ? ZERO : nonNegative(own(raw, "arrow_dmg"), "profile.arrow_dmg");
+  const quiverCut = own(raw, "quiver_cut") === undefined ? ZERO : nonNegative(own(raw, "quiver_cut"), "profile.quiver_cut");
+  if (quiverCut.compare(ONE) >= 0) throw new EvaluateError("profile.quiver_cut, the part of the delay the quiver cuts, must be under 1");
   // the flat haste of Unbound Alacrity (10 with a Monk in the trio); a profile written without it has none
   const hasteBonus = own(raw, "haste_bonus") === undefined ? ZERO : nonNegative(own(raw, "haste_bonus"), "profile.haste_bonus");
   // the Berserker stance (`stance` of formulas.py): null or { swing_factor, agi_share }; a profile written without it has none. The factor multiplies the swing of the hands after the haste cap, and
@@ -434,6 +440,7 @@ function compileProfile(raw) {
   // (a count that is not a whole number from 0 is the caller's: the page offers 0 to 16 and the protocol holds a request to that, and Python's profile refuses the rest; and a custom curve of the WIS and INT bands must stop
   // at the cap to be raised with it, as Python's profile says: the profiles of the bundle have none)
   const reincarnations = own(raw, "reincarnations") ?? 0;
+  const reincarnations55 = own(raw, "reincarnations_55") ?? 0; // (the ones done at level 55 give 11 points of cap each, and the others 10)
 
   const weightAc = weight("AC");
   // frozen all through: the compiled profile is remembered for a frozen profile and shared by every reader of it (the evaluator and the MILP builder), so
@@ -452,6 +459,8 @@ function compileProfile(raw) {
     iksarAc,
     dwFactor,
     rangedFactor,
+    arrowDmg,
+    quiverCut,
     swing,
     agiShare,
     monk,
@@ -460,8 +469,8 @@ function compileProfile(raw) {
     regenCaps: Object.freeze(regenCaps),
     resistCap,
     bands,
-    statCap: smaller(STAT_CAP.add(q(10n * BigInt(reincarnations))), q(1000n)), // min(510 + 10 n, 1000)
-    pastShare: reincarnations ? q(1n, 5n) : ZERO,
+    statCap: smaller(STAT_CAP.add(q(10n * BigInt(reincarnations) + 11n * BigInt(reincarnations55))), q(1000n)), // min(510 + 10 a + 11 b, 1000)
+    pastShare: reincarnations || reincarnations55 ? q(1n, 5n) : ZERO,
     weights: Object.freeze({
       HP: weight("HP"),
       MANA: weight("MANA"),
@@ -752,7 +761,10 @@ const isBowWeapon = (weapon) => typeof weapon.skill === "string" && weapon.skill
 /** A weapon of the archery skill or of a throwing skill, in any case (`_ranged_skill` in weapons.py and in formulas.py): never scored in a hand, never allowed in one. */
 export const RANGED_SKILL = /^(archery$|throwing)/i;
 
-function weaponIndex(weapon, hand, setup, haste, dwFactor, rangedFactor, level) {
+/** The timer of a swing is never under 0.7 seconds, 7 tenths, the unit of a delay (`_SWING_FLOOR` of formulas.py). */
+export const SWING_FLOOR = q(7n);
+
+function weaponIndex(weapon, hand, setup, haste, dwFactor, rangedFactor, level, arrowDmg = ZERO, quiverCut = ZERO, swing = ONE) {
   if (setup === null || setup === "stick" || !(weapon.dmg > 0) || !(weapon.delay > 0)) return ZERO;
   let allowed;
   if (setup === "ranged") allowed = hand === RANGE && isBowWeapon(weapon); // the hands of the bow setup score nothing
@@ -763,7 +775,7 @@ function weaponIndex(weapon, hand, setup, haste, dwFactor, rangedFactor, level) 
   if (!allowed || (hand !== RANGE && RANGED_SKILL.test(weapon.skill ?? ""))) return ZERO; // (the builder refuses such a weapon a hand)
   const speed = ONE.add(haste.div(HUNDRED));
   if (hand === SECONDARY) return new Rational(BigInt(weapon.dmg), BigInt(weapon.delay)).mul(speed).mul(dwFactor);
-  if (hand === RANGE) return new Rational(BigInt(weapon.dmg), BigInt(weapon.delay)).mul(speed).mul(rangedFactor); // a bow's own damage per delay: no bonus, which is a main hand's
+  if (hand === RANGE) return whole(weapon.dmg).add(arrowDmg).div(larger(whole(weapon.delay).mul(ONE.sub(quiverCut)).div(speed.mul(swing)), SWING_FLOOR)).mul(rangedFactor); // a bow's shot: its damage and the arrow's per delay, over one minus the quiver's cut of the delay; no bonus, which is a main hand's
   const bonus = weapon.bonus !== null && weapon.bonus !== 0 ? whole(weapon.bonus) : fallbackBonus(weapon.two_handed, whole(weapon.delay), whole(weapon.dmg), level);
   return whole(weapon.dmg).add(bonus).div(weapon.delay).mul(speed);
 }
@@ -924,8 +936,8 @@ export function evaluate(profile, kit, buffsChosen, options) {
   for (const hand of WEAPON_PLACES) {
     const item = kit[hand];
     if (item !== null && item.weapon !== null) {
-      let index = weaponIndex(item.weapon, hand, setup, hasteAssumed, p.dwFactor, p.rangedFactor, p.level);
-      if (hand !== RANGE) index = index.mul(p.swing); // (the stance's factor: after the haste, on the hands that swing and not on a bow)
+      let index = weaponIndex(item.weapon, hand, setup, hasteAssumed, p.dwFactor, p.rangedFactor, p.level, p.arrowDmg, p.quiverCut, p.swing);
+      if (hand !== RANGE) index = index.mul(p.swing); // (the stance's factor: after the haste, on the hands that swing; a bow's timer takes it itself, before the quiver's cut and the floor)
       weaponPart = weaponPart.add(w.DMG.mul(index));
       if (index.sign() !== 0) swinging[hand] = item;
     }
@@ -995,11 +1007,12 @@ export function evaluate(profile, kit, buffsChosen, options) {
  */
 export function evaluateTruthful(profile, kit, buffsChosen, options) {
   const { hasteAssumed, ...rest } = isRecord(options) ? options : {};
-  if (hasteAssumed !== undefined) throw new EvaluateError("evaluateTruthful takes no hasteAssumed: the kit's own haste is used");
+  if (hasteAssumed !== undefined) throw new EvaluateError("evaluateTruthful takes no hasteAssumed");
   const first = evaluate(profile, kit, buffsChosen, rest);
   const counted = first.breakdown.totals.haste.counted;
   if (counted.sign() === 0 || first.breakdown.parts.WEAPON.sign() === 0) return first; // (the index is its value at 0 haste times 1 + haste / 100)
-  // nothing but the weapon part depends on the assumed haste, and each weapon's index is its value at 0 haste times 1 + haste / 100 (the same rationals as a second
+  if (rest.setup === "ranged") return evaluate(profile, kit, buffsChosen, { ...rest, hasteAssumed: counted }); // (a bow's timer meets the floor of 0.7 seconds at a haste that depends on the bow)
+  // nothing but the weapon part depends on the assumed haste, and each weapon's index (a hand's) is its value at 0 haste times 1 + haste / 100 (the same rationals as a second
   // evaluation at the counted haste, which the tests compare), so the kit is not evaluated twice
   const weapon = first.breakdown.parts.WEAPON;
   const procPart = first.breakdown.totals.procs === undefined ? ZERO : first.breakdown.totals.procs.part; // (a proc is paced by the minute: the haste scales the swing's share of WEAPON and leaves the proc's as it is)

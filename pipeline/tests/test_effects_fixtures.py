@@ -50,11 +50,11 @@ def test_the_fixture_holds_what_the_browser_has_and_every_case_is_the_plan_pytho
     assert len(doc["cases"]) >= 100 and len({case["lists"].split("/")[0] for case in doc["cases"]}) >= 20
     for case in doc["cases"]:
         assert len(case["kit"]) == 22
-        assert set(case) == {"lists", "tier", "kit", "plan", "noroom"}
+        assert set(case) == {"lists", "tier", "setup", "kit", "plan", "noroom"} and case["setup"] in doc["constants"]["setups"]
         assert {r["k"] for r in case["plan"]} <= set(plan.KINDS) and {r["w"] for r in case["noroom"]} <= set(plan.REASONS)
         for row in case["plan"]:
             assert row["h"] in case["kit"] and row["h"] in doc["items"] and row["d"] in doc["items"]
-    assert {w for case in doc["cases"] for w in (r["w"] for r in case["noroom"])} == set(plan.REASONS) - {"donor"}  # ("donor": no copy a class can wear; the lists never offer such an effect)
+    assert {w for case in doc["cases"] for w in (r["w"] for r in case["noroom"])} == set(plan.REASONS) - {"donor", "never"}  # ("donor": no copy a class can wear, the lists never offer such an effect; "never": no item of the frozen world cannot be upgraded)
 
 
 def test_a_case_rebuilt_from_the_fixture_alone_gives_the_expected_rows(catalog):
@@ -65,7 +65,7 @@ def test_a_case_rebuilt_from_the_fixture_alone_gives_the_expected_rows(catalog):
     list_ = doc["lists"][case["lists"]]
     options = layer.layer(list_["classes"], list_["role"], built.ctx)
     kit = [(place, key) for place, key in zip(fixtures.PLACES, case["kit"], strict=True) if key is not None]
-    placed = plan.plan_kit(options, kit, built.items, built.ctx, list_["classes"], list_["role"], case["tier"])
+    placed = plan.plan_kit(options, kit, built.items, built.ctx, list_["classes"], list_["role"], case["tier"], case["setup"])
     assert placed["rows"] == case["plan"] and placed["noroom"] == case["noroom"]
 
 
@@ -109,8 +109,8 @@ def test_the_rules_version_the_plans_are_built_with_is_a_label_and_changes_no_pl
     other = frozen_built(catalog, "2026-10-13")
     kit = fixtures.random_kit(random.Random(3), one.items, ["PAL", "MNK", "BER"])
     kits = {role: kit for role in ("tank", "melee")}
-    a = files.trio_document(one, "pal-mnk-ber", "OGR", 4, kits)
-    b = files.trio_document(other, "pal-mnk-ber", "OGR", 4, kits)
+    a = files.trio_document(one, "pal-mnk-ber", "OGR", 4, kits, dict.fromkeys(kits, "dw"))
+    b = files.trio_document(other, "pal-mnk-ber", "OGR", 4, kits, dict.fromkeys(kits, "dw"))
     assert a["rules_version"] == "fixture" and b["rules_version"] == "2026-10-13"
     assert {k: v for k, v in a.items() if k != "rules_version"} == {k: v for k, v in b.items() if k != "rules_version"}
     assert files.shared_document(one)["effects"] == files.shared_document(other)["effects"]

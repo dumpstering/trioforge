@@ -111,6 +111,7 @@ from trioforge.effects import files as effects_files
 from trioforge.effects import judgment as effects_judgment
 from trioforge.effects import spells as effects_spells
 from trioforge.export import browser
+from trioforge.model import archery
 from trioforge.model import tables as tables_module
 from trioforge.model import weapons as wp
 from trioforge.model.roles import roles_for
@@ -152,6 +153,7 @@ __all__ = [
     "build_release",
     "check_build_folder",
     "check_bundle_reader",
+    "check_archery",
     "check_bundles",
     "check_code_unchanged",
     "check_consistent",
@@ -442,7 +444,7 @@ def write_effects(
         return False
     try:
         rules = rules_module.load(Path(tables_root) / "rules" / "rules.json")
-        book = effects_spells.SpellBook.load(spell_file, learn_cap=rules_module.learn_limit(rules))
+        book = effects_spells.SpellBook.load(spell_file, learn_cap=rules_module.learn_limit(rules), expansions=rules_module.spell_expansions(rules))
         book.check_names(effects_derive.effect_names(dict(catalog)))  # (the catalog may not name an effect the file was not derived for: it would count 0, in silence)
         built = effects_files.build(dict(catalog), book, effects_judgment.Judgment.from_rules(rules), rules.version)
         sizes = effects_files.write_release(results, trios, built)
@@ -867,16 +869,22 @@ def _keys_of_exalt(document: Any) -> tuple[list[Any], list[str]]:
 
 
 def _keys_of_bundle(document: Any) -> tuple[list[Any], list[str]]:
-    """``procs.donors[][1]`` of a bundle: ``procs`` is null when the trio has no table of weapon procs, and a bundle that lacks the key or holds another type is refused."""
+    """``procs.donors[][1]`` of a bundle, and the ``item`` of the arrow and of the quiver that its ``weapon_rules`` name when the rules hold them (``archery.arrow`` and ``archery.quiver``: the bundle says which
+    items the page words its note about): ``procs`` is null when the trio has no table of weapon procs, and a bundle that lacks the key or holds another type is refused."""
     if not isinstance(document, dict) or "procs" not in document:
         return [], ["has no procs (a table of weapon procs, or null)"]
+    values: list[Any] = []
+    rules_of_weapons = document.get("weapon_rules")
+    for part in ("arrow", "quiver"):
+        found = rules_of_weapons.get(part) if isinstance(rules_of_weapons, dict) else None
+        if isinstance(found, dict) and "item" in found:
+            values.append(found["item"])
     procs = document["procs"]
     if procs is None:
-        return [], []
+        return values, []
     donors = procs.get("donors") if isinstance(procs, dict) else None
     if not isinstance(donors, list):
-        return [], ["has procs with no list of donors"]
-    values: list[Any] = []
+        return values, ["has procs with no list of donors"]
     problems: list[str] = []
     for row in donors:
         if isinstance(row, list) and len(row) > 1:
@@ -1190,6 +1198,17 @@ def _eqlt_address(text: Any) -> str | None:
         return None
     # (an odd port keeps its number, so the page it names is never one the catalog recorded and the release is refused)
     return f"{host}{'' if port in (None, 80, 443) else f':{port}'}{parts.path.rstrip('/')}" + (f"?{parts.query}" if parts.query else "")
+
+
+def check_archery(rules: Any, document: Mapping[str, Any]) -> None:
+    """The rules ``archery.arrow`` and ``archery.quiver`` of the world a release is made under, held to the public catalog (:func:`trioforge.model.archery.check`): the arrow is the ammunition item the
+    rule names, with the name and the damage it says, and has a live source; the quiver is in the catalog with the name the rule says and a live source. A world whose rules hold neither (the frozen level-50
+    one) is asked for nothing. A release with an arrow that is not the best live arrow, or a quiver that the catalog lacks, would price every bow by a number nobody can find: :class:`ReleaseRefused`,
+    before any hour is spent, naming each defect."""
+    try:
+        archery.check(rules, document.get("items") or ())
+    except ValueError as error:
+        raise ReleaseRefused(str(error)) from None
 
 
 def check_eqlegendstools_source(rules: str | os.PathLike[str], document: Mapping[str, Any]) -> None:
@@ -2359,6 +2378,7 @@ def build_release(
         raise ReleaseRefused(f"the public catalog cannot be read: {error}") from None
     check_no_strict_item(public_document)  # (wiki is the one evidence level: before the community entries are read, and before any hour is spent)
     check_eqlegendstools_source(base / "rules", public_document)  # (the items of a zone taken from EQ Legends Tools were put in the catalog: before any hour is spent)
+    check_archery(rules_module.load(tables / "rules" / "rules.json"), public_document)  # (the arrow and the quiver of the rules are items of the catalog, as the rules say: before any hour is spent)
     held = held_items(base / "rules", base / "derived", public_document)  # (the items no kit may hold: read before any hour is spent, so a list that cannot be read refuses the release now)
     catalog_read = check_held_items_hidden(public_document, held)  # (the catalog keeps them out of every pool: the runner-ups, the donors and the kit service draw from it)
     catalog_keys = frozenset(item["key"] for item in public_document["items"])

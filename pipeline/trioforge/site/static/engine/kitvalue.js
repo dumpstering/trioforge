@@ -22,7 +22,7 @@
 //   A kit made for the Bow setup says so in its link (the optional setup marker, input/kitcode.js): its bow stands in the range place, which the hands do not show. The caller passes
 //   the marker as `madeFor`, and it is accepted for "ranged" only, only if the bundle lists that setup for some role at the evidence level (the trio offers it) and only if the kit has a
 //   bow in its range place; anything else is ignored, and the kit is valued exactly as it is with no marker. An accepted marker makes the setup "ranged" (the hands are stat sticks,
-//   the bow is scored on its own damage per delay) and the answer has `named: true`; the answer of a kit with no accepted marker has the keys it always had.
+//   the bow is scored on its shot per delay) and the answer has `named: true`; the answer of a kit with no accepted marker has the keys it always had.
 //
 //   The hands are the model's own: `allowedInHand` of model.js decides what a setup lets into a hand (a two-hander is never in the off hand, "2h" takes a two-hander in the main
 //   hand, "dw" a one-hander in either, "1h-shield" a one-hander and a shield, "stick" anything), and a two-hander in the main hand leaves the off hand empty (the row "two_hander" of
@@ -290,7 +290,7 @@ function bestBuffs(profile, kit, options, buffset, limit) {
 /** Whether the bundle lists the Bow setup for some role at the evidence level (none given: with no pool to read): the trio offers it. */
 const offersBow = (read, evidence) => Object.values(read.roles).some((row) => (typeof evidence === "string" ? row.setups_by_evidence[evidence] : row.setups).includes("ranged"));
 
-export function valueOfKit({ bundle, records, race, role, buffs, evidence, deity = null, places, searchLimit = BUFF_SEARCH_LIMIT, madeFor = null, reincarnations, ...unasked }) {
+export function valueOfKit({ bundle, records, race, role, buffs, evidence, deity = null, places, searchLimit = BUFF_SEARCH_LIMIT, madeFor = null, reincarnations, reincarnations_55: reincarnations55, ...unasked }) {
   for (const name of ["setup", "hasteAssumed"]) {
     if (name in unasked) throw new TypeError(`valueOfKit takes no ${name}: the setup is read from the kit's hands and the haste is the one the kit counts`);
   }
@@ -298,7 +298,7 @@ export function valueOfKit({ bundle, records, race, role, buffs, evidence, deity
   checkLimit(searchLimit);
   const entry = bundleOf(bundle);
   const read = entry.read;
-  const profile = withReincarnations(assembleProfile(read, { race, role, buffs, evidence, deity }), reincarnations);
+  const profile = withReincarnations(assembleProfile(read, { race, role, buffs, evidence, deity }), reincarnations, reincarnations55);
   const trio = new Set(read.trio);
 
   // the items that could be worn where the link puts them
@@ -368,11 +368,11 @@ export function valueOfKit({ bundle, records, race, role, buffs, evidence, deity
  * The profile, the kit and the evaluator's options of a kit that the page shows under its view (what `moteWalkOf` and `bestBuffsOfKit` start from): the profile is the view's (`viewProfile`,
  * with the weights), the setup is given, and every item is made at its tier by `itemAt`, which remembers what it made.
  */
-function viewKit({ bundle, records, race, role, buffs, evidence, deity = null, weights, setup, places, reincarnations }) {
+function viewKit({ bundle, records, race, role, buffs, evidence, deity = null, weights, setup, places, reincarnations, reincarnations_55: reincarnations55 }) {
   checkView(records, places);
   const entry = bundleOf(bundle);
   const read = entry.read;
-  const profile = viewProfile(read, { race, role, buffs, evidence, deity, setup, reincarnations }, weights);
+  const profile = viewProfile(read, { race, role, buffs, evidence, deity, setup, reincarnations, reincarnations_55: reincarnations55 }, weights);
   const made = new Map();
   const itemAt = (key, tier) => {
     const name = `${key}@${tier}`;

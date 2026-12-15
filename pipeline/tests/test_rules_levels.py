@@ -109,7 +109,7 @@ def test_the_loader_refuses_a_second_row_for_an_id_and_a_table_that_breaks_its_s
 
 def test_the_counts_of_the_classes_are_the_ones_the_table_documents():
     counts = {name: len(ids_of_class(name)) for name in CLASSES}
-    assert counts == {"free": 30, "per-level": 2, "carried": 43, "display": 21}
+    assert counts == {"free": 31, "per-level": 2, "carried": 45, "display": 21}
     assert ids_of_class("per-level") == ["monk.weight_curve", "weapons.dual_wield_factor"]
 
 
@@ -342,7 +342,7 @@ def test_a_rule_that_is_superseded_is_a_rule_of_the_document_and_reading_it_rais
 def test_a_document_that_is_not_strict_is_not_held_to_it_and_the_frozen_document_still_loads():
     frozen = Rules(frozen_data())
     assert frozen.strict is False
-    assert {"level.spell_knowledge", "weapons.listed_bonus", "haste.wear_best", "tier.top", "tier.amplification"} == set(table()) - {rule["id"] for rule in frozen_data()["rules"]}  # (the five rules added since)
+    assert {"level.spell_knowledge", "level.spell_expansions", "weapons.listed_bonus", "haste.wear_best", "tier.top", "tier.amplification", "archery.arrow", "archery.quiver"} == set(table()) - {rule["id"] for rule in frozen_data()["rules"]}  # (the eight rules added since)
     assert Rules(without(frozen_data(), "stats.hard_cap", "mana.base_l50")).strict is False  # (no strict field: any row may be missing)
 
 
@@ -350,7 +350,7 @@ def test_the_helper_that_makes_a_frozen_document_strict_adds_the_rules_the_froze
     made = levels.make_strict(frozen_data())
     assert {rule["id"] for rule in made["rules"]} == set(table())
     assert [rule["id"] for rule in made["rules"][: len(frozen_data()["rules"])]] == [rule["id"] for rule in frozen_data()["rules"]]
-    assert {rule["id"] for rule in made["rules"][len(frozen_data()["rules"]) :]} == {"weapons.listed_bonus", "level.spell_knowledge", "haste.wear_best", "tier.top", "tier.amplification"}
+    assert {rule["id"] for rule in made["rules"][len(frozen_data()["rules"]) :]} == {"weapons.listed_bonus", "level.spell_knowledge", "level.spell_expansions", "haste.wear_best", "tier.top", "tier.amplification", "archery.arrow", "archery.quiver"}
     assert Rules(made).strict is True
     for rule in made["rules"][len(frozen_data()["rules"]) :]:
         live = rule_of(live_data(), rule["id"])
@@ -390,7 +390,12 @@ def test_the_learn_limit_is_never_above_the_level():
 
 TOP = "tier.top"
 AMPLIFICATION = "tier.amplification"
-LIVE_AMPLIFICATION = {"tier": 11, "divisor": 5, "stats": ["STR", "STA", "AGI", "DEX", "WIS", "INT"], "haste": 0, "damage": 0}
+LIVE_AMPLIFICATION = {
+    "tier": 11, "divisor": 5, "stats": ["STR", "STA", "AGI", "DEX", "WIS", "INT"], "haste": 0, "damage": 5,
+    "plain": ["AC", "HP", "MANA", "END", "CHA", "FIRE", "COLD", "MAGIC", "POISON", "DISEASE", "CORRUPTION"],
+}  # fmt: skip
+#: the five terms every document holds; ``plain`` is the one that a document of an earlier release may lack
+REQUIRED_AMPLIFICATION_TERMS = ("tier", "divisor", "stats", "haste", "damage")
 
 
 def not_strict_with_the_tier_rules(top=11, **amplification):
@@ -419,7 +424,7 @@ def test_the_live_document_holds_the_top_tier_and_the_amplification_and_the_read
     assert rules_module.top_tier(rules) == 11
     assert rules_module.amplification(rules) == LIVE_AMPLIFICATION
     assert rules.get(TOP) == 11 and rules.get(AMPLIFICATION) == LIVE_AMPLIFICATION  # (carried rules: read at any level, with no level named)
-    assert (rules.seal(TOP), rules.seal(AMPLIFICATION)) == ("developer", "measured")
+    assert (rules.seal(TOP), rules.seal(AMPLIFICATION)) == ("developer", "measured")  # (the client's own calculation, which the readings of players agree with)
     assert (table()[TOP]["class"], table()[AMPLIFICATION]["class"]) == ("carried", "carried")
     assert rules_module.amplification(rules)["tier"] == rules_module.top_tier(rules)
 
@@ -442,6 +447,9 @@ def test_the_ceiling_is_11_the_default_top_is_the_one_of_the_item_model_and_the_
     assert rules_module.DEFAULT_TOP_TIER == items_module.MAX_TIER == 10  # (the top of a document that does not say, and the constant of the item model that stays 10)
     assert tuple(rules_module.AMPLIFICATION_STAT_KEYS) == tuple(items_module.HEROIC_KEYS)  # (the item model has a heroic form for those six and no other stat, so the loader allows no other)
     assert set(LIVE_AMPLIFICATION["stats"]) <= set(rules_module.AMPLIFICATION_STAT_KEYS)
+    assert tuple(rules_module.AMPLIFICATION_PLAIN_KEYS) == (*items_module.PLAIN_STAT_KEYS, *items_module.SV_KEYS)  # (the stats and the resists that the item model adds a fifth of: no other, attack and the regens among them)
+    assert set(LIVE_AMPLIFICATION["plain"]) <= set(rules_module.AMPLIFICATION_PLAIN_KEYS)
+    assert set(LIVE_AMPLIFICATION["plain"]).isdisjoint(items_module.HEROIC_KEYS) and "ATK" not in rules_module.AMPLIFICATION_PLAIN_KEYS
 
 
 def test_a_document_that_is_not_strict_and_holds_neither_rule_tops_out_at_10_and_has_no_amplification():
@@ -459,7 +467,7 @@ def test_a_document_that_is_not_strict_may_hold_the_rules_and_is_read_by_them():
     assert rules_module.top_tier(rules) == 11 and rules_module.amplification(rules) == LIVE_AMPLIFICATION
     ten = Rules(not_strict_with_the_tier_rules(top=10, haste=5, damage=4))
     assert rules_module.top_tier(ten) == 10
-    assert rules_module.amplification(ten) == {**LIVE_AMPLIFICATION, "tier": 10, "haste": 5, "damage": 4}  # (the terms of the live document are 0; a document may hold others, once they are read)
+    assert rules_module.amplification(ten) == {**LIVE_AMPLIFICATION, "tier": 10, "haste": 5, "damage": 4}  # (the haste term of the live document is 0 and its damage term 5; a document may hold others)
 
 
 def test_a_strict_document_holds_the_top_tier_and_the_amplification_and_the_loader_names_the_one_it_lacks():
@@ -570,6 +578,17 @@ MALFORMED_AMPLIFICATIONS = {
     "damage a float": {"damage": 0.5},
     "damage a text": {"damage": "4"},
     "damage a truth value": {"damage": False},
+    "plain a text": {"plain": "CHA"},
+    "plain an object": {"plain": {"CHA": 1}},
+    "plain with attack": {"plain": ["CHA", "ATK"]},
+    "plain with an attribute": {"plain": ["CHA", "STR"]},
+    "plain with a regen": {"plain": ["HPREG"]},
+    "plain with haste": {"plain": ["HASTE"]},
+    "plain a key the model does not have": {"plain": ["CHA", "LUCK"]},
+    "plain a key in lower case": {"plain": ["cha"]},
+    "plain a member that is no text": {"plain": ["CHA", 5]},
+    "plain a key twice": {"plain": ["CHA", "CHA"]},
+    "plain null": {"plain": None},
 }
 
 
@@ -584,7 +603,7 @@ def test_a_malformed_amplification_is_refused(kind, defect):
 
 @pytest.mark.parametrize("kind", sorted(DOCUMENTS))
 def test_an_amplification_with_a_key_missing_or_one_more_or_that_is_no_object_is_refused(kind):
-    for key in LIVE_AMPLIFICATION:
+    for key in REQUIRED_AMPLIFICATION_TERMS:  # (``plain`` may be missing: see the test below)
         data = DOCUMENTS[kind]()
         del rule_of(data, AMPLIFICATION)["value"][key]
         with pytest.raises(RulesError, match=rf"tier\.amplification.*{key}"):
@@ -629,7 +648,24 @@ def test_the_amplification_of_a_document_that_is_not_strict_without_a_top_tier_r
 @pytest.mark.parametrize("kind", sorted(DOCUMENTS))
 def test_an_amplification_with_other_terms_that_are_well_formed_is_loaded(kind):
     value = rules_module.amplification(Rules(DOCUMENTS[kind](haste=5, damage=4, divisor=10, stats=["STR", "STA"])))
-    assert value == {"tier": 11, "divisor": 10, "stats": ["STR", "STA"], "haste": 5, "damage": 4}
+    assert value == {"tier": 11, "divisor": 10, "stats": ["STR", "STA"], "haste": 5, "damage": 4, "plain": LIVE_AMPLIFICATION["plain"]}
+
+
+@pytest.mark.parametrize("kind", sorted(DOCUMENTS))
+def test_an_amplification_without_a_plain_term_is_loaded_as_it_is_and_an_empty_or_reordered_plain_list_too(kind):
+    """A document of an earlier release holds the five terms and no ``plain``: it loads, and the reader gives it as it is (no term added), so that the item model adds no plain fifth for it."""
+    data = DOCUMENTS[kind]()
+    del rule_of(data, AMPLIFICATION)["value"]["plain"]
+    value = rules_module.amplification(Rules(data))
+    assert value == {key: LIVE_AMPLIFICATION[key] for key in REQUIRED_AMPLIFICATION_TERMS}
+    assert rules_module.amplification(Rules(DOCUMENTS[kind](plain=[])))["plain"] == []
+    assert rules_module.amplification(Rules(DOCUMENTS[kind](plain=["CORRUPTION", "AC"])))["plain"] == ["CORRUPTION", "AC"]  # (any order, and any resist of the model)
+
+
+def test_the_plain_term_is_a_copy_the_caller_may_change():
+    rules = Rules(live_data())
+    rules_module.amplification(rules)["plain"].append("STR")
+    assert rules_module.amplification(rules) == LIVE_AMPLIFICATION
 
 
 def test_a_retired_amplification_is_not_held_to_the_top_tier_it_was_made_for():

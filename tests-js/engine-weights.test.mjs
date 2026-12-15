@@ -456,6 +456,14 @@ describe("the rules of the bundle", () => {
     expect(weightsOverride(RULES, BASE, { regenT: 3.001 }).HPREG).not.toBe(BASE.HPREG);
   });
 
+  it("may give the default window of each resource as well as one for all, which no answer depends on", () => {
+    const apart = rulesWith((raw) => {
+      raw.regen_ratios.default_minutes = { HP: "1/1", MANA: "3/1", END: "1/1" };
+    });
+    expect(weightsOverride(apart, BASE)).toEqual(BASE);
+    for (const regenT of [0, 1, 2, 3, 60]) expect(weightsOverride(apart, BASE, { regenT }), String(regenT)).toEqual(weightsOverride(RULES, BASE, { regenT }));
+  });
+
   it("decide the weights a slider group holds", () => {
     const rules = rulesWith((raw) => {
       raw.weight_groups.groups.AC = ["AC", "DEX"];
@@ -487,6 +495,13 @@ describe("the rules of the bundle", () => {
       ["a regen weight follows nothing", (raw) => (raw.weight_groups.regen_sources.HPREG = "LUCK")],
       ["the derived weights lack the damage weight", (raw) => (raw.weight_groups.derived = ["HPREG", "MANAREG", "ENDREG"])],
       ["no ticks a minute", (raw) => (raw.regen_ratios.ticks_per_minute = "0/1")],
+      ["the default window is above the longest", (raw) => (raw.regen_ratios.default_minutes = "61/1")],
+      ["the default window of a resource is above the longest", (raw) => (raw.regen_ratios.default_minutes = { HP: "1/1", MANA: "61/1", END: "1/1" })],
+      ["the default window of a resource is no ratio", (raw) => (raw.regen_ratios.default_minutes = { HP: "1/1", MANA: "three", END: "1/1" })],
+      ["the default window is a list", (raw) => (raw.regen_ratios.default_minutes = ["1/1", "3/1", "1/1"])],
+      ["the default window of the resources is empty", (raw) => (raw.regen_ratios.default_minutes = {})],
+      ["the default window is of resources that are none of the three", (raw) => (raw.regen_ratios.default_minutes = { FOO: "1/1" })],
+      ["the default window lacks a resource", (raw) => (raw.regen_ratios.default_minutes = { HP: "1/1", MANA: "3/1" })],
       ["the maximum of the custom weights is below zero", (raw) => (raw.weight_groups.custom_max = "-1/1")],
       ["the weight rules are missing", (raw) => delete raw.weight_groups.custom_max],
       ["the weight rules are the wrong type", (raw) => (raw.weight_groups.groups = [])],

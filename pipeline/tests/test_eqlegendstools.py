@@ -665,3 +665,56 @@ def test_the_command_exits_2_for_a_page_that_cannot_be_read(tmp_path, capsys, mo
     monkeypatch.setattr(eqlt, "ZONES", ("nektropos-castle",))  # (this fake site answers that one zone page)
     assert eqlt.main(["fetch", "--out", str(tmp_path / "2026-10-25")], client=client) == 2
     assert "checkmate" in capsys.readouterr().err and not (tmp_path / "2026-10-25" / "manifest.json").exists()
+
+
+# ---- the sentence that says an item cannot be upgraded ---------------------------------------------------------------------
+
+CURIO = (FIXTURES / "item-curio-of-rage.html").read_text(encoding="utf-8")  # (cut down to the tooltip: its note says it cannot be upgraded beyond base rank 0 or turned into an exaltation)
+TRINKET = (FIXTURES / "item-juggernauts-trinket.html").read_text(encoding="utf-8")  # (the note says "This item cannot be upgraded beyond base rank 0.")
+
+
+def test_the_note_of_an_item_that_cannot_be_upgraded_is_read_as_a_boolean():
+    assert eqlt.parse_item_page(TRINKET, "juggernauts-trinket").no_upgrade is True
+    assert eqlt.parse_item_page(CURIO, "curio-of-rage").no_upgrade is True
+
+
+def test_an_ordinary_item_page_says_nothing_of_the_kind():
+    assert eqlt.parse_item_page(CHECKMATE, "checkmate").no_upgrade is False
+    assert eqlt.parse_item_page(BLADE, "worn-great-blade").no_upgrade is False
+
+
+def test_the_sentence_is_read_where_the_site_puts_it_and_tolerates_case_spaces_and_the_full_stop():
+    note = '<p class="tooltip-upgrade-note item-restriction-note">{}</p>'
+    plain = TRINKET.replace(note.format("This item cannot be upgraded beyond base rank 0."), "")
+    assert eqlt.parse_item_page(plain, "juggernauts-trinket").no_upgrade is False
+    for text in ("THIS ITEM  CANNOT BE\n UPGRADED beyond base rank 0", "This item cannot be upgraded beyond base rank 0", "this item cannot be upgraded"):
+        changed = plain.replace('</aside>', note.format(text) + "</aside>", 1)
+        assert eqlt.parse_item_page(changed, "juggernauts-trinket").no_upgrade is True, text
+
+
+def test_a_limit_is_no_restriction_that_the_item_cannot_be_upgraded():
+    note = '<p class="tooltip-upgrade-note item-restriction-note">{}</p>'
+    plain = TRINKET.replace(note.format("This item cannot be upgraded beyond base rank 0."), "")
+    for text in ("This item cannot be upgraded beyond rank 4.", "This item cannot be upgraded past +4.", "This item cannot be upgraded to rank 5.", "This item cannot be upgraded higher than rank 4."):
+        changed = plain.replace('</aside>', note.format(text) + "</aside>", 1)
+        assert eqlt.parse_item_page(changed, "juggernauts-trinket").no_upgrade is False, text
+    for text in ("This item cannot be upgraded beyond rank 0.", "This item cannot be upgraded beyond base rank 0 or turned into an exaltation.", "This item cannot be upgraded beyond +0.", "This item cannot be upgraded."):
+        changed = plain.replace('</aside>', note.format(text) + "</aside>", 1)
+        assert eqlt.parse_item_page(changed, "juggernauts-trinket").no_upgrade is True, text
+
+
+def test_the_sentence_is_not_read_from_another_place_of_the_page():
+    # a line of the tooltip, or a paragraph that is not the restriction note, may say anything: only the note of the site counts
+    in_line = CHECKMATE.replace("<li>Slot: EAR</li>", "<li>Slot: EAR</li><li>This item cannot be upgraded beyond base rank 0.</li>", 1)
+    assert eqlt.parse_item_page(in_line, "checkmate").no_upgrade is False
+    elsewhere = CHECKMATE.replace("</main>", "<p>This item cannot be upgraded beyond base rank 0.</p></main>", 1)
+    assert eqlt.parse_item_page(elsewhere, "checkmate").no_upgrade is False
+
+
+def test_the_page_that_cannot_be_upgraded_still_gives_its_tooltip_to_the_statsblock_parser():
+    item = eqlt.parse_item_page(TRINKET, "juggernauts-trinket")
+    assert item.name == "Juggernaut's Trinket" and item.upgrade_level == 0
+    assert item.lines[:2] == ["Slot: RANGE", "AC: +75"] and "Class: WAR PAL RNG SHD MNK BER" in item.lines
+    assert all("cannot be upgraded" not in line for line in item.lines)
+    assert eqlt.to_parsed_page(item).no_upgrade is True
+    assert eqlt.to_parsed_page(eqlt.parse_item_page(CHECKMATE, "checkmate")).no_upgrade is False

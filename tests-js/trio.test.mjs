@@ -1110,6 +1110,25 @@ describe("a summoned item", () => {
   });
 });
 
+// ---- an item that cannot be upgraded --------------------------------------------------------------------------------------------------
+
+describe("an item that cannot be upgraded", () => {
+  it("has no tier, no arrival tier and no count of copies in its row, where the others have theirs", async () => {
+    const doc = JSON.parse(text("data/strict-own.json"));
+    const head = scenarioOf("strict-own", "OGR", "tank", 10, "1h-shield").kit[0];
+    const row = doc.items.find((item) => item[0] === head[0]);
+    row[2] = "never";
+    row[3] = 0;
+    const { app } = mount("", { "strict-own": { json: doc } });
+    change($("#sw-tier"), "10");
+    await app.whenIdle();
+    const cells = rowCells();
+    expect(cells[0]).toMatchObject({ name: head[1], tier: "—", arrival: "Cannot be upgraded", reach: "" });
+    expect(cells[1].tier).toBe("+10");
+    expect(cells[1].reach).toMatch(/copies to reach \+10$/); // the others still count theirs
+  });
+});
+
 // ---- the answer taken from the wiki level while nothing is strict ------------------------------------------------------------------
 
 describe("a page that is made from the wiki level", () => {

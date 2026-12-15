@@ -568,6 +568,17 @@ class Space:
     def kit_of(self, combo):
         return kit_from_groups(self.groups_of(combo))
 
+    def _bow_shot(self, item):
+        """What a bow in the range place scores under the bow setup, by arithmetic of its own (not the evaluator's, which this space is held against): its damage and the arrow's over the timer, which is the delay over
+        the haste and the stance's factor, less the quiver's cut of the delay, and never under 7 tenths of a second, times the bow factor. Nothing under another setup, or for what is not a bow."""
+        p, setup = self.p, self.inst.setup
+        weapon = item.weapon
+        if setup != "ranged" or weapon is None or not weapon.dmg > 0 or not weapon.delay > 0 or (weapon.skill or "").casefold() != "archery":
+            return 0.0
+        swing = float(p.stance["swing_factor"]) if p.stance is not None else 1.0
+        timer = max(weapon.delay * (1 - float(p.quiver_cut)) / ((1 + float(self.inst.haste_assumed) / 100) * swing), 7.0)
+        return (weapon.dmg + float(p.arrow_dmg)) / timer * float(p.ranged_factor)
+
     # -- features of every option, summed over the kits
     def _features(self):
         p, inst = self.p, self.inst
@@ -589,10 +600,12 @@ class Space:
                             table[f"SV_{school}"][oi] += value
                     table["W10"][oi] += item.weight10
                     table["HASTE"][oi] = max(table["HASTE"][oi], item.haste)
-                    if (g in HANDS or g == "RANGE") and item.weapon is not None:
+                    if g == "RANGE":
+                        table["WEAPON"][oi] += self._bow_shot(item)
+                    elif g in HANDS and item.weapon is not None:
                         table["WEAPON"][oi] += float(
-                            fm.weapon_index(item.weapon, g, inst.setup, inst.haste_assumed, p.dw_factor, p.ranged_factor, p.level)  # (T9: the level of the profile)
-                            * (p.stance["swing_factor"] if p.stance is not None and g in HANDS else 1)  # (T8: the stance's factor on the hands, not on a bow)
+                            fm.weapon_index(item.weapon, g, inst.setup, inst.haste_assumed, p.dw_factor, p.ranged_factor, p.level)
+                            * (p.stance["swing_factor"] if p.stance is not None else 1)  # (T8: the stance's factor on the hands; a bow's timer takes it in _bow_shot)
                         )
             idx = self.kits[:, gi]
             for n in names:

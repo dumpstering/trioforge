@@ -177,15 +177,26 @@ SETUPS = ("1h-shield", "2h", "dw", "stick", "ranged")
 LISTED_FIRST = {"caster": "stick"}
 
 
+#: the setups that are never the best setup of a build, though the build plays them (a copy of ``trioforge.model.weapons``'s, which a test holds equal): the Bow setup of Tank and Melee damage
+NOT_DEFAULT_SETUPS = {"melee": ("ranged",), "tank": ("ranged",)}
+
+
 def setup_order(role: str) -> tuple[str, ...]:
     """The order of the setups of ``role``: that of :data:`SETUPS`, with the setup the build lists first put first."""
     first = LISTED_FIRST.get(role)
     return SETUPS if first is None else (first, *(setup for setup in SETUPS if setup != first))
+
+
+def default_setups(role: str, setups: Iterable[str]) -> tuple[str, ...]:
+    """The setups among which the best setup of ``role`` is chosen: ``setups`` but for the ones :data:`NOT_DEFAULT_SETUPS` leaves out (``trioforge.model.weapons.default_setups``, which this is a copy of)."""
+    setups = tuple(setups)
+    left = tuple(setup for setup in setups if setup not in NOT_DEFAULT_SETUPS.get(role, ()))
+    return left or setups
 RACE_CODES = tuple("HUM BAR ERU ELF HIE DEF HEF DWF TRL OGR HFL GNM IKS KER FRG HDE".split())
 SCHOOLS = ("MAGIC", "FIRE", "COLD", "DISEASE", "POISON")
 EVIDENCE = ("strict", "wiki")
 BUFFS = ("own", "group")
-TIER_RULES = ("drop", "fixed0", "spell")
+TIER_RULES = ("drop", "fixed0", "spell", "never")
 MAX_TIER = 11  # the ceiling of a tier on read: the top tier any world has (``trioforge.rules.TOP_TIER_CEILING``, which a test holds this to); the top of the world of a build is its rules' (``trioforge.rules.top_tier``)
 #: the weapon skills of the item table that are piercing weapons for the backstab: both labels the catalog has for them ("Piercing" and "1H Piercing"); a two-hander ("2H Piercing") is not one. They are the
 #: model's (:data:`trioforge.model.weapons.PIERCING_SKILLS`). The page code holds the same two words for the item table of an answer of the optimizer (``ui/weights.js``), and a test holds them equal
@@ -289,7 +300,7 @@ class Meta:
 
 @dataclass(frozen=True)
 class Item:
-    """One wearable. ``arrival`` is the highest tier at which a copy exists without merging (a drop: 4; a quest reward: 0),
+    """One wearable. ``arrival`` is the highest tier at which a copy exists without merging (a drop: 4; a quest reward: 0; an item that cannot be upgraded, which stays at +0: 0),
     or None for a summoned item, whose tier is its spell rank."""
 
     key: str
@@ -367,10 +378,14 @@ class Shard:
         return self._setups.get(role, ())
 
     def best_setup(self, race: str, role: str, tier: int) -> str:
-        """The role's best setup at this race and tier: the highest value, the earlier setup on a tie."""
-        candidates = [self._index[(race, role, tier, setup)] for setup in self.setups_for(role)]
+        """The role's best setup at this race and tier: the highest value, the earlier setup on a tie. The Bow setup of Tank and Melee damage is never the best (:func:`default_setups`), whatever it is worth."""
+        candidates = [self._index[(race, role, tier, setup)] for setup in default_setups(role, self.setups_for(role))]
         order = setup_order(role)
         return max(candidates, key=lambda s: (s.value, -order.index(s.setup))).setup
+
+    def best_value(self, race: str, role: str, tier: int) -> float:
+        """The value of the role's best setup at this race and tier (:meth:`best_setup`): the F that ``defaults.json`` gives the race in the default view."""
+        return self._index[(race, role, tier, self.best_setup(race, role, tier))].value
 
 
 @dataclass(frozen=True)
@@ -752,6 +767,8 @@ def _item(file: _File, raw: Any, where: str) -> Item:
             file.fail(f"{where}.arrival", "must be null for a summoned item")
     else:
         arrival = file.whole(obj["arrival"], f"{where}.arrival", 0, MAX_TIER)
+        if rule == "never" and arrival != 0:  # an item that cannot be upgraded stays at +0: it arrives there and nowhere else
+            file.fail(f"{where}.arrival", "must be 0 for an item that cannot be upgraded")
     return Item(
         key=key,
         name=file.text(obj["name"], f"{where}.name"),
@@ -1762,7 +1779,7 @@ EFFECT_KINDS = ("focus", "click", "carry", "worn", "proc")
 PLAN_KINDS = ("focus", "click", "worn", "proc")
 #: why a row is marked unverified, and why an effect has no host in a plan (effects/files.py and effects/plan.py; a test holds them equal)
 EXALT_UNVERIFIED = ("ambiguous", "equip", "inferred", "description")
-EXALT_NO_ROOM = ("donor", "primary", "slot", "class", "tier", "taken")
+EXALT_NO_ROOM = ("donor", "primary", "slot", "place", "never", "swing", "class", "tier", "taken")
 #: the budgets of the two files (effects/files.py: SHARED_RAW_LIMIT, SHARED_GZIP_LIMIT, TRIO_GZIP_LIMIT; a test holds them equal)
 EXALT_SHARED_RAW = 200 * 1024
 EXALT_SHARED_GZIP = 50 * 1024
@@ -2045,7 +2062,7 @@ def site_effects_json(
         rule = record["tier_rule"]
         items[key] = [
             record["name"], 1 if key in with_page else 0, " ".join(record["slots"]), " ".join(record.get("classes", every)),
-            1 if skill.startswith("2H") else 0, 4 if rule == "drop" else (0 if rule == "fixed0" else None),
+            1 if skill.startswith("2H") else 0, 4 if rule == "drop" else (0 if rule in ("fixed0", "never") else None),
         ]  # fmt: skip
     said = {} if sources is None else check_donor_sources(sources, donors)
     document = {

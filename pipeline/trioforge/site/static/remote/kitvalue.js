@@ -1,7 +1,7 @@
 // The evaluator of a kit, answered by the kit service: the same functions as engine/kitvalue.js (the script a remote build lists in the manifest where the optimizer's evaluator would be, and which the
 // page loads, checks by its SHA-256 and runs the same way), each returning a promise of the answer the browser's own code gives.
 //
-//   valueOfKit({bundle, records, race, role, buffs, evidence, deity, places, madeFor, reincarnations})    a kit as a shared link carries it: the value with its best buffs, what is left out and why
+//   valueOfKit({bundle, records, race, role, buffs, evidence, deity, places, madeFor, reincarnations, reincarnations_55})    a kit as a shared link carries it: the value with its best buffs, what is left out and why
 //   bestBuffsOfKit({bundle, records, race, role, buffs, evidence, deity, weights, setup, places})         the buffs the kit has when they are chosen best
 //   ratesOfKit({...same})                                                                                 what one more point of each stat is worth on the kit
 //   moteWalkOf({...same, chosen, motes})                                                                  the order in which to spend motes, as a walk: `step()` gives each line, then null

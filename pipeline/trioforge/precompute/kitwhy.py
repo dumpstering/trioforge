@@ -72,9 +72,9 @@ def without(item: ItemVec, term: str) -> ItemVec:
 
 def _stat_cap(term: str, item: ItemVec, kit: Sequence[ItemVec | None], index: int, base: fm.Breakdown, profile: fm.EvalProfile, value: Callable[[Sequence[ItemVec | None]], Any]) -> str | None:
     """``stat-cap`` for an attribute term of loss 0 that is past the cap with the item's points and without them, and that the view values under the cap; None otherwise."""
-    if fm.past_cap_share_at(profile.reincarnations) != 0:  # (a player who has reincarnated counts a fifth of a point past the cap: no cap is why such a point is worth nothing)
+    if fm.past_cap_share_at(fm.compile_profile(profile).reincarnation_count) != 0:  # (a player who has reincarnated counts a fifth of a point past the cap: no cap is why such a point is worth nothing)
         return None
-    cap = fm.stat_cap_at(profile.reincarnations)
+    cap = fm.stat_cap_at(fm.compile_profile(profile).reincarnation_count)
     amount = item.stats.get(term, 0)
     total = base.totals["attributes"][term]  # (the total the evaluator reads: the naked stat, the buffs and every item)
     if min(total, total - amount) < cap:  # (a positive stat is judged by the total without it, a negative one by the total with it: a kit under the cap has no cap to be past)

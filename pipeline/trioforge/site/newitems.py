@@ -180,9 +180,10 @@ def _check_item(item: Any) -> None:
         raise NewItemsError(f"{key}: the name is not text")
 
 
-def quests_of(item: Mapping[str, Any], quests: evidence.QuestTable, ambiguous: Collection[str]) -> list[evidence.Quest]:
+def quests_of(item: Mapping[str, Any], quests: evidence.QuestTable, ambiguous: Collection[str], overridden: Collection[str] = ()) -> list[evidence.Quest]:
     """The quests of the table that give an item, as the ladder finds them (``evidence._found_quests``): by the title a quest of the item's links names, by the label of such a link, and by the item's own name as
-    a reward unless more than one item has that name (``ambiguous``: :func:`trioforge.data.evidence.ambiguous_names`)."""
+    a reward unless more than one item has that name (``ambiguous``: :func:`trioforge.data.evidence.ambiguous_names`) or the item has an entry in the list of source overrides (``overridden``, its keys: an
+    override gives the sources of the item whole, so a quest of the table that names it as a reward is not one of them)."""
     found: dict[int, evidence.Quest] = {}
     sources = item.get("sources") or {}
     names = [*(sources.get("quests") or ()), *(entry.get("label") for entry in sources.get("quest_labels") or () if isinstance(entry, Mapping))]
@@ -193,13 +194,13 @@ def quests_of(item: Mapping[str, Any], quests: evidence.QuestTable, ambiguous: C
         if quest is not None:
             found.setdefault(id(quest), quest)
     name_key = evidence.title_key(item["name"]) if item.get("name") else ""
-    if name_key and name_key not in ambiguous:
+    if name_key and name_key not in ambiguous and item.get("key") not in overridden:
         for quest in quests.by_reward.get(name_key, ()):
             found.setdefault(id(quest), quest)
     return list(found.values())
 
 
-def places(item: Mapping[str, Any], quests: evidence.QuestTable, ambiguous: Collection[str]) -> list[str]:
+def places(item: Mapping[str, Any], quests: evidence.QuestTable, ambiguous: Collection[str], overridden: Collection[str] = ()) -> list[str]:
     """The wiki zone names of every place an item has, each once: its drops, its foraging, its vendors and the zone of the giver of each quest that gives it."""
     sources = item.get("sources") or {}
     names: dict[str, None] = {}
@@ -208,7 +209,7 @@ def places(item: Mapping[str, Any], quests: evidence.QuestTable, ambiguous: Coll
             zone = entry.get("zone") if isinstance(entry, Mapping) else None
             if zone:
                 names.setdefault(zone)
-    for quest in quests_of(item, quests, ambiguous):
+    for quest in quests_of(item, quests, ambiguous, overridden):
         if quest.zone:
             names.setdefault(quest.zone)
     return list(names)
@@ -220,13 +221,14 @@ def new_items(
     aliases: Mapping[str, tuple[int, ...]],
     quests: evidence.QuestTable,
     unknown: Counter[str] | None = None,
+    overridden: Collection[str] = (),
 ) -> dict[str, tuple[Reason, ...]]:
     """The items of ``items`` (the catalog's) that are new, by key, each with the reasons it is: for each group in order, ``zone``, then ``listed``, then ``epic``. ``aliases`` is the zone table of the
     rules (:func:`trioforge.data.evidence.load_aliases`: the normalized wiki name to the client ids), ``quests`` the quest table. An item in a form that cannot be read is a :class:`NewItemsError`.
 
     A ``zone`` reason is given to each group that has a place of the item, and only when every place the zone table knows is in a zone of some group (an item that can also be had in an older zone is not new).
     A place that is in no group and that the zone table does not know is ignored; ``unknown``, a counter given by the caller, takes the normalized name of each such place of an item that this rule makes new
-    (once for each item), which is the list of the names that decided an item and are worth a look."""
+    (once for each item), which is the list of the names that decided an item and are worth a look. ``overridden`` are the keys of the list of source overrides of the hand lists, whose items the quest table gives no quest by reward."""
     items = list(items)
     for item in items:
         _check_item(item)
@@ -234,7 +236,7 @@ def new_items(
     found: dict[str, tuple[Reason, ...]] = {}
     era_keys = {group.name: frozenset(evidence.era_key(tag) for tag in group.era_tags) for group in definition.groups}
     for item in items:
-        normal = list(dict.fromkeys(evidence.zkey(name) for name in places(item, quests, ambiguous)))
+        normal = list(dict.fromkeys(evidence.zkey(name) for name in places(item, quests, ambiguous, overridden)))
         here: set[str] = set()  # the groups that have a place of the item
         older = False  # a place in a zone that the zone table knows and no group has
         strange: list[str] = []  # the places that are no zone of any group and that the zone table does not know

@@ -68,12 +68,12 @@
 // weapon switch and tier switch, which move the haste of the page's own answer, are not part of it; `words.raceName`, `words.viewText` and `words.setupText`).
 
 import { getStorage } from "./theme.js";
-import { DASH, EMPTY_NAME, EN_DASH, arrivalText, deityText, displayInt, fmtInt, fmtSigned, hasteChip, hasteWords, reachText, reachWords, tierLabel } from "./format.js";
+import { DASH, EMPTY_NAME, EN_DASH, NO_UPGRADE_ARRIVAL, arrivalText, deityText, displayInt, fmtInt, fmtSigned, hasteChip, hasteWords, reachText, reachWords, tierLabel } from "./format.js";
 import { parseIcons, parseRobust, parseRunnerups, parseShard } from "./shard.js";
 import { commonItems } from "./ui/common-items.js";
 import { OWN_PRIORITIES, PRESET_ROLES, drawPriorities, parsePriorities, sayPriorities } from "./priorities.js";
 
-const SWITCHES = '#sw-race, #sw-tier, input[name="role"], input[name="setup"], input[name="buffs"], #buffs-ench, #buffs-haste, #sw-reinc, #sw-stab';
+const SWITCHES = '#sw-race, #sw-tier, input[name="role"], input[name="setup"], input[name="buffs"], #buffs-ench, #buffs-haste, #sw-reinc, #sw-reinc55, #sw-stab';
 const EXTRAS = ["runnerups", "robust"];
 const NOT_LOADED = "Couldn't load this view; try again.";
 const UPDATED = "Data updated, reload the page to see the new data.";
@@ -104,6 +104,7 @@ const HASTE = "+haste";
 const HASTE_PARAM = "haste";
 /** The reincarnations in the address: the count, only when it is above 0 (the page writes no other), and only a count the select has. */
 const REINC_PARAM = "reinc";
+const REINC55_PARAM = "reinc55"; // (the reincarnations done at level 55, which give 11 points of cap where the others give 10: left out at 0, as the first is)
 /** The backstab requirement in the address: the word, only when it is not off. The choices of the select after "No requirement", the word of the address and the words of the select (the page has none of them: the code makes them). */
 const STAB_PARAM = "stab";
 const STAB_CHOICES = [["any", "A piercer in a hand or an Any slot"], ["main", "A piercer in the main hand"]];
@@ -148,6 +149,10 @@ const UPGRADE_TAIL = ", below, works out your next pieces from what you own.";
 const BACKSTAB_NONE = "Backstab: this kit has no piercing weapon that a Rogue can use. The game asks for one in the main hand, the off hand or an Any slot.";
 /** What the page says of the bow setup beside its range line (view.py BOW_NOTE; a test holds the two equal). */
 const BOW_NOTE = "In the Bow setup the range place holds a bow, scored on its own damage per delay, with no main-hand bonus; arrow damage is not counted.";
+/** The same note for a page that names the assumed arrow and the quiver (the build writes them as data of the weapons section: view.py BOW_NOTE_SHOT, BOW_COUNTS and BOW_TIP; a test holds the words equal). */
+const BOW_NOTE_SHOT = "In the Bow setup the range place holds a bow, scored on its shot per delay, with no main-hand bonus.";
+const BOW_COUNTS = "The shot counts the assumed arrow and the quiver:";
+const BOW_TIP = "Keep it in your first bag slot: only the first quiver counts.";
 /** What a row of the table of runner-ups says when its slot has no swap (view.py NO_ALTERNATIVES; a test holds the two equal): the page is made with it in those rows only, and this code makes it where another view leaves a slot without one. */
 const NO_ALTERNATIVES = "No close alternatives";
 /** What the Upgrade section says when a backstab requirement is set: its answers (Equip now, the steps, the best sets, Every slot and the motes) are worked out for the gear the visitor owns, with no requirement. */
@@ -155,7 +160,7 @@ const UPGRADE_NO_STAB = "These answers do not apply the Backstab weapon choice."
 /** What the page says, in its status line and with no request, when the requirement is a piercer in the main hand and the setup shown has a two-hander there: no piercing weapon is one, so no kit can meet it. */
 const STAB_TWO_HANDER = "A two-hander fills the main hand, and no piercing weapon is one. Choose another weapon setup, or a piercer in a hand or an Any slot.";
 /** What the table holds while the page asks for no kit: the shard's, made for no reincarnations and no requirement, said in the words of the answer area's own line (`kitForNone` of ui/weights.js). */
-const tableShowsKit = (state) => `The table shows the kit ${[...(state.reinc > 0 ? ["for no reincarnations"] : []), "with no requirement"].join(" and ")}.`;
+const tableShowsKit = (state) => `The table shows the kit ${[...(state.reinc > 0 || state.reinc55 > 0 ? ["for no reincarnations"] : []), "with no requirement"].join(" and ")}.`;
 const COMMON_NOTE = "The items each role's best kit has in common at this race and tier. Exalt advice differs by role: see Wear this. Each role uses its own best weapon setup.";
 
 /** A data file of another release than the page's: the site was published again while the page was open. (`dataUpdated` is the flag the chunks of the page look for in a failure.) */
@@ -330,6 +335,7 @@ class TrioApp {
     this.haste = root.querySelector("#buffs-haste"); // a haste spell: the haste of the spells is in the buffs the kit is chosen with
     this.statsLine = null; // the line that says the stats of an answer for a player who has reincarnated, made when the first such answer is drawn
     this.reinc = root.querySelector("#sw-reinc"); // the reincarnations of the player: a select of the counts, whose numbers (`data-cap`, `data-step`, `data-limit`) make the cap of a count
+    this.reinc55 = root.querySelector("#sw-reinc55"); // the ones done at level 55: a select of the same counts
     this.reincMost = this.fillReinc(); // the most it has: the page is made with the count 0 alone, and the others are made here
     this.stab = root.querySelector("#sw-stab"); // the backstab requirement (a page of a trio with a Rogue): the page has the choice of no requirement, and the others are made here
     this.fillStab();
@@ -370,14 +376,14 @@ class TrioApp {
     this.exaltDrawn = { role: d.role, race: d.race, tier: d.tier, exact: true, kit: null }; // (what the page is made with: the baked answer, which stands until another view is drawn)
     // what was asked for last and got. A setup of null means "the role's best": the visitor has not chosen one, so the view follows the
     // best of whatever role, tier and race comes next, and the address does not name a setup
-    this.state = { race: d.race, role: d.role, tier: d.tier, ev: d.ev, buffs: d.buffs, setup: null, weights: this.own, priorities: this.ownP, reinc: 0, stab: "" };
+    this.state = { race: d.race, role: d.role, tier: d.tier, ev: d.ev, buffs: d.buffs, setup: null, weights: this.own, priorities: this.ownP, reinc: 0, reinc55: 0, stab: "" };
     // the setup the visitor chose last, shown yet or not (a change made while a view loads must not lose it); null is "the role's best"
     this.wantedSetup = null;
     this.wantedWeights = this.own; // the same for the sliders
     this.wantedPriorities = this.ownP; // and for the priorities
     this.lastKind = false; // the switch the latest change was made with, which the answer of the optimizer is announced with
     // what the page shows (the baked answer to begin with)
-    this.displayed = { ...d, weights: this.own, priorities: this.ownP, reinc: 0, stab: "", best: d.setup, offered: this.offeredFor(d.role) };
+    this.displayed = { ...d, weights: this.own, priorities: this.ownP, reinc: 0, reinc55: 0, stab: "", best: d.setup, offered: this.offeredFor(d.role) };
     this.shown = null;
   }
 
@@ -412,14 +418,14 @@ class TrioApp {
   }
 
   /** The assumptions of the shards' answer nearest to a buff choice: the own buffs, or the common group buffs for every other, and the role's own weights (and no reincarnations, and no backstab requirement, for a view that has them). */
-  nearest(buffs, reinc = 0, stab = "") {
+  nearest(buffs, reinc = 0, stab = "", reinc55 = 0) {
     const phrase = this.buffsPhrase(withoutHaste(buffs) === "own" ? "own" : "group");
-    return this.andList([phrase, "the role's own weights", ...this.noneWords({ reinc, stab })]);
+    return this.andList([phrase, "the role's own weights", ...this.noneWords({ reinc, reinc55, stab })]);
   }
 
   /** What a view has that no shard, runner-up list or seal was made with, in words: "no reincarnations" for a count above 0, "no backstab requirement" for a requirement ([] for a view that has neither). Every note that says what to change back uses these. */
   noneWords(state) {
-    return [...(state.reinc > 0 ? ["no reincarnations"] : []), ...(state.stab !== "" ? ["no backstab requirement"] : [])];
+    return [...(state.reinc > 0 || state.reinc55 > 0 ? ["no reincarnations"] : []), ...(state.stab !== "" ? ["no backstab requirement"] : [])];
   }
 
   /** Words as a list in the page's way: "a, b and c" ("a and b", "a"). */
@@ -458,18 +464,20 @@ class TrioApp {
 
   /** Whether the shards answer these settings: every slider at x1, every priority Normal, no reincarnation, no backstab requirement, and the own buffs or the common group buffs without the Enchanter. */
   isPrecomputed(settings) {
-    return settings.weights === this.own && settings.priorities === this.ownP && settings.reinc === 0 && settings.stab === "" && (settings.buffs === "own" || settings.buffs === "group");
+    return settings.weights === this.own && settings.priorities === this.ownP && settings.reinc === 0 && settings.reinc55 === 0 && settings.stab === "" && (settings.buffs === "own" || settings.buffs === "group");
   }
 
   /** The counts 1 to the one at which the cap reaches its limit, made in the select (the page has the count 0 alone: 49 more options would be 1 KB of markup); the most it has, or 0 for a page with no select. */
   fillReinc() {
     const box = this.reinc;
     if (box === null) return 0;
+    const second = this.reinc55;
     const most = Math.ceil((Number(box.dataset.limit) - Number(box.dataset.cap)) / Number(box.dataset.step));
     for (let count = 1; count <= most; count += 1) {
       const option = this.doc.createElement("option");
       option.textContent = String(count);
       box.append(option);
+      if (second !== null) second.append(option.cloneNode(true));
     }
     return most;
   }
@@ -511,15 +519,17 @@ class TrioApp {
   }
 
   /** The cap of every attribute for a count of reincarnations, from the numbers the select carries (the rule's: the hard cap, what each reincarnation adds, and the most it reaches). */
-  statCap(count) {
+  statCap(count, count55 = 0) {
     const box = this.reinc;
     if (box === null) return 0; // (a page made with no select says no cap)
-    return Math.min(Number(box.dataset.cap) + Number(box.dataset.step) * count, Number(box.dataset.limit));
+    return Math.min(Number(box.dataset.cap) + Number(box.dataset.step) * count + Number(box.dataset.step55) * count55, Number(box.dataset.limit));
   }
 
   /** The count in words, as the folded line of the assumptions says it ("3 reincarnations"). */
-  reincText(count) {
-    return count + (count === 1 ? " reincarnation" : " reincarnations");
+  reincText(count, count55 = 0) {
+    const plural = (n) => n + (n === 1 ? " reincarnation" : " reincarnations");
+    if (count55 === 0) return plural(count);
+    return count === 0 ? plural(count55) + " at level 55" : plural(count) + " and " + count55 + " at level 55";
   }
 
   offeredFor(role) {
@@ -581,6 +591,14 @@ class TrioApp {
         redundant = state.reinc === 0;
       } else malformed = true;
     }
+    const counts55 = params.getAll(REINC55_PARAM); // (the second count, the same way)
+    state.reinc55 = 0;
+    if (counts55.length > 0) {
+      if (counts55.length === 1 && this.reinc55 !== null && WHOLE_COUNT.test(counts55[0])) {
+        state.reinc55 = Math.min(Number(counts55[0]), this.reincMost);
+        redundant = redundant || state.reinc55 === 0;
+      } else malformed = true;
+    }
     // the backstab requirement: one word, given once. One the select has is the choice; any other word, a second one included, or a word for a page that has no select, opens as off, and the address is written without it
     const stabs = params.getAll(STAB_PARAM);
     state.stab = "";
@@ -636,7 +654,7 @@ class TrioApp {
     const { state: asked, malformed, badWeights, badPriorities, redundant } = this.parseQuery(this.win.location.search);
     const d = this.config.defaults;
     // the baked answer is the role's best setup, so an address that names it asks for the best and not for a choice
-    const baked = ["race", "role", "tier", "buffs"].every((key) => asked[key] === d[key]) && (asked.setup === null || asked.setup === d.setup) && asked.weights === this.own && asked.priorities === this.ownP && asked.reinc === 0 && asked.stab === "";
+    const baked = ["race", "role", "tier", "buffs"].every((key) => asked[key] === d[key]) && (asked.setup === null || asked.setup === d.setup) && asked.weights === this.own && asked.priorities === this.ownP && asked.reinc === 0 && asked.reinc55 === 0 && asked.stab === "";
     this.paintRoleRule(d.role); // (the baked view is a view too: the rule of its build is cited as it is for every view the page draws)
     this.paintRoleNote(asked.role ?? d.role); // (and its line that points to Melee damage is the build's own, or is taken away where there is nothing to point to; for the view an address asks for, from this moment, so that the line does not push the kit down when that view arrives)
     if (!baked) {
@@ -767,7 +785,8 @@ class TrioApp {
       role: this.displayed.role,
       race: this.displayed.race,
       tier: scenario.tier,
-      exact: exact && this.displayed.race === d.race && scenario.tier === d.tier && this.displayed.ev === d.ev && this.displayed.buffs === d.buffs && this.displayed.weights === this.own && this.displayed.priorities === this.ownP && this.displayed.reinc === 0 && this.displayed.stab === "",
+      setup: scenario.setup ?? this.displayed.setup, // (the weapon setup the kit is drawn under: a proc is placed on the hands that swing under it)
+      exact: exact && this.displayed.race === d.race && scenario.tier === d.tier && this.displayed.ev === d.ev && this.displayed.buffs === d.buffs && this.displayed.weights === this.own && this.displayed.priorities === this.ownP && this.displayed.reinc === 0 && this.displayed.reinc55 === 0 && this.displayed.stab === "",
       kit: scenario.kit.map((item) => (item ? { key: item.key, name: item.name } : null)),
       standIn,
     });
@@ -1194,7 +1213,7 @@ class TrioApp {
         this.wakingWeights = null;
         // the table then shows the shards' answer nearest to the choice (the common group buffs for the raid), and the line says so
         const view = this.shown;
-        const standIn = view && !view.exact ? ` The table shows the precomputed answer for ${this.nearest(view.state.buffs, view.state.reinc, view.state.stab)}, not for your settings.` : "";
+        const standIn = view && !view.exact ? ` The table shows the precomputed answer for ${this.nearest(view.state.buffs, view.state.reinc, view.state.stab, view.state.reinc55)}, not for your settings.` : "";
         this.setExaltStandIn(false); // (nothing will work the settings out until the code is had: the kit in the table is the one the lines and the plan are for)
         this.setStatus(NOT_LOADED_WEIGHTS + standIn, () => this.reload(), "Reload");
         return null;
@@ -1253,7 +1272,7 @@ class TrioApp {
   onChange(target) {
     this.focusAfterRetry = false; // a new choice of the visitor's own ends the retry
     if (target.name === "buffs" && this.ench) this.ench.disabled = target.value !== "group"; // (the box goes with the group choice at once, not when the view has loaded)
-    const kind = target.id === "sw-race" ? "race" : target.id === "sw-tier" ? "tier" : target.id === "buffs-ench" || target.id === "buffs-haste" ? "buffs" : target.name; // race, tier, role, setup or buffs
+    const kind = target.id === "sw-race" ? "race" : target.id === "sw-tier" ? "tier" : target.id === "buffs-ench" || target.id === "buffs-haste" ? "buffs" : target.id === "sw-reinc55" ? "reinc" : target.name; // race, tier, role, setup, buffs or reinc (the two counts of the reincarnations are one switch in the words)
     this.track(this.apply(this.desired(target.name === "setup" ? target.value : this.wantedSetup), { url: true, announce: kind }));
   }
 
@@ -1269,6 +1288,7 @@ class TrioApp {
       weights: this.wantedWeights,
       priorities: this.wantedPriorities,
       reinc: this.reinc === null ? 0 : Number(this.reinc.value),
+      reinc55: this.reinc55 === null ? 0 : Number(this.reinc55.value),
       stab: this.stab === null ? "" : this.stab.value,
     };
   }
@@ -1427,7 +1447,7 @@ class TrioApp {
   differsFromShown(view) {
     const s = view.scenario;
     const shown = this.displayed;
-    return s.race !== shown.race || s.role !== shown.role || s.tier !== shown.tier || s.setup !== shown.setup || view.state.buffs !== shown.buffs || view.state.weights !== shown.weights || view.state.reinc !== shown.reinc || view.state.stab !== shown.stab;
+    return s.race !== shown.race || s.role !== shown.role || s.tier !== shown.tier || s.setup !== shown.setup || view.state.buffs !== shown.buffs || view.state.weights !== shown.weights || view.state.reinc !== shown.reinc || view.state.reinc55 !== shown.reinc55 || view.state.stab !== shown.stab;
   }
 
   /** Turn what was asked for into a scenario that exists. A setup the role does not have falls back to its best; so does a setup that is the best. */
@@ -1447,7 +1467,7 @@ class TrioApp {
     } else if (setup === best) setup = null; // choosing the best, or naming it in the address, is following it
     const scenario = shard.scenario(race, role, tier, setup ?? best);
     if (!scenario) return null;
-    const state = { race, role, tier, ev: desired.ev, buffs: desired.buffs, setup, weights: desired.weights, priorities: desired.priorities, reinc: desired.reinc, stab: desired.stab };
+    const state = { race, role, tier, ev: desired.ev, buffs: desired.buffs, setup, weights: desired.weights, priorities: desired.priorities, reinc: desired.reinc, reinc55: desired.reinc55, stab: desired.stab };
     return { shard, scenario, best, offered, notice, state, exact: this.isPrecomputed(state) };
   }
 
@@ -1491,7 +1511,7 @@ class TrioApp {
     if (desired.setup !== null && desired.setup !== shown.setup) changes.push(["weapons", "are", this.setupLabel(shown.setup)]);
     if (desired.buffs !== shown.buffs) changes.push(["buffs", "are", this.buffsPhrase(shown.buffs)]);
     if (desired.weights !== shown.weights) changes.push(["weights", "are", this.weightsText(shown.weights)]);
-    if (desired.reinc !== shown.reinc) changes.push(["reincarnations", "are", String(shown.reinc)]);
+    if (desired.reinc !== shown.reinc || desired.reinc55 !== shown.reinc55) changes.push(["reincarnations", "are", this.reincText(shown.reinc, shown.reinc55)]);
     if (desired.stab !== shown.stab) changes.push(["backstab weapon", "is", shown.stab === "" ? "no requirement" : this.stabText(shown.stab)]);
     const standing = this.allOffShown ?? shown.priorities; // (the selects as they stand: with every step Off the kit shown is the build's own)
     if (desired.priorities !== standing) changes.push(["priorities", "are", sayPriorities(standing)]);
@@ -1556,7 +1576,7 @@ class TrioApp {
       setup: "Weapons " + this.setupLabel(s.setup),
       buffs: "Buffs " + this.buffsPhrase(view.state.buffs),
       weights: "Weights " + this.weightsText(view.state.weights),
-      reinc: "Reincarnations " + view.state.reinc + ", attribute cap " + this.statCap(view.state.reinc),
+      reinc: "Reincarnations " + this.reincText(view.state.reinc, view.state.reinc55).replace(/ reincarnations?/, "") + ", attribute cap " + this.statCap(view.state.reinc, view.state.reinc55),
       stab: "Backstab weapon " + (view.state.stab === "" ? "no requirement" : this.stabText(view.state.stab)),
       priorities: "Priorities " + sayPriorities(this.allOffShown ?? view.state.priorities), // (every step Off: the choice, which the selects and the status line say, not the steps of the build's own kit that is asked for)
       back: "Back at the precomputed answer",
@@ -1610,6 +1630,7 @@ class TrioApp {
     params.set("buffs", this.buffsWord(state.buffs));
     if (state.buffs.endsWith(HASTE)) params.set(HASTE_PARAM, "1");
     if (state.reinc !== 0) params.set(REINC_PARAM, String(state.reinc)); // (the reincarnations; with none it is the page that was made, which is not written either)
+    if (state.reinc55 !== 0) params.set(REINC55_PARAM, String(state.reinc55)); // (the ones done at level 55, the same)
     if (state.stab !== "") params.set(STAB_PARAM, state.stab); // (the backstab requirement, the same)
     if (state.weights !== this.own) params.set("w", state.weights); // (the sliders; with every one at x1 it is the role's own, which is not written)
     const priorities = this.allOffShown ?? state.priorities; // (the selects as they stand: with every step Off the kit is the build's own and the address says Off, so that a reload returns to the same state)
@@ -1643,6 +1664,7 @@ class TrioApp {
     const asked = { race: s.race, role: s.role, tier: String(s.tier), setup: s.setup, buffs: this.buffsWord(buffs) };
     if (shown && buffs.endsWith(HASTE)) asked[HASTE_PARAM] = "1";
     if (shown && view.state.reinc !== 0) asked[REINC_PARAM] = String(view.state.reinc);
+    if (shown && view.state.reinc55 !== 0) asked[REINC55_PARAM] = String(view.state.reinc55);
     if (shown && view.state.stab !== "") asked[STAB_PARAM] = view.state.stab;
     if (shown && view.state.weights !== this.own) asked.w = view.state.weights;
     if (shown && view.state.priorities !== this.ownP) asked.p = view.state.priorities;
@@ -1666,6 +1688,7 @@ class TrioApp {
     }
     if (this.haste) this.haste.checked = base !== shown.buffs; // (a haste spell goes with any buff set)
     if (this.reinc) this.reinc.value = String(shown.reinc);
+    if (this.reinc55) this.reinc55.value = String(shown.reinc55);
     if (this.stab) this.stab.value = shown.stab;
     this.paintUpgradeNote(shown.stab);
     this.weights?.sync(shown.weights);
@@ -1694,7 +1717,7 @@ class TrioApp {
   paint(view) {
     const s = view.scenario;
     const state = view.state;
-    this.displayed = { race: s.race, role: s.role, tier: s.tier, ev: state.ev, buffs: state.buffs, weights: state.weights, priorities: state.priorities, reinc: state.reinc, stab: state.stab, setup: s.setup, best: view.best, offered: view.offered };
+    this.displayed = { race: s.race, role: s.role, tier: s.tier, ev: state.ev, buffs: state.buffs, weights: state.weights, priorities: state.priorities, reinc: state.reinc, reinc55: state.reinc55, stab: state.stab, setup: s.setup, best: view.best, offered: view.offered };
     this.setControls(this.displayed);
     this.shown = view;
     this.paintStats(null);
@@ -1830,7 +1853,7 @@ class TrioApp {
     if (href !== null) name.setAttribute("href", href);
     li.append(name);
     const lack = missing.map((code) => this.roleLabel(code).replace(/ \(.*/, "")); // (the label without its gloss: "Caster (healing or nuking)" is "Caster" here)
-    const reach = reachText(item.arrival, tier);
+    const reach = item.rule === "never" ? "" : reachText(item.arrival, tier);
     for (const [text, className] of [
       [copies > 1 ? copies + "x" : "", "common-n"],
       [deityText(item.deity), "deity"],
@@ -1838,7 +1861,7 @@ class TrioApp {
     ]) {
       if (text !== "") li.append(" ", make("span", text, className));
     }
-    li.append(make("span", "Slot: " + this.slotLabel(place) + ". Arrives at: " + arrivalText(item.arrival) + (reach === "" ? "" : ", " + reach) + ". Source: " + item.source, "common-how"));
+    li.append(make("span", "Slot: " + this.slotLabel(place) + (item.rule === "never" ? ". " + NO_UPGRADE_ARRIVAL : ". Arrives at: " + arrivalText(item.arrival) + (reach === "" ? "" : ", " + reach)) + ". Source: " + item.source, "common-how"));
     return li;
   }
 
@@ -1887,8 +1910,9 @@ class TrioApp {
   paintReinc(shown) {
     const note = field(this.root, "reinc-cap");
     if (!note || !this.reinc) return;
-    note.hidden = shown.reinc === 0;
-    note.textContent = shown.reinc === 0 ? "" : "Attribute cap " + this.statCap(shown.reinc) + ".";
+    const none = shown.reinc === 0 && shown.reinc55 === 0;
+    note.hidden = none;
+    note.textContent = none ? "" : "Attribute cap " + this.statCap(shown.reinc, shown.reinc55) + ".";
   }
 
   /**
@@ -1910,11 +1934,11 @@ class TrioApp {
     const line = [phrase(this.config.setups, shown.setup), ...(stance === "" ? [] : [stance]), this.buffsPhrase(shown.buffs)];
     if (shown.weights !== this.own) line.push(weights);
     if (shown.priorities !== this.ownP) line.push(YOUR_PRIORITIES);
-    if (shown.reinc !== 0) line.push(this.reincText(shown.reinc));
+    if (shown.reinc !== 0 || shown.reinc55 !== 0) line.push(this.reincText(shown.reinc, shown.reinc55));
     if (shown.stab !== "") line.push("backstab: " + this.stabText(shown.stab));
     for (const node of this.root.querySelectorAll('[data-f="s-assumes"]')) node.textContent = line.join(", ");
     this.paintReinc(shown);
-    const changed = shown.buffs !== this.config.defaults.buffs || shown.weights !== this.own || shown.priorities !== this.ownP || shown.reinc !== 0 || shown.stab !== "" || (shown.best !== undefined && shown.setup !== shown.best);
+    const changed = shown.buffs !== this.config.defaults.buffs || shown.weights !== this.own || shown.priorities !== this.ownP || shown.reinc !== 0 || shown.reinc55 !== 0 || shown.stab !== "" || (shown.best !== undefined && shown.setup !== shown.best);
     setField(this.root, "a-lead", changed ? ASSUMPTIONS_CHANGED : ASSUMPTIONS);
     this.q("#assumes")?.toggleAttribute("data-changed", changed);
   }
@@ -1985,9 +2009,10 @@ class TrioApp {
       } else {
         setName(row, item.name, this.itemHref(item.key));
         setField(row, "deity", deityText(item.deity));
-        setField(row, "tier", tierLabel(scenario.tier));
-        setField(row, "arrival", arrivalText(item.arrival));
-        setField(row, "reach", reachText(item.arrival, scenario.tier));
+        const fixed = item.rule === "never"; // (an item that cannot be upgraded has no tier to show, no arrival tier and nothing to reach: it stays at +0 in a kit of any tier)
+        setField(row, "tier", fixed ? DASH : tierLabel(scenario.tier));
+        setField(row, "arrival", fixed ? NO_UPGRADE_ARRIVAL : arrivalText(item.arrival));
+        setField(row, "reach", fixed ? "" : reachText(item.arrival, scenario.tier));
         setField(row, "source", item.source);
         markRow(row, item.key);
       }
@@ -2171,9 +2196,20 @@ class TrioApp {
         link.textContent = "How a bow is scored";
         note = this.doc.createElement("p");
         note.className = "hint bow-note";
-        note.append(BOW_NOTE + " ", link);
-        const seal = after.querySelector("a")?.nextElementSibling; // (the seal of the line above, "How weapons are scored": a test of the generator holds it equal to the bow rule's)
-        if (seal && seal.classList.contains("seal")) note.append(" ", seal.cloneNode(true));
+        const seal = after.querySelector("a")?.nextElementSibling; // (the seal of the line above, "How weapons are scored": a test of the generator holds it equal to the bow rule's, and to the weaker of the arrow's and the quiver's)
+        const stamp = () => (seal && seal.classList.contains("seal") ? [" ", seal.cloneNode(true)] : []);
+        const section = this.q("#weapons");
+        const [arrow, quiver] = [section?.dataset.arrow, section?.dataset.quiver].map((text) => (text ? text.split("|") : null)); // ("name|number": the build writes them where the results count the arrow and the quiver)
+        if (arrow && quiver) {
+          const rule = (id, text) => {
+            const anchor = link.cloneNode(false); // (a link like the one of the bow's rule, with its own address and words)
+            anchor.setAttribute("href", `/rules/#${id}`);
+            anchor.textContent = text;
+            return anchor;
+          };
+          note.append(BOW_NOTE_SHOT + " " + BOW_COUNTS + " ", rule("archery.arrow", `${arrow[0]}, ${arrow[1]} damage`), ", ", rule("archery.quiver", `${quiver[0]}, cuts the bow's delay by ${quiver[1]}%`), ...stamp(), " " + BOW_TIP + " ", link);
+        } else note.append(BOW_NOTE + " ", link);
+        note.append(...stamp());
         after.after(note);
       }
     }
@@ -2411,12 +2447,12 @@ class TrioApp {
 
   /** The reincarnations of a view as the requests and the evaluator take them: `{reincarnations: n}` for a count above 0, and nothing for none (the views of a player who has not reincarnated are what they were). */
   reincOf(shown) {
-    return shown.reinc === 0 ? {} : { reincarnations: shown.reinc };
+    return { ...(shown.reinc === 0 ? {} : { reincarnations: shown.reinc }), ...(shown.reinc55 === 0 ? {} : { reincarnations_55: shown.reinc55 }) };
   }
 
   /** The view in words, without the race (a kit has its own) and without the weapons (nor): the role, then the buffs, as the line under the title of the page says them. */
   viewText() {
-    return this.roleLabel(this.displayed.role) + ", " + this.buffsPhrase(this.displayed.buffs) + (this.displayed.reinc === 0 ? "" : ", " + this.reincText(this.displayed.reinc));
+    return this.roleLabel(this.displayed.role) + ", " + this.buffsPhrase(this.displayed.buffs) + (this.displayed.reinc === 0 && this.displayed.reinc55 === 0 ? "" : ", " + this.reincText(this.displayed.reinc, this.displayed.reinc55));
   }
 
   /** A weapon setup in the page's words ("dual wield", "two-hander"), or nothing when the page has no such weapon setup among its switches (the section has words of its own for it). */

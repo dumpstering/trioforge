@@ -102,11 +102,11 @@
     "flags": {
       "type": "array",
       "uniqueItems": true,
-      "maxItems": 18,
+      "maxItems": 19,
       "items": {
         "enum": [
           "lore", "no_trade", "no_drop", "magic", "temporary", "attunable", "heirloom", "placeable", "no_rent",
-          "expendable", "quest", "ornament", "summoned", "removed_note", "wiki_banner_delete",
+          "expendable", "quest", "ornament", "summoned", "removed_note", "unconfirmed_note", "wiki_banner_delete",
           "wiki_banner_does_not_exist", "wiki_banner_dne", "wiki_banner_revamped"
         ]
       }
@@ -270,7 +270,11 @@
       "items": { "allOf": [{ "$ref": "#/$defs/text" }, { "pattern": " Era$" }] }
     },
     "lucy_img_id": { "type": ["integer", "null"], "minimum": 0 },
-    "tier_rule": { "enum": ["drop", "fixed0", "spell"] },
+    "tier_rule": { "enum": ["drop", "fixed0", "spell", "never"] },
+    "no_upgrade_source": {
+      "description": "Present on an item whose tier_rule is never (it cannot be upgraded: it stays at +0 in a kit of any tier), and only then: where the sentence that says so was read. wiki: the notes of the wiki page; eqlegendstools: the restriction note of the item page of EQ Legends Tools; hand-list: the hand list of items that cannot be upgraded (rules/hand-lists.json).",
+      "enum": ["wiki", "eqlegendstools", "hand-list"]
+    },
     "parse_warnings": {
       "type": "array",
       "maxItems": 20,
@@ -299,6 +303,14 @@
       }
     }
   },
+  "allOf": [
+    {
+      "description": "The reason and the rule go together: an item that cannot be upgraded says where that was read, and no other item has a reason.",
+      "if": { "properties": { "tier_rule": { "const": "never" } }, "required": ["tier_rule"] },
+      "then": { "required": ["no_upgrade_source"] },
+      "else": { "not": { "required": ["no_upgrade_source"] } }
+    }
+  ],
   "$defs": {
     "text": {
       "type": "string",

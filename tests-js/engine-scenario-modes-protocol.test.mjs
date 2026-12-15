@@ -1097,3 +1097,52 @@ describe("the results held to the tier mode and the kit of the request", () => {
     });
   });
 });
+
+// ---- an item that cannot be upgraded: scored at +0 in every mode ---------------------------------------------------------------------------------
+
+describe("the results for an item that cannot be upgraded", () => {
+  // The page does not know which items cannot be upgraded (the tier rule `never`) unless it is told: the caller that has the item table says which keys they are (`expect.fixed`), and such an item is
+  // acquired at +0 whatever the tier mode is, and at no other tier. Without it the answers are held to the tier of the mode as they always were (the tests above).
+  const stepOf = (ident) => ({
+    v: 1,
+    type: "step",
+    id: 4,
+    index: 1,
+    found: true,
+    ident,
+    kind: "new",
+    sourceTier: null,
+    cost: ident.endsWith("@0") ? { exp: 0, copiesAtArrival: 0, potentials: 0 } : null,
+    ...exactOf(130),
+    gain: "30/1",
+    gainValue: 30,
+    kit: wear([0, "w90001@4"], [1, ident], [2, "w90007@4"], [3, "w90007@4"], [21, "w80113@0"]),
+    buffs: [43],
+    hasteAssumed: 40,
+    status: "optimal",
+    proven: true,
+    label: null,
+  });
+  const expecting = (tierMode, fixed) => ({ id: 4, kind: "scenario", mode: "farm-path", owned: OWNED, steps: 3, tierMode, ...(fixed === undefined ? {} : { fixed }) });
+  const MODES = [{ mode: "ready4" }, { mode: "fixed", N: 10 }, { mode: "fixed", N: 4 }, { mode: "arrives", D: 4 }, { mode: "arrives", D: 2 }];
+
+  it("is acquired at +0 in every mode when the page was told that it cannot be upgraded, as a list or a set of keys", () => {
+    for (const tierMode of MODES) {
+      for (const fixed of [["w90009"], new Set(["w90009"])]) {
+        expect(validateFromWorker(stepOf("w90009@0"), expecting(tierMode, fixed)).ident, JSON.stringify(tierMode)).toBe("w90009@0");
+      }
+    }
+  });
+
+  it("is acquired at no other tier, whatever the mode is", () => {
+    for (const tierMode of MODES) {
+      for (const tier of [1, 2, 4, 10]) expect(() => validateFromWorker(stepOf(`w90009@${tier}`), expecting(tierMode, ["w90009"])), `${JSON.stringify(tierMode)} at +${tier}`).toThrow(/protocol/);
+    }
+  });
+
+  it("changes nothing for another item, nor when the page was not told", () => {
+    expect(() => validateFromWorker(stepOf("w90009@0"), expecting({ mode: "ready4" }, ["w90011"]))).toThrow(/protocol/); // (another key is the one that cannot be upgraded)
+    expect(() => validateFromWorker(stepOf("w90009@0"), expecting({ mode: "ready4" }))).toThrow(/protocol/); // (nobody said so)
+    expect(validateFromWorker(stepOf("w90009@4"), expecting({ mode: "ready4" }, ["w90011"])).ident).toBe("w90009@4");
+  });
+});

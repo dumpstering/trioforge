@@ -5,13 +5,17 @@
 * ``drop``: it arrives at the difficulty of the instance, +0 to +4 (``D``; no fresh drop has been seen above +4);
 * ``fixed0``: a quest reward, a crafted item or a vendor item arrives at +0;
 * ``spell``: a summoned item arrives at the rank of its spell; no rank is known yet, so it counts as +0 and the page labels
-  it so.
+  it so;
+* ``never``: the item cannot be upgraded (EQ Legends Tools says "This item cannot be upgraded beyond base rank 0", the wiki "Item cannot be upgraded with motes"): it stays at +0 for ever, so it arrives at +0, every
+  tier mode scores it at +0, nothing brings it up a tier (:func:`cost_to_reach` refuses a step), and in a kit of any tier it has its +0 numbers (:func:`trioforge.model.items.at_tier`).
 
 **Which tier a candidate is scored at** (:func:`tier_for_mode`), by the visitor's tier mode:
 
 * ``ready4``: +4 for every item. It is what the item is worth once the visitor has brought it there (the default);
 * ``arrives``: the arrival tier above, with ``D`` from 0 to 4;
 * ``fixed``: +``N`` for every item, ``N`` from 0 to the top tier of the world (10, or 11 where the rules say so: ``top``).
+
+An item that cannot be upgraded (``never``) is scored at +0 in every mode: there is no tier to bring it to.
 
 **What reaching a tier costs** (:func:`cost_to_reach`). Tier ``N`` needs ``2^N - 1`` experience in all; an item at tier ``M``
 holds ``2^M - 1``. A copy that arrives at +k gives ``2^k``. So going from ``from_tier`` to ``to_tier`` needs
@@ -43,7 +47,7 @@ __all__ = [
     "tier_for_mode",
 ]
 
-TIER_RULES = ("drop", "fixed0", "spell")
+TIER_RULES = ("drop", "fixed0", "spell", "never")
 MODES = ("ready4", "arrives", "fixed")
 MAX_TIER = 10  # the top tier of a world whose rules do not say (the functions below take the world's own as ``top``)
 FRAGMENT_TIER = 11  # the tier whose step needs a Void Fragment of the Beyond: the one above the tiers that experience alone reaches
@@ -73,7 +77,7 @@ def _rule(item: Any) -> str:
 
 
 def arrival_tier(item: Any, D: int = MAX_DIFFICULTY) -> int:
-    """The tier an item arrives at: +``D`` for a ``drop``, +0 for ``fixed0`` and ``spell`` (no rank is known yet)."""
+    """The tier an item arrives at: +``D`` for a ``drop``, +0 for ``fixed0``, ``spell`` (no rank is known yet) and ``never`` (it stays there)."""
     rule = _rule(item)
     difficulty = _whole(D, "D", 0, MAX_DIFFICULTY)
     return difficulty if rule == "drop" else 0
@@ -90,12 +94,13 @@ def tier_for_mode(item: Any, mode: str, D: int = MAX_DIFFICULTY, N: int | None =
     if mode not in MODES:
         raise ValueError(f"the tier mode is one of {', '.join(MODES)}, not {mode!r}")
     if mode == "ready4":
-        return READY_TIER
+        return 0 if rule == "never" else READY_TIER
     if mode == "arrives":
         return difficulty if rule == "drop" else 0
     if N is None:
         raise ValueError(f"the fixed tier mode needs N, the tier (0 to {top})")
-    return _whole(N, "N", 0, top)
+    tier = _whole(N, "N", 0, top)
+    return 0 if rule == "never" else tier
 
 
 def cost_to_reach(item: Any, from_tier: int, to_tier: int, D: int = MAX_DIFFICULTY, top: int = MAX_TIER) -> dict[str, int]:
@@ -103,7 +108,7 @@ def cost_to_reach(item: Any, from_tier: int, to_tier: int, D: int = MAX_DIFFICUL
 
     ``exp`` is ``2^to - 2^from``; ``copies_at_arrival`` the fewest copies that arrive at the item's arrival tier
     (:func:`arrival_tier`, with ``D``) whose experience adds up to it; ``potentials`` the Void-touched Potentials that would
-    do it alone, ``to - from``. A step that ends at +11 holds the last point of its experience in a Void Fragment of the Beyond, one for each item (``fragments`` is 1), and the copies make up the rest of the
+    do it alone, ``to - from``. A step up for an item that cannot be upgraded (``never``) is a ``ValueError``. A step that ends at +11 holds the last point of its experience in a Void Fragment of the Beyond, one for each item (``fragments`` is 1), and the copies make up the rest of the
     experience; no other step has the key. A tier already reached costs nothing; a lower one is a ``ValueError``, as is a tier outside 0 to ``top`` (the top tier of the world: 10 unless its rules say more) or a
     difficulty outside 0 to 4 (a tier that is not a whole number is a ``TypeError``)."""
     arrives = arrival_tier(item, D)
@@ -111,6 +116,8 @@ def cost_to_reach(item: Any, from_tier: int, to_tier: int, D: int = MAX_DIFFICUL
     stop = _whole(to_tier, "to_tier", 0, top)
     if stop < start:
         raise ValueError(f"an item cannot be brought down from +{start} to +{stop}")
+    if stop > start and _rule(item) == "never":
+        raise ValueError(f"an item that cannot be upgraded stays at +0: it cannot be brought from +{start} to +{stop}")
     need = 2**stop - 2**start
     per_copy = 2**arrives
     fragments = 1 if stop >= FRAGMENT_TIER > start else 0

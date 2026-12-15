@@ -84,7 +84,9 @@ describe("the select in the page as the generator writes it", () => {
     mountPage();
     expect($("#sw-reinc").disabled).toBe(true);
     expect([...$("#sw-reinc").options].map((o) => o.value)).toEqual(["0"]);
-    expect(document.querySelector('label[for="sw-reinc"]').textContent).toBe("Reincarnations");
+    expect(document.querySelector('label[for="sw-reinc"]').textContent).toBe("Reincarnations at level 50");
+    expect(document.querySelector('label[for="sw-reinc55"]').textContent).toBe("at level 55");
+    expect($("#sw-reinc55").disabled).toBe(true);
     document.body.innerHTML = "";
     const t = open();
     await t.app.whenIdle();
@@ -93,7 +95,7 @@ describe("the select in the page as the generator writes it", () => {
     expect([...select.options].map((o) => o.value)).toEqual(Array.from({ length: 50 }, (_, n) => String(n)));
     expect(select.options[49].textContent).toBe("49");
     expect(select.value).toBe("0");
-    expect(select.labels[0].textContent).toBe("Reincarnations");
+    expect(select.labels[0].textContent).toBe("Reincarnations at level 50");
     expect(query()).not.toHaveProperty("reinc");
     expect(t.engine.runs).toHaveLength(0);
     expect(text('[data-f="reinc-cap"]')).toBe("");
@@ -127,6 +129,43 @@ describe("the address", () => {
     expect(text('[data-f="s-assumes"]')).toMatch(/3 reincarnations/);
     expect($('[data-f="reinc-cap"]').hidden).toBe(false);
     expect(text('[data-f="reinc-cap"]')).toBe("Attribute cap 540.");
+  });
+
+  it("takes the reincarnations done at level 55 as a second count: the address key reinc55, the request, the words and the cap of 11 points each", async () => {
+    const t = open({ search: "?reinc=2&reinc55=1" });
+    await sent(t, 1);
+    expect($("#sw-reinc").value).toBe("2");
+    expect($("#sw-reinc55").value).toBe("1");
+    expect(t.engine.runs[0].request.scenario).toMatchObject({ reincarnations: 2, reincarnations_55: 1 });
+    expect(query()).toMatchObject({ reinc: "2", reinc55: "1" });
+    expect(text('[data-f="s-assumes"]')).toMatch(/2 reincarnations and 1 at level 55/);
+    expect(text('[data-f="reinc-cap"]')).toBe("Attribute cap 541.");
+    $("#sw-reinc55").value = "0";
+    change($("#sw-reinc55"));
+    await t.app.whenIdle();
+    expect(query()).not.toHaveProperty("reinc55"); // (left out at 0, as the first is)
+    expect(query().reinc).toBe("2");
+    expect(text('[data-f="reinc-cap"]')).toBe("Attribute cap 530.");
+    expect(text('[data-f="s-assumes"]')).toMatch(/, 2 reincarnations$/);
+    document.body.innerHTML = "";
+    const only = open({ search: "?reinc=2" });
+    await sent(only, 1);
+    expect(only.engine.runs[0].request.scenario).toMatchObject({ reincarnations: 2 });
+    expect(only.engine.runs[0].request.scenario).not.toHaveProperty("reincarnations_55"); // (a request with the second count at 0 is the request it was)
+  });
+
+  it("asks again when only the second count changes before the first request is answered (the request in flight is another view)", async () => {
+    const t = open();
+    await t.app.whenIdle();
+    pick(2);
+    await sent(t, 1);
+    expect(t.engine.runs[0].request.scenario).toMatchObject({ reincarnations: 2 });
+    expect(t.engine.runs[0].request.scenario).not.toHaveProperty("reincarnations_55");
+    $("#sw-reinc55").value = "1";
+    change($("#sw-reinc55"));
+    await sent(t, 2); // (the answer to (2, 0) is not the answer to (2, 1): the key of a request names both counts)
+    expect(t.engine.runs[1].request.scenario).toMatchObject({ reincarnations: 2, reincarnations_55: 1 });
+    expect(t.app.nearest("own", 0, "", 1)).toMatch(/no reincarnations/); // (and the words of the stand-in kit for a view with only the second count)
   });
 
   it("has the count only when it is above 0, and writes it when the select changes and takes it out when it goes back to 0", async () => {
@@ -314,6 +353,26 @@ describe("the kit that stands in for the answer", () => {
     $$("#solve button")[0].click(); // Stop
     await vi.waitFor(() => expect(text("#solve")).toContain("Stopped."));
     expect(text("#solve")).toMatch(/The table shows the precomputed answer for your own buffs, the role's own weights and no reincarnations, not for your settings\./);
+  });
+
+  it("is said in the stopped and the declined sentences for a view that has only the second count (a count at level 55 stands in for no reincarnations too)", async () => {
+    const t = open();
+    await t.app.whenIdle();
+    $("#sw-reinc55").value = "2";
+    change($("#sw-reinc55"));
+    await sent(t, 1);
+    $$("#solve button")[0].click(); // Stop
+    await vi.waitFor(() => expect(text("#solve")).toContain("Stopped."));
+    expect(text("#solve")).toMatch(/The table shows the precomputed answer for your own buffs, the role's own weights and no reincarnations, not for your settings\./);
+    document.body.innerHTML = "";
+    const declined = open();
+    await declined.app.whenIdle();
+    $("#sw-reinc55").value = "2";
+    change($("#sw-reinc55"));
+    await sent(declined, 1);
+    declined.engine.runs[0].fail(Object.assign(new Error("declined"), { code: "declined" }));
+    await vi.waitFor(() => expect(text("#solve")).toContain("The optimizer was not loaded"));
+    expect(text("#solve")).toContain("the precomputed answer for your own buffs, the role's own weights and no reincarnations, not for your settings.");
   });
 
   it("is said when the visitor declined the question", async () => {

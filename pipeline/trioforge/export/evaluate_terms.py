@@ -452,6 +452,14 @@ def _weapon_cases(out: _Cases, base: Profile) -> None:
         out.add(["weapons"], profile, {**hands(listed, one), _place("RANGE"): listed_bow}, setup="ranged", haste=haste)
     for factor in (0.75, 2):
         out.add(["weapons"], _same(profile, ranged_factor=factor), ranged, setup="ranged", haste=25)
+    if profile.arrow_dmg or profile.quiver_cut:  # (rules that count an arrow and a quiver: the shot with neither and with each alone, beside the cases above, which have both; the cases of the frozen world, whose rules hold neither, have none of these)
+        for arrow, cut in ((0, 0), (profile.arrow_dmg, 0), (0, profile.quiver_cut)):
+            out.add(["weapons"], _same(profile, arrow_dmg=arrow, quiver_cut=cut), ranged, setup="ranged", haste=25)
+        quick = _item("itterm-bow-quick", weapon=WeaponVec("Archery", 30, 12, None, False))
+        for stance in (None, {"swing_factor": 2.1, "agi_share": 0}):  # the client's timer divides a bow's by the factor of the stance before the quiver's cut and never lets it fall under 7 tenths of a second: the quick bow meets the floor at a high haste and in the stance, the others do not
+            for haste in (0, 25, 100):
+                for bow_of_kit in (bow, quick, listed_bow):
+                    out.add(["weapons"], _same(profile, stance=stance), {_place("RANGE"): bow_of_kit}, setup="ranged", haste=haste)
     sword = _item("itterm-sword", weapon=one)
     thrown = _item("itterm-thrown", weapon=WeaponVec("Throwing", 12, 20, None, False))
     for kit in (hands(one, one), {_place("RANGE"): sword}, {_place("RANGE"): thrown}):  # no bow in the range place: nothing scores

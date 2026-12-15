@@ -25,15 +25,16 @@ The order of the checks:
 2. Strict evidence (above).
 3. **What the wiki page itself says.** A banner of ``{{Delete}}``, ``{{:Does Not Exist}}`` or ``{{DNE}}`` (the
    item flags ``wiki_banner_delete``, ``wiki_banner_does_not_exist``, ``wiki_banner_dne``) hides the item with
-   the reason ``wiki-marked-not-in-eql``, and the drop-list note ``ITEM REMOVED FROM GAME`` (``removed_note``)
-   with ``wiki-marked-removed`` (both sealed ``player``: they are the wiki's word); these are the only hidden
+   the reason ``wiki-marked-not-in-eql``, and the drop-list note ``ITEM REMOVED FROM GAME`` or a ``notes`` parameter that begins
+   "Not dropping in Everquest Legends" (``removed_note``; also a bullet "No longer drops" under the only source of the item, see :mod:`trioforge.sources.itempage`) with ``wiki-marked-removed`` (both sealed ``player``: they are the wiki's word); these are the only hidden
    reasons given, however many live sources the page lists, because the page says they are stale. The
    maintainer's own evidence (the seen flags, a listing the owner allows) outranks them: the item stays strict,
    with a ``conflict-note``, and a report from players beside that evidence is listed as before. **A report from
    players alone does not**: one report must not put an item the wiki says is gone into kits. An item that the
    page marks and players report stays hidden, and its reasons are the marks and ``community-report-outweighed``
    (a report was received, and the wiki's word outweighs it); it gets no ``conflict-note``. A patch or research
-   removal is checked first, as before.
+   removal is checked first, as before. A bullet of the drop list that reads "Not confirmed as being in game ..." (the page flag ``unconfirmed_note``) puts an item that the ladder would
+   call ``wiki`` at ``disputed`` with the reason ``wiki-marked-unconfirmed`` (sealed ``player``), whatever creature stands beside it; a sighting or a listing, which are strict, outrank it.
 4. A **live source**: a drop in a live zone; a foraged zone that is live (``live-source:foraged``: the
    ``foraged`` list goes through the same zone gate as the drops, the EQL-only exemption included); a quest
    whose giver stands in a live zone and whose page is not out of era; a vendor in a live zone; a recipe in
@@ -153,6 +154,7 @@ __all__ = [
     "container_key",
     "context_for",
     "era_key",
+    "handed_in",
     "held_by_era",
     "held_by_zones",
     "is_known_zone",
@@ -161,6 +163,7 @@ __all__ = [
     "load_held_lists",
     "normalize_era",
     "out_of_era_names",
+    "out_of_era_tags",
     "title_key",
     "zkey",
 ]
@@ -395,10 +398,43 @@ def _text_list(data: dict, section: str, problems: list[str]) -> list[str]:
     return list(values)
 
 
-def _keyed_section(data: dict, section: str, problems: list[str]) -> dict[str, dict]:
-    """The entries of a list of items picked by catalog key, by key: ``{key, name, note, seal, source, date}``.
+_SOURCE_LISTS = ("drops", "sold_by", "quests", "crafted")
 
-    The name is for the reader (the builder counts an entry whose name is not the item's as stale); the note says
+
+def _override_problems(where: str, sources: Any) -> list[str]:
+    """What is wrong with the ``sources`` of an entry of ``source_overrides``: the four lists of the catalog's ``sources``, ``drops`` of ``{zone, npcs}`` (the zone is text or null, ``npcs`` a list of
+    texts that is empty when no creature is named, and an optional ``notes`` list of texts) and ``quests`` a list of texts; ``sold_by`` and ``crafted`` must be empty (an override names drops and quests only)."""
+    if not isinstance(sources, dict):
+        return [f"{where}: sources must be an object with the lists {', '.join(_SOURCE_LISTS)}"]
+    problems = [f"{where}: sources has the unknown key {key!r}" for key in sources if key not in _SOURCE_LISTS]
+    problems += [f"{where}: sources lacks the list {key!r}" for key in _SOURCE_LISTS if key not in sources]
+    for key in ("sold_by", "crafted"):
+        if key in sources and sources[key] != []:
+            problems.append(f"{where}: sources.{key} must be an empty list (an override names drops and quests only)")
+    quests = sources.get("quests")
+    if "quests" in sources and (not isinstance(quests, list) or not all(_text(name) for name in quests)):
+        problems.append(f"{where}: sources.quests must be a list of non-blank texts")
+    drops = sources.get("drops")
+    if "drops" in sources:
+        if not isinstance(drops, list):
+            problems.append(f"{where}: sources.drops must be a list of {{zone, npcs}} objects")
+        else:
+            for index, drop in enumerate(drops):
+                if not isinstance(drop, dict) or not {"zone", "npcs"} <= set(drop) or set(drop) - {"zone", "npcs", "notes"}:
+                    problems.append(f"{where}: sources.drops[{index}] must be an object with zone and npcs (and optionally notes)")
+                    continue
+                if drop["zone"] is not None and not _text(drop["zone"]):
+                    problems.append(f"{where}: sources.drops[{index}].zone must be non-blank text or null")
+                for field_name in ("npcs", "notes"):
+                    if field_name in drop and (not isinstance(drop[field_name], list) or not all(_text(name) for name in drop[field_name])):
+                        problems.append(f"{where}: sources.drops[{index}].{field_name} must be a list of non-blank texts (npcs is empty when no creature is named)")
+    return problems
+
+
+def _keyed_section(data: dict, section: str, problems: list[str], *, with_sources: bool = False, with_of: bool = False) -> dict[str, dict]:
+    """The entries of a list of items picked by catalog key, by key: ``{key, name, note, seal, source, date}`` (and ``sources`` for ``with_sources``, the lists that replace the item's own, and ``of`` for ``with_of``, the key of the row that the item repeats).
+
+    The name is for the reader (the builder counts an entry whose name is not the item's as stale, and refuses one of the decision lists); the note says
     why the maintainer judged as the list does. Every problem goes to ``problems``.
     """
     found: dict[str, dict] = {}
@@ -407,13 +443,19 @@ def _keyed_section(data: dict, section: str, problems: list[str]) -> dict[str, d
         problems.append(f"{section}: must be a list")
         return found
     for index, entry in enumerate(entries):
-        problems.extend(_entry_problems(section, index, entry, {"key", "name", "note", "seal", "source", "date"}))
+        problems.extend(_entry_problems(section, index, entry, {"key", "name", "note", "seal", "source", "date", *(("sources",) if with_sources else ()), *(("of",) if with_of else ())}))
         if not isinstance(entry, dict):
             continue
         where = f"{section}[{index}]"
+        if with_sources and "sources" in entry:
+            problems.extend(_override_problems(where, entry["sources"]))
         for field_name in ("name", "note"):
             if field_name in entry and not _text(entry[field_name]):
                 problems.append(f"{where}: {field_name} must be non-blank text")
+        if with_of and "of" not in entry:
+            problems.append(f"{where}: of is missing (the key of the row that this row repeats)")
+        elif with_of and (not isinstance(entry["of"], str) or _ITEM_KEY.fullmatch(entry["of"]) is None):
+            problems.append(f"{where}: of must be a catalog item key such as 'w1234'")
         key = entry.get("key")
         if "key" in entry and (not isinstance(key, str) or _ITEM_KEY.fullmatch(key) is None):
             problems.append(f"{where}: key must be a catalog item key such as 'w1234'")
@@ -432,8 +474,10 @@ class HandLists:
     ``removed`` and ``research_removals`` map :func:`title_key` of a page title to its entry. The zone
     lists hold wiki spellings (:func:`zkey`) and client ids. ``cultural_containers`` holds
     :func:`container_key` values; ``in_era`` and ``out_of_era`` hold :func:`era_key` values (the lists may
-    write an era in any case). ``shields`` and ``not_shields`` map an item key (``"w52912"``) to its entry; both
-    sections are optional in the file (absent means empty).
+    write an era in any case). ``shields``, ``not_shields`` and ``no_upgrade`` (the items that cannot be upgraded with motes: the catalog gives them the tier rule ``never``) map an item key (``"w52912"``) to its entry; all three
+    sections are optional in the file (absent means empty). So are the three lists of decisions about single items, which map an item key to its entry too: ``kept_quest_items`` (a quest asks for the item,
+    but it is kept and worn: the ladder leaves out the ``not-for-bis`` mark that the quest gives it), ``in_era_items`` (the wiki tags the item out of era, but it is in the game: the tag is no reason to dispute or hide it, and
+    the other reasons stay) and ``source_overrides`` (the entry's ``sources`` replace the item's, which the wiki has wrong; the builder applies them, :func:`trioforge.data.catalog.apply_source_overrides`).
     """
 
     removed: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
@@ -450,6 +494,11 @@ class HandLists:
     out_of_era: frozenset[str] = frozenset()
     shields: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     not_shields: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    kept_quest_items: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    in_era_items: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    source_overrides: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    no_upgrade: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    duplicate_rows: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)  # a row that repeats another (its ``of``): the same item under another spelling of its name, hidden so that a kit wears it once
 
     @classmethod
     def from_data(cls, data: Any, source: str = "<memory>") -> HandLists:
@@ -459,10 +508,10 @@ class HandLists:
         problems: list[str] = []
         allowed = {
             "version", "notes", "removed", "research_removals", "unreleased_zones", "exists_unflagged_zones",
-            "eql_only_zones", "cultural_containers", "in_era_tags", "out_of_era_tags", "shields", "not_shields",
+            "eql_only_zones", "cultural_containers", "in_era_tags", "out_of_era_tags", "shields", "not_shields", "no_upgrade", "kept_quest_items", "in_era_items", "source_overrides", "duplicate_rows",
         }  # fmt: skip
         problems += [f"unknown key {key!r}" for key in data if key not in allowed]
-        for key in sorted(allowed - {"notes", "shields", "not_shields"} - set(data)):
+        for key in sorted(allowed - {"notes", "shields", "not_shields", "no_upgrade", "kept_quest_items", "in_era_items", "source_overrides", "duplicate_rows"} - set(data)):
             problems.append(f"{key}: missing")
         if "version" in data and not _valid_date(data["version"]):
             problems.append("version: must be a calendar date, YYYY-MM-DD")
@@ -516,8 +565,13 @@ class HandLists:
             problems.append(f"{tag!r} is in both in_era_tags and out_of_era_tags")
         shields = _keyed_section(data, "shields", problems) if "shields" in data else {}
         not_shields = _keyed_section(data, "not_shields", problems) if "not_shields" in data else {}
+        no_upgrade = _keyed_section(data, "no_upgrade", problems) if "no_upgrade" in data else {}
         for key in sorted(set(shields) & set(not_shields)):
             problems.append(f"{key!r} is in both shields and not_shields")
+        kept = _keyed_section(data, "kept_quest_items", problems) if "kept_quest_items" in data else {}
+        in_era_items = _keyed_section(data, "in_era_items", problems) if "in_era_items" in data else {}
+        overrides = _keyed_section(data, "source_overrides", problems, with_sources=True) if "source_overrides" in data else {}
+        duplicates = _keyed_section(data, "duplicate_rows", problems, with_of=True) if "duplicate_rows" in data else {}
         if problems:
             raise EvidenceError(problems, source)
         return cls(
@@ -535,6 +589,11 @@ class HandLists:
             out_of_era=frozenset(eras["out_of_era_tags"]),
             shields=shields,
             not_shields=not_shields,
+            kept_quest_items=kept,
+            in_era_items=in_era_items,
+            source_overrides=overrides,
+            no_upgrade=no_upgrade,
+            duplicate_rows=duplicates,
         )
 
 
@@ -832,10 +891,28 @@ def out_of_era_names(items: Iterable[Mapping[str, Any]], hand: HandLists) -> fro
     flags: dict[str, list[bool]] = {}
     for item in items:
         tags = {era_key(tag) for tag in item.get("era_tags") or ()}
-        out_only = bool(tags & hand.out_of_era) and not tags & hand.in_era
+        out_only = bool(tags & hand.out_of_era) and not tags & hand.in_era and item.get("key") not in hand.in_era_items  # (an item the hand list says is in the game is no out-of-era ingredient)
         for name in _names_of(item):
             flags.setdefault(name, []).append(out_only)
     return frozenset(name for name, found in flags.items() if all(found))
+
+
+def out_of_era_tags(item: Mapping[str, Any], hand: HandLists, *, decided: bool = True) -> list[str]:
+    """The out-of-era tags of an item (normalized, sorted). An item of the hand list ``in_era_items`` has none: players report that it is in the game (the entry is sealed ``player``), so the tag is no reason to dispute or hide it
+    (``decided`` False reads the tags as the page has them, which the build uses to tell whether an entry of that list changes anything)."""
+    if decided and item.get("key") in hand.in_era_items:
+        return []
+    tags = sorted({normalize_era(tag) for tag in item.get("era_tags") or () if isinstance(tag, str) and tag.strip()})
+    return [tag for tag in tags if era_key(tag) in hand.out_of_era]
+
+
+def handed_in(item: Mapping[str, Any], ctx: Context, *, decided: bool = True) -> bool:
+    """Whether a quest of the table takes the item on hand-in, so that the ladder marks it ``not-for-bis``. An item of the hand list ``kept_quest_items`` is not (it is kept and worn all the same;
+    ``decided`` False asks as if the list did not exist, which the build uses to tell whether an entry of that list changes anything)."""
+    name_key = title_key(item.get("name") or "")
+    if decided and item.get("key") in ctx.hand.kept_quest_items:
+        return False
+    return name_key in ctx.quests.consumed and name_key not in ctx.ambiguous_names
 
 
 def ambiguous_names(items: Iterable[Mapping[str, Any]]) -> frozenset[str]:
@@ -1016,7 +1093,7 @@ def _found_quests(item: Mapping[str, Any], ctx: Context) -> list[Quest]:
         if quest is not None:
             found.setdefault(id(quest), quest)
     name_key = title_key(item["name"]) if item.get("name") else ""
-    if name_key and name_key not in ctx.ambiguous_names:
+    if name_key and name_key not in ctx.ambiguous_names and item.get("key") not in ctx.hand.source_overrides:  # (an override gives the sources of the item whole: a quest of the table that names it as a reward is not one)
         for quest in ctx.quests.by_reward.get(name_key, ()):
             found.setdefault(id(quest), quest)
     return list(found.values())
@@ -1178,7 +1255,7 @@ def _signals(item: Mapping[str, Any], ctx: Context, report: Report | None) -> tu
     # -- era tags
     tags = sorted({normalize_era(tag) for tag in item.get("era_tags") or () if isinstance(tag, str) and tag.strip()})
     in_tags = [tag for tag in tags if era_key(tag) in hand.in_era]
-    out_tags = [tag for tag in tags if era_key(tag) in hand.out_of_era]
+    out_tags = out_of_era_tags(item, hand)
     if report is not None:
         for tag in tags:
             if era_key(tag) not in hand.in_era and era_key(tag) not in hand.out_of_era:
@@ -1337,7 +1414,12 @@ def classify(item: Mapping[str, Any], ctx: Context, report: Report | None = None
 
     removal = hand.removed.get(title_key(title))
     research = hand.research_removals.get(title_key(title))
-    if removal is not None or research is not None:
+    duplicate = hand.duplicate_rows.get(key)
+    if duplicate is not None and removal is None and research is None:
+        level = "hidden"  # (the same item as another row, under another spelling: a kit would wear it once from each row if both were live)
+        reasons = {}
+        reasons["duplicate-row"] = _reason("duplicate-row", duplicate["seal"], f"This row repeats the row {duplicate['of']} of the catalog, the same item under another spelling of its name.")
+    elif removal is not None or research is not None:
         level = "hidden"
         reasons = {}
         if removal is not None:
@@ -1385,6 +1467,10 @@ def classify(item: Mapping[str, Any], ctx: Context, report: Report | None = None
                     "community-report-outweighed", "player", "Players reported the item, but every zone it comes from is unreleased or not part of EQL, and that outweighs a report."
                 )
 
+    if "unconfirmed_note" in flags and level == "wiki":  # (a bullet of its drop list says that nobody has confirmed the item in the game: below the level wiki, and a sighting or a listing, which are strict, outrank it)
+        level = "disputed"
+        reasons["wiki-marked-unconfirmed"] = _reason("wiki-marked-unconfirmed", "player", "A note on the wiki page says the item is not confirmed as being in the game.")
+
     # The hold comes last, whatever put the item in: a report of players, a sighting, a listing, a quest link. Held by its own key (whatever its zones say): out of every kit, and an item that was out
     # already keeps the reasons it had. Held by its zones (:func:`held_by_zones`: a source in a held zone that the client flags and no source that is open, a vendor and a quest giver included,
     # which the statuses above do not read): from strict or wiki the reasons become the hold alone, as for a key; an item that was out already keeps its reasons, gains the hold, and loses
@@ -1403,10 +1489,9 @@ def classify(item: Mapping[str, Any], ctx: Context, report: Report | None = None
         level, reasons = "hidden", {}  # (held by its era tag: the hold of a key; an item that was out already keeps its reasons and gains none)
         reasons["held-until-real"] = _reason(HELD_CODE, "model", HELD_TEXT)
 
-    name_key = title_key(name) if name else ""
     causes = {
         "temporary": "temporary" in flags,
-        "handed_in": name_key in ctx.quests.consumed and name_key not in ctx.ambiguous_names,
+        "handed_in": handed_in(item, ctx),
         "no_class": _empty_list(item, "classes", "class"),  # the page says Class: NONE, or leaves the line blank
         "no_race": _empty_list(item, "races", "race"),  # the page says Race: NONE, or leaves the line blank
         "unscorable": weapon_incomplete(item.get("weapon"), item.get("slots") or ()),

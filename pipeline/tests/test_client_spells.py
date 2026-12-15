@@ -96,6 +96,7 @@ def test_a_cleric_buff_gets_its_max_hp_value_and_its_class_level(tmp_path):
             "id": 1001,
             "name": "Test Shield",
             "classes": {"CLR": 39},
+            "expansion": 0,
             "target": 51,
             "duration_ticks": 720,
             "permanent": False,

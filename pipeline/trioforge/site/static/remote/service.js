@@ -77,6 +77,7 @@ function scenarioPart(scenario, { backstab }) {
   const part = {};
   if (present(scenario.deity) && scenario.deity !== null) part.deity = scenario.deity;
   if (present(scenario.reincarnations)) part.reincarnations = scenario.reincarnations;
+  if (present(scenario.reincarnations_55)) part.reincarnations_55 = scenario.reincarnations_55;
   if (backstab && present(scenario.backstab)) part.backstab = scenario.backstab;
   return part;
 }
@@ -95,6 +96,7 @@ export function bestKitBody(request, release) {
     evidence: scenario.evidence,
     buffs: scenario.buffs,
     ...(present(extra.reincarnations) ? { reincarnations: extra.reincarnations } : {}),
+    ...(present(extra.reincarnations_55) ? { reincarnations_55: extra.reincarnations_55 } : {}),
     ...(present(extra.backstab) ? { backstab: extra.backstab } : {}),
     ...(present(extra.deity) ? { deity: extra.deity } : {}),
     ...(present(request.weights) ? { weights: weightsOf(request.weights) } : {}),
@@ -149,6 +151,7 @@ const viewPart = (view, trio, level) => ({
   evidence: view.evidence,
   ...(view.deity !== undefined && view.deity !== null ? { deity: view.deity } : {}),
   ...(view.reincarnations ? { reincarnations: view.reincarnations } : {}),
+  ...(view.reincarnations_55 ? { reincarnations_55: view.reincarnations_55 } : {}),
 });
 
 /** The 22 places of a kit as idents, from the places the page gives (`{slotIndex, key, tier}`). */

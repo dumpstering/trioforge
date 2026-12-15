@@ -1,5 +1,5 @@
 {% extends "base.html.j2" %}
-{% from "base.html.j2" import seal, rule_seal, rule_links, new_mark with context %}
+{% from "base.html.j2" import seal, rule_links, new_mark with context %}
 {#- The page of one item: what it is, its stats at every tier, where it comes from, the trios whose default answer wears it and the credit to the wiki page it was read from (an item that has no wiki page has none).
 Every text is the wiki's or the catalog's and is escaped as it is printed; none is ever marked safe. A table of tiers scrolls inside its own region on a narrow screen (the row headers stay
 in view), so the page itself is never wider than the window; the region is named by the caption of its table, so that it does not share the name of the section round it. The page loads the stylesheet, the boot script and the page script that every page loads, and nothing else. -#}
@@ -28,7 +28,12 @@ in view), so the page itself is never wider than the window; the region is named
 </dl>
 <section aria-labelledby="stats-h">
 <h2 id="stats-h">Stats by tier</h2>
-{% if page.rows %}
+{% if page.no_upgrade %}
+<p id="no-upgrade">{{ page.no_upgrade }}{% if page.no_upgrade_why %} <span id="no-upgrade-why">{{ page.no_upgrade_why }}</span>{% endif %}</p>
+{% endif %}
+{% if page.rows and page.no_upgrade %}
+{{ tier_table("tiers", "Stats of " ~ page.name ~ " at +0, where it stays", page.tiers, page.rows) }}
+{% elif page.rows %}
 {{ tier_table("tiers", "Stats of " ~ page.name ~ " at each tier, +0 to " ~ page.tiers[-1], page.tiers, page.rows) }}
 <p id="tier-rules" class="rules">Worked out from the +0 figures by these rules; none is estimated: {{ rule_links(page.rules) }}</p>
 <p id="tier-progress" class="rules">An item's stats and weight change gradually as it progresses toward its next tier. Each item is shown exactly at its tier.</p>
@@ -45,8 +50,12 @@ in view), so the page itself is never wider than the window; the region is named
 <div><dt>Damage bonus</dt><dd>{{ page.weapon.bonus }}</dd></div>
 {% endif %}
 </dl>
+{% if page.no_upgrade %}
+{{ tier_table("weapon-tiers", "Damage and delay of " ~ page.name ~ " at +0, where it stays", page.tiers, page.weapon.rows) }}
+{% else %}
 {{ tier_table("weapon-tiers", "Damage and delay of " ~ page.name ~ " at each tier, +0 to " ~ page.tiers[-1], page.tiers, page.weapon.rows) }}
-<p class="rules">The damage rises by this rule; the delay{% if page.weapon.bonus_counts %} and the bonus do{% else %} does{% endif %} not change: <a href="/rules/#{{ page.weapon.rule.id }}">{{ page.weapon.rule.title }}</a> {{ rule_seal(page.weapon.rule) }}</p>
+<p class="rules">The damage rises by {% if page.weapon.rules|length > 1 %}these rules{% else %}this rule{% endif %}; the delay{% if page.weapon.bonus_counts %} and the bonus do{% else %} does{% endif %} not change: {{ rule_links(page.weapon.rules) }}</p>
+{% endif %}
 </section>
 {% endif %}
 

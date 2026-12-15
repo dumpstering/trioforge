@@ -77,11 +77,11 @@ def instance(items, setup, *, weights=None, haste=0, dw=Fraction(1, 2), any_rule
 
 
 def hosts(made, spec, item, hand):
-    """Whether the donor ``spec`` can be hosted by ``item`` in ``hand`` (slot in common, a class of the trio on both, a primary-only donor in the primary hand itself)."""
+    """Whether the donor ``spec`` can be hosted by ``item`` in ``hand`` (slot in common, the hand a slot of the donor, as the exalt plan holds the place of a host, a class of the trio on both, a primary-only donor in the primary hand itself)."""
     _, _, slots, classes = spec
     if slots == ("PRIMARY",) and not (hand == "PRIMARY" and "PRIMARY" in item.slots):
         return False
-    return bool(set(slots) & set(item.slots)) and any(c in classes and c in item.classes for c in TRIO)
+    return hand in slots and bool(set(slots) & set(item.slots)) and any(c in classes and c in item.classes for c in TRIO)
 
 
 def copies_of(made, key):

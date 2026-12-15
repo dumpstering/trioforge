@@ -21,7 +21,7 @@ LIVE_RACES = REPO / "rules" / "races.json"
 LIVE_CLIENT = REPO / "derived" / "client"
 LEVEL = 55
 #: the rules the frozen document lacks, which a strict document made from it must hold (they were added after it was frozen)
-FROZEN_LACKS = ("weapons.listed_bonus", "level.spell_knowledge", "haste.wear_best", "tier.top", "tier.amplification")
+FROZEN_LACKS = ("weapons.listed_bonus", "level.spell_knowledge", "level.spell_expansions", "haste.wear_best", "tier.top", "tier.amplification", "archery.arrow", "archery.quiver")
 
 
 def live_data() -> dict:

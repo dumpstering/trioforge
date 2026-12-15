@@ -80,13 +80,18 @@ weight             dimensions it scores
   the same replacements, a kit of the pruned pool that counts at least ``H*``, which is the most any kit counts, so **the pruned pool has the same ``H*``** and its best kit that meets the bar is worth what the full pool's is. The comparison is of the
   haste an item has (the best worn piece, never less than 0), which is never below the haste it counts under any room, so it is the stronger condition and keeps at least the items that the counted haste alone would. The tests hold this with weights of zero on haste and on damage.
 * **Range place.** Under ``ranged`` the range place takes a bow and no other item (:func:`fit_groups`), and its index (the
-  bow's own damage per delay at the haste, with no damage bonus, which is a main hand's, times the profile's ``ranged_factor``) is a dimension of its own; under every other setup it takes what it always did
+  bow's shot per delay at the haste, with no damage bonus, which is a main hand's: its damage and the arrow's, times the quiver's factor, times the profile's ``ranged_factor``) is a dimension of its own; under every other setup it takes what it always did
   and scores nothing, so the pool that comes out is the same as before.
 * **Weapon index.** The primary hand's index has the damage bonus, the secondary's has the dual-wield factor instead and
   none of the bonus, so two weapons can swap order between the hands; both are compared. The index is exact (a fraction),
   ranked to integers for the comparison. The haste is one factor for every weapon of a hand, so two weapons in one hand
-  keep their order at any haste: the ranks, and so the pruned pool, are the same for every haste the truthful solve
-  assumes (one program for each haste a kit can count).
+  keep their order at any haste (the haste multiplies both indices): the ranks, and so the pruned pool, are the same for every haste the truthful solve
+  assumes (one program for each haste a kit can count). **Not so for two bows in the range place**: the timer of a shot is the delay over the haste (and the stance's factor), less the quiver's cut, and never under
+  0.7 seconds, so a quick bow that the floor holds loses to a slow one at a high haste and beats it at a low one (at +10 the Wind Saber, 26 in 22, beats the Windstriker, 90 in 60, at haste 25 and loses at 51).
+  The pruning is exact for the bows only when the scenario is solved at ONE haste that the ranks are taken at: a build held to the rule ``haste.wear_best`` that is given a haste to assume
+  (``options.haste_assumed``: one program at that constant). Otherwise the solve works out the haste of its own (the best worn haste a kit can count, which only a program can say, and which a haste spell on
+  offer, taken or left by the solve, changes: it runs every level), and the haste the pruning can see in the pool (its best piece, whether or not a kit can wear it) is not it, so a bow is replaced by none:
+  each has a column of its own (``BOW:<n>``) in which no other bow is at least as good. Every build of the live world is of that kind, as is the browser's engine, which knows no such rule.
 * **Procs** (``options.procs``, :mod:`trioforge.model.procs`; the weapon setups with a swinging hand). A proc has no haste factor, so it is compared apart from the swing: for each
   hand that swings, the rank of the best proc the item counts there (its own below the socket tier, the best it can host from it: the constant of its column) is a dimension
   of its own (``PROC:<hand>``), so an item that hosts a better proc is never dropped by one that only swings better. In the dual-wield setup the hands couple through the
@@ -378,8 +383,10 @@ def _proc_columns(
 def _matrix(
     placed: Sequence[tuple[ItemVec, frozenset[str]]], p: fm.EvalProfile, setup: str | None, scored: Sequence[str],
     weight_rule: str | None, haste_assumed: int, procs: ProcTable | None = None, backstab: str | None = None, heroic: Sequence[str] = (),
+    one_haste: bool = False,
 ) -> np.ndarray:
-    """One row per item: a vector in which "A can replace B" is "every entry of A is at least that of B"."""
+    """One row per item: a vector in which "A can replace B" is "every entry of A is at least that of B". ``one_haste``: the scenario is solved at ONE haste, the one the ranks are taken at (a build held to the highest worn haste, ``haste.wear_best``, that is given the haste to assume), so the ranks of the bows are the
+    order that solve scores; otherwise the solve counts a haste of its own and the order of two bows depends on it once the floor of 0.7 seconds binds, so no bow replaces another (each has a column of its own)."""
     columns: dict[str, list[int]] = {}
     for group in GROUPS:
         columns[f"fit:{group}"] = [int(group in fits) for _, fits in placed]
@@ -409,12 +416,16 @@ def _matrix(
             index = [
                 wp.damage_index_exact(
                     item, hand.lower(), setup or "stick", haste_assumed, dw_factor=p.dw_factor, ranged_factor=p.ranged_factor,
-                    swing_factor=wp.swing_factor_of(p), level=p.level,  # (a factor that every hand shares moves no rank: it is passed so that the column is the index the model scores)
+                    swing_factor=wp.swing_factor_of(p), level=p.level, arrow_dmg=p.arrow_dmg, quiver_cut=p.quiver_cut,  # (a factor that every hand shares moves no rank: it is passed so that the column is the index the model scores; the arrow
+                    # is added to the damage of a bow and the quiver's cut of the delay multiplies it, so the order of two bows is the order of what they score)
                 )
                 if hand in fits else None
                 for item, fits in placed
             ]
             columns[f"DMG:{hand}"] = _ranks(index)
+            if hand == "RANGE" and not one_haste:  # (the order of two bows depends on the haste once the floor of the timer binds: a bow is replaced by none)
+                for own in (n for n, value in enumerate(index) if value is not None):
+                    columns[f"BOW:{own}"] = [int(n == own) for n in range(len(index))]
         if procs is not None and setup in ("1h-shield", "2h", "dw"):
             _proc_columns(columns, placed, setup, procs)
     if backstab is not None:  # a piercer that counts for the requirement is replaced only by one (see the module docstring)
@@ -613,7 +624,7 @@ def prune_report(
         pool += [(item, fits) for item in outsiders if (fits := fit_groups(item, setup, options.any_rule))]
     procs = options.procs if "DMG" in scored and setup in ("1h-shield", "2h", "dw") else None
     heroic = _heroic_names(scored, pool)
-    matrix = _matrix(pool, p, setup, scored, weight_rule, haste_assumed, procs, options.backstab, heroic)
+    matrix = _matrix(pool, p, setup, scored, weight_rule, haste_assumed, procs, options.backstab, heroic, held_to_best_haste(profile, options) and options.haste_assumed is not None)
     roles = _roles(pool, options, protected_idents)
     kept_at, replaced_by = _sweep([item for item, _ in pool], [fits for _, fits in pool], matrix, roles)
     outsider_idents = {(item.key, item.tier) for item in outsiders}

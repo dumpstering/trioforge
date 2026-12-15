@@ -12,7 +12,7 @@ import pytest
 
 from trioforge.data.evidence import QuestTable
 from trioforge.data.jsonio import load_strict
-from trioforge.sources.eqltools_quests import ATTRIBUTION, main, read_quests, write_quests
+from trioforge.sources.eqltools_quests import ATTRIBUTION, main, read_quests, read_wiki_quest, write_quests
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -261,3 +261,148 @@ def test_the_committed_quests_file_is_credited_and_loads():
     text = (REPO / "derived" / "quests.json").read_text(encoding="utf-8")
     assert "<" not in text and ">" not in text
     assert all(set(quest) == {"title", "wiki_title", "giver", "zone", "era", "rewards", "wants"} for quest in document["quests"])
+
+
+# ---- quest pages of the wiki -------------------------------------------------------------------------
+#
+# EQL Tools' quest JSON predates some quest pages of the wiki. The reader also takes the raw replies of the wiki's API for such pages (what ``trioforge.sources.eqlwiki record`` saves) and reduces each to the same record. The
+# pages below are cut down from the two real ones, with their shapes: a table at the top that names the start zone and the quest giver, and a checklist with no table.
+
+TABLE_PAGE = """{{Epics Era}}
+{| class="questTopTable"
+!''' Start Zone: '''
+|[[Zorblax Hollow]]
+|-
+!''' Quest Giver: '''
+|[[Old Zorb]]
+|-
+!''' Recommended Level: '''
+|46+
+|-
+!''' Related Zones: '''
+|Quuxen Pass
+Blarg Flats
+|}
+
+== Rewards ==
+{{:Zorblax Axe of Ire}} 
+
+=== Zorblax Epic 1.0 Checklist ===
+
+*A Great Stride:
+:*Hollow: Hail Old Zorb follow dialog receive Throwing Axe of the Spirit and Medal of Blood
+[[Category:Zorblax Quests]]
+"""
+
+CHECKLIST_PAGE = """== Zorblax - Claws of the Quuxen Spirit ==
+
+[[File:Zorblax Epic.png|thumb|Claws of the Quuxen Spirit]]
+
+This checklist follows the version of the quest.
+
+=== Stage 1 - Start the Quest ===
+
+==== Blarg Flats ====
+
+{{CheckboxList}}
+
+(3303, 2057, -155)
+
+* '''Obtain the Official Seal'''
+  ** Find [[Elder Zorb Dumu]] on the small island north of [[Blarg Flats]].
+  ** Hail Dumu.
+
+{{End}}
+
+==== Quuxen Pass ====
+
+* '''Skeletal Warlord'''
+  ** Find and kill [[Skeletal Warlord]].
+
+[[Category:Zorblax Quests]]
+"""
+
+
+def wiki_page(title, content, pageid=1):
+    return {"pageid": pageid, "ns": 0, "title": title, "revid": 5, "timestamp": "2026-12-13T23:17:43Z", "content": content}
+
+
+def test_a_quest_page_with_a_table_gives_its_start_zone_giver_era_and_the_rewards_it_transcludes():
+    quest = read_wiki_quest(wiki_page("Zorblax Epic Quest", TABLE_PAGE))
+    assert quest == {
+        "title": "Zorblax Epic Quest", "wiki_title": None, "giver": "Old Zorb", "zone": "Zorblax Hollow", "era": "Epics Era", "rewards": ["Zorblax Axe of Ire"], "wants": [],
+    }  # fmt: skip
+
+
+def test_a_quest_page_with_a_checklist_and_no_table_gives_the_zone_and_the_npc_of_its_first_stage_and_no_era():
+    quest = read_wiki_quest(wiki_page("Zorblax Spirit Quest", CHECKLIST_PAGE))
+    assert quest == {"title": "Zorblax Spirit Quest", "wiki_title": None, "giver": "Elder Zorb Dumu", "zone": "Blarg Flats", "era": None, "rewards": [], "wants": []}
+
+
+def test_a_page_that_says_nothing_of_a_giver_or_a_zone_is_a_quest_with_nulls_and_a_missing_or_empty_page_is_none():
+    quest = read_wiki_quest(wiki_page("Zorblax Notes", "Nothing here but words."))
+    assert quest is not None and (quest["giver"], quest["zone"], quest["era"], quest["rewards"]) == (None, None, None, [])
+    assert read_wiki_quest({"pageid": 3, "ns": 0, "title": "Gone", "missing": True}) is None
+    assert read_wiki_quest(wiki_page("Zorblax Redirect", "#REDIRECT [[Zorblax Epic Quest]]")) is None
+    assert read_wiki_quest({**wiki_page("Zorblax Talk", TABLE_PAGE), "ns": 1}) is None
+
+
+def test_the_text_of_a_page_is_sanitized_as_every_string_of_the_file_is():
+    quest = read_wiki_quest(wiki_page("Zorblax <b>Epic</b> Quest", TABLE_PAGE.replace("[[Old Zorb]]", "[[Old​Zorb<i>]]")))
+    assert "<" not in json.dumps(quest) and "​" not in json.dumps(quest)
+
+
+def wiki_folder(tmp_path, pages, name="quests-2026-12-14"):
+    folder = tmp_path / name
+    folder.mkdir()
+    for slug, (title, content) in pages.items():
+        reply = {"query": {"pages": [{"pageid": 9, "ns": 0, "title": title, "revisions": [{"revid": 5, "timestamp": "2026-12-13T23:17:43Z", "slots": {"main": {"content": content}}}]}]}}
+        (folder / f"{slug}.json").write_text(json.dumps(reply), encoding="utf-8")
+    return folder
+
+
+def test_the_pages_of_a_folder_are_added_to_the_quests_of_the_json_and_a_page_of_the_same_title_replaces_the_quest(tmp_path):
+    path = source_file(tmp_path, [raw_quest("Zorblax Epic Quest", giver="Somebody Else", zone="Elsewhere"), *many(119)])
+    folder = wiki_folder(tmp_path, {"zorblax-epic-quest": ("Zorblax Epic Quest", TABLE_PAGE), "zorblax-spirit-quest": ("Zorblax Spirit Quest", CHECKLIST_PAGE)})
+    out = tmp_path / "quests.json"
+    document = write_quests(path, out, "2026-12-14", wiki_pages=folder)
+    by_title = {quest["title"]: quest for quest in document["quests"]}
+    assert len(document["quests"]) == 121  # (120, one replaced by its page, and one more)
+    assert (by_title["Zorblax Epic Quest"]["giver"], by_title["Zorblax Epic Quest"]["zone"]) == ("Old Zorb", "Zorblax Hollow")
+    assert (by_title["Zorblax Spirit Quest"]["giver"], by_title["Zorblax Spirit Quest"]["zone"]) == ("Elder Zorb Dumu", "Blarg Flats")
+    table = QuestTable.from_data(load_strict(out))
+    assert table.by_title["zorblax spirit quest"].zone == "Blarg Flats"
+    assert [q["title"] for q in document["quests"]] == sorted((q["title"] for q in document["quests"]), key=lambda t: (t.casefold(), t))
+
+
+def test_the_provenance_names_the_folder_of_pages_with_its_hash_and_date(tmp_path):
+    path = source_file(tmp_path, many(120))
+    folder = wiki_folder(tmp_path, {"zorblax-epic-quest": ("Zorblax Epic Quest", TABLE_PAGE)})
+    document = write_quests(path, tmp_path / "quests.json", "2026-12-14", wiki_pages=folder)
+    first, second = document["provenance"]["inputs"]
+    assert first["file"] == "sources/eqltools/quest-items-2026-10-11.json"
+    assert second["file"] == "sources/eqlwiki/quests-2026-12-14" and second["date"] == "2026-12-14" and len(second["sha256"]) == 64
+    again = write_quests(path, tmp_path / "again.json", "2026-12-14", wiki_pages=folder)
+    assert again["provenance"]["inputs"][1] == second  # (a hash of the files' names and bytes: the same every time)
+    (folder / "zorblax-epic-quest.json").write_text((folder / "zorblax-epic-quest.json").read_text(encoding="utf-8").replace("Old Zorb", "Old Zorbs"), encoding="utf-8")
+    assert write_quests(path, tmp_path / "third.json", "2026-12-14", wiki_pages=folder)["provenance"]["inputs"][1]["sha256"] != second["sha256"]
+
+
+def test_a_folder_with_no_page_or_a_file_that_is_no_reply_of_the_wiki_is_refused(tmp_path):
+    path = source_file(tmp_path, many(120))
+    empty = tmp_path / "quests-2026-12-14"
+    empty.mkdir()
+    with pytest.raises(ValueError, match="no page"):
+        write_quests(path, tmp_path / "quests.json", "2026-12-14", wiki_pages=empty)
+    (empty / "x.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="x.json"):
+        write_quests(path, tmp_path / "quests.json", "2026-12-14", wiki_pages=empty)
+    assert not (tmp_path / "quests.json").exists()
+
+
+def test_the_command_line_takes_the_folder_of_pages(tmp_path, capsys):
+    path = source_file(tmp_path, many(120))
+    folder = wiki_folder(tmp_path, {"zorblax-epic-quest": ("Zorblax Epic Quest", TABLE_PAGE)})
+    out = tmp_path / "out" / "quests.json"
+    assert main(["--in", str(path), "--wiki-pages", str(folder), "--out", str(out), "--date", "2026-12-14"]) == 0
+    assert "121 quests" in capsys.readouterr().out and "Zorblax Hollow" in out.read_text(encoding="utf-8")

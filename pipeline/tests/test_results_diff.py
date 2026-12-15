@@ -48,6 +48,7 @@ from release_helpers import (
 from test_evidence import ctx as ladder_context
 from test_evidence import make_item as ladder_item
 
+from trioforge import rules as rules_module
 from trioforge.data.evidence import HeldLists, classify
 from trioforge.precompute import assemble
 from trioforge.reports import results_diff
@@ -195,8 +196,13 @@ def test_a_rule_the_pick_does_not_use_is_no_cause(tmp_path):
         ("weapons.dual_wield_factor", ("TRL", "tank", 4, "2h"), False),  # only the dual-wield setup counts the off hand
         ("tier.stat_rule", ("TRL", "tank", 4, "dw"), True),
         ("tier.stat_rule", ("TRL", "tank", 0, "dw"), False),  # at +0 no tier rule is in a pick
+        ("tier.amplification", ("TRL", "tank", 4, "dw"), False),  # the slot is the top tier's: no pick below it reads the rule
         ("haste.cap_pct", ("TRL", "tank", 4, "dw"), False),  # a trio with a Monk has the other cap
         ("buffs.max_slots", ("TRL", "tank", 0, "dw"), True),  # a rule with no scope is in every pick
+        ("regen.value_minutes", ("TRL", "tank", 0, "dw"), True),  # the regen weights of the build are in every pick, at any tier
+        ("regen.value_minutes", ("TRL", "tank", 4, "dw"), True),
+        ("level.spell_expansions", ("TRL", "tank", 0, "dw"), True),  # the buffs a kit counts are in every pick
+        ("level.spell_expansions", ("TRL", "tank", 4, "dw"), True),
     ],
 )
 def test_each_rule_is_in_the_picks_it_is_about(tmp_path, rule, row, applies):
@@ -1138,19 +1144,20 @@ REPO = Path(__file__).resolve().parents[2]
 SCOPED_RULES = {
     "race.iksar_ac_bonus", "race.iksar_ac_placement", "stance.berserker", "monk.weight_curve", "monk.bonus_placement", "haste.cap_pct_with_monk", "haste.cap_pct",
     "weapons.dual_wield_factor", "tier.weapon_damage_pct", "tier.stat_rule", "tier.weight_floor", "tier.weight_pct", "tier.negatives_scale", "tier.unscaled_stats",
-    "haste.unbound_alacrity", "weapons.ranged_factor", "roles.ranged_template", "defaults.race_close_pct",
+    "haste.unbound_alacrity", "weapons.ranged_factor", "archery.arrow", "archery.quiver", "roles.ranged_template", "defaults.race_close_pct",
     "tier.socket_open", "effects.proc_per_minute", "effects.proc_reference_dex", "effects.proc_landing", "effects.proc_own_cut", "effects.proc_score_kinds",
     "effects.proc_value", "effects.score_shape", "effects.haste_buff", "effects.restricted_targets", "effects.unverified_names",
+    "tier.amplification",
 }  # fmt: skip
 EVERY_PICK_RULES = {
-    "level.current", "level.spell_knowledge", "mana.wis_bands", "mana.stat_by_class", "ac.softcap.combat_stability_pct", "ac.softcap.physical_enhancement_pct", "hp.natural_durability_pct",
+    "level.current", "level.spell_knowledge", "level.spell_expansions", "mana.wis_bands", "mana.stat_by_class", "ac.softcap.combat_stability_pct", "ac.softcap.physical_enhancement_pct", "hp.natural_durability_pct",
     "ac.softcap.pe_for_caster_only_trios", "ac.shield.offhand_raises_cap", "haste.worn_per_tier", "regen.gear_caps", "regen.per_tier", "regen.value_minutes",
     "resist.cap", "buffs.min_duration_minutes", "buffs.max_slots", "roles.templates", "roles.weapon_factor", "haste.assume_spell", "weapons.damage_weight", "weapons.listed_bonus", "haste.wear_best",
     "ac.softcap.base_floor", "ac.softcap.rate_floor",
     "effects.focus_value", "effects.spell_weight", "effects.cast_categories", "effects.cast_mass_full", "effects.late_level", "effects.click_relevance",
     "effects.dispel_relevance", "effects.gap_categories", "effects.own_compare", "effects.instant_categories", "effects.instant_bonus", "effects.near_best",
     "effects.access_cost", "effects.raid_zones", "effects.one_off_spas", "effects.rows_kept",
-    "tier.top", "tier.amplification",
+    "tier.top",
 }  # fmt: skip
 NEVER_READ_RULES = {
     "naked.cap", "naked.rule", "hp.pools_counted", "hp.sta_curve", "mana.pools_counted", "mana.base_l50", "mana.per_stat_l50", "end.formula",
@@ -1222,6 +1229,17 @@ def test_the_report_puts_each_rule_in_the_picks_the_table_says():
         assert rule in results_diff.RULE_SCOPES and any(results_diff.rule_in_pick(rule, scope) for scope in PICKS), rule  # (where they apply: see above)
     assert set(results_diff.RULE_SCOPES) == SCOPED_RULES
     assert results_diff.UNREAD == NEVER_READ_RULES
+
+
+def test_the_amplification_is_in_the_picks_of_the_top_tier_and_in_no_pick_below_it():
+    """The slot opens at the top tier of the world (11 in the live rules): a pick at +4 or +10 does not read the rule, so a change of the rule explains none of them and hides their solver diffs."""
+    classes = frozenset({"PAL", "MNK", "BER"})
+    for tier in (0, 4, 10):
+        assert not results_diff.rule_in_pick("tier.amplification", results_diff.Scope(classes, "OGR", tier, "dw")), tier
+    assert results_diff.rule_in_pick("tier.amplification", results_diff.Scope(classes, "OGR", 11, "dw"))
+    assert results_diff.rule_in_pick("tier.amplification", results_diff.Scope(classes))  # (a record that does not say its tier may be at the top)
+    assert results_diff.rule_in_pick("tier.top", results_diff.Scope(classes, "OGR", 4, "dw"))  # (the top tier itself is read by every pick: it says which tiers there are)
+    assert results_diff.AMPLIFICATION_TIER == rules_module.TOP_TIER_CEILING == 11
 
 
 def hashed_literals() -> set[str]:
@@ -1995,3 +2013,18 @@ def test_an_item_that_was_not_strict_by_a_report_and_leaves_the_item_table_is_no
     old, new = pair(tmp_path)
     add_invented_item(old, LADDER_ITEM, strict=False)
     assert lost(run(old, new)) == []
+
+
+def test_an_item_that_became_one_that_cannot_be_upgraded_explains_the_picks_that_wear_it_as_a_change_of_the_data(tmp_path):
+    old, new = pair(tmp_path)
+    for folder in (old, new):
+        add_invented_item(folder, "w91001", strict=False)
+    table = ItemTable(new / "items.json")
+    table.record("w91001")["tier_rule"] = "never"  # (the tier rule is a field the solver reads: a kit that wore the item at +10 does not count it at +10 now)
+    table.save()
+    pick(new, "w91001")
+    pick(new, "w91001", name="strict-own")
+    report = run(old, new)
+    assert view(report, "wiki")["causes"] == ["data"] and view(report, "strict")["causes"] == ["data"]
+    (item,) = [c for c in of_kind(report, "item") if c["key"] == "w91001"]
+    assert item["fields"] == ["tier_rule"] and item["causes"] == ["data"]

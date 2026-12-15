@@ -6,11 +6,11 @@
 //   doc, win, fetch(url, init)            the document and window, and the page's fetch (it asks for nothing but the two files below, and the item list of the site when a plan is re-matched)
 //   effectsUrl, exaltUrl, release         the addresses of the two files the section is made from (the shared effects.json and the trio's exalt.json), and the data release the page was built for
 //   rulesVersion                          the rules version the page was made under (a remote build stamps it; null or absent for the others): the list of files and the item list, which say theirs, are held to it
-//   view()                                the view the page shows: {role, race, tier, exact, kit, standIn, pending}. `kit` is the 22 places of the kit drawn in Wear this, `{key, name}` or null for an empty place; `exact` is true when it is the kit
+//   view()                                the view the page shows: {role, race, tier, exact, kit, setup, standIn, pending}. `kit` is the 22 places of the kit drawn in Wear this, `{key, name}` or null for an empty place; `setup` the weapon setup it is drawn under (a proc is placed on the hands that swing under it); `exact` is true when it is the kit
 //                                         the files were made for (the default race at the default tier, buffs and weights, the role's best setup); `standIn` is true when the kit is the shard's for the nearest settings, drawn in place
 //                                         of one that no shard has, and the plan then says so
 //   onView(callback)                      says when the kit drawn in Wear this has changed; returns a function that stops it
-//   equipKit(), onEquipKit(callback)      the kit of Equip now in the Upgrade section, `{kit: [{key, name, tier} | null], record(key), defaults}`, or null; and when it changes
+//   equipKit(), onEquipKit(callback)      the kit of Equip now in the Upgrade section, `{kit: [{key, name, tier} | null], record(key), defaults, setup}` (the setup the answer was asked for), or null; and when it changes
 //   words                                 the page's own words: {slotLabel(index), raceName(code), roleLabel(code), tierLabel(tier), itemHref(key)}
 //   announce(text), onUpdated(), reload() a live region, what to do when the files are of another release than the page's, and a reload
 //   kitRows()                             the rows of Wear this (22, in the order of the places of a kit): under each one that the plan gives an effect, one short line says which effect to put on
@@ -82,9 +82,12 @@ const UNVERIFIED_WHY = {
   description: "Players describe this effect differently from the spell data.",
 };
 const NO_ROOM_WHY = {
-  donor: "no copy of it can be worn by a class of the trio",
+  donor: "no copy of it can be worn by a class of the trio and moved onto another item",
   primary: "it needs a main-hand item and none in the kit can carry it",
   slot: "no item in the kit shares a slot with the item it comes from",
+  place: "the item it would go on would no longer fit the place it is worn in",
+  never: "no item in the kit that shares a slot with the item it comes from can be upgraded",
+  swing: "the item it would sit on is not swung where it is worn",
   class: "no class of the trio that gains from it can use both items",
   tier: "the items of the kit are below the tier its socket opens at",
   taken: "a better effect of its kind has every item that could carry it",
@@ -625,7 +628,7 @@ export function initExalt(section, env) {
         return record ? itemInfo(record, equip.defaults) : (donorInfo.get(key) ?? null);
       };
       const kit = equip.kit.map((it, index) => (it ? { place: PLACES[index], key: it.key, tier: it.tier } : null)).filter(Boolean);
-      return { plan: planKit({ ...common, kit, items: hostInfo, tier: 0 }), rematched: true };
+      return { plan: planKit({ ...common, kit, items: hostInfo, tier: 0, setup: equip.setup }), rematched: true };
     }
     return wearPlan(view, entry);
   }
@@ -638,7 +641,7 @@ export function initExalt(section, env) {
       hostTable ??= await loadTable();
       const kit = (view.kit ?? []).map((it, index) => (it ? { place: PLACES[index], key: it.key } : null)).filter(Boolean);
       const items = (key) => hostTable.get(key) ?? donorInfo.get(key) ?? null;
-      return { plan: planKit({ options: entry, effects: byId, mass: effectsDoc.mass ?? {}, classes: exaltDoc.classes, kit, items, tier: view.tier }), rematched: true };
+      return { plan: planKit({ options: entry, effects: byId, mass: effectsDoc.mass ?? {}, classes: exaltDoc.classes, kit, items, tier: view.tier, setup: view.setup }), rematched: true };
     })();
     wear = { view, entry, promise };
     promise.catch(() => {

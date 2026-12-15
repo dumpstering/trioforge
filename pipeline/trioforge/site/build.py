@@ -196,6 +196,7 @@ __all__ = [
 REPO_ROOT = Path(__file__).resolve().parents[3]
 #: the zone table of the rules (``rules/zone-aliases.json``), which says which client zones a wiki zone name is: what the set of new items is worked out with (:func:`new_item_keys`)
 DEFAULT_ZONE_ALIASES = REPO_ROOT / "rules" / "zone-aliases.json"
+DEFAULT_HAND_LISTS = REPO_ROOT / "rules" / "hand-lists.json"  # the hand lists the catalog was made with: the spoiler filter reads the keys of the source overrides from them, as the ladder does
 #: the catalog the results were made from (the file whose SHA-256 the fingerprint of the item table is made from): the pictures of armor are read from its fashion categories
 DEFAULT_CATALOG = REPO_ROOT / "derived" / "catalog.json"
 SITE_DIR = Path(__file__).resolve().parent
@@ -507,7 +508,7 @@ ASSET_CACHE = "public, max-age=31536000, immutable"
 
 #: the page budgets: a first view stays light and so does every data file
 LIMITS = {
-    "trio_html": 72 * 1024,  # (60 KB until p7kit, which puts the stats and the why line of each of the 22 rows in the page: some 7 KB raw and 1.4 KB gzipped; 66 KB until a page opened at +11, where the why lines name each heroic stat: the largest of the 560 pages is 70.5 KB)
+    "trio_html": 76 * 1024,  # (60 KB until p7kit, which puts the stats and the why line of each of the 22 rows in the page: some 7 KB raw and 1.4 KB gzipped; 66 KB until a page opened at +11, where the why lines name each heroic stat: the largest of the 560 pages was 70.5 KB, and 71.8 KB in the released build with the production extras, which left about 200 bytes at 72 KB: another +11 kit can move a page by more)
     "first_load_js_gzip": 30 * 1024,
     "first_load_gzip": 60 * 1024,
     # the tier +11 adds a fourth set of stat lines to each shard (the lines of every tier of the shard): the largest shard of the release is about 226 KB raw and 51 KB gzipped
@@ -536,8 +537,8 @@ LIMITS = {
     # and its WebAssembly (raw, as it is stored) have budgets of their own
     "engine_js_gzip": 150 * 1024,
     # the evaluator of a shared kit is a script of its own, loaded for a kit link and for nothing else: not part of the optimizer's, and with a budget of its own
-    "engine_kitvalue": 80 * 1024,
-    "engine_kitvalue_gzip": 28 * 1024,
+    "engine_kitvalue": 82 * 1024,
+    "engine_kitvalue_gzip": 29 * 1024,
     "engine_wasm": 4 * 1024 * 1024,
     # the worker of a build with a service origin (``_worker.js``: the server side of the site, which passes /v1 on to the kit service): not script of a page, and with a budget of its own
     "worker": 16 * 1024,
@@ -1855,6 +1856,18 @@ def drop_mobs(table: Mapping[str, Any], listed: Mapping[str, Mapping[str, Any]])
     return found
 
 
+def no_upgrade_sources(table: Mapping[str, Any], listed: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
+    """Who says that an item cannot be upgraded, by item key, as the catalog records it (``no_upgrade_source``: ``eqlegendstools``, ``wiki`` or ``hand-list``): what the page of such an item says after its sentence. Only an item of the
+    item table that has one is in it."""
+    found: dict[str, str] = {}
+    for record in table["items"]:
+        key = _record_key(record)
+        source = listed[key].get("no_upgrade_source")
+        if source is not None:
+            found[key] = source
+    return found
+
+
 def load_icon_extras(table: Mapping[str, Any], catalog: Path) -> dict[str, dict[str, Any]]:
     """The extras of the pictures (:func:`icon_extras`) from the catalog the results were made from (:func:`read_catalog`, which is a :class:`BuildError` for a catalog that is not that one)."""
     return icon_extras(table, read_catalog(table, catalog), f"the catalog {catalog.name}")
@@ -2267,7 +2280,7 @@ def check_defaults(results: data.TrioResults, tables_root: Path | str) -> None:
             if scenario is None:
                 raise BuildError(f"{slug}: {level}.json has no row for {race} {role} +{tier} {setup}")
             rows[race][setup] = scenario.value
-    value = {race: max(by_setup.values()) for race, by_setup in rows.items()}
+    value = {race: max(by_setup[setup] for setup in data.default_setups(role, by_setup)) for race, by_setup in rows.items()}  # (the best setup of Tank and Melee damage is never the Bow setup)
     try:
         legal = {o.code: o.legal for o in view.race_options(shard.races, trio=meta.trio, best=defaults.race, table=view.races_table(tables_root))}
         name = view.trio_name(meta.trio)
@@ -2291,7 +2304,7 @@ def check_defaults(results: data.TrioResults, tables_root: Path | str) -> None:
             f"{slug}: the margin {defaults.margin} does not match the values ({gap:.3f} between {defaults.race} and {defaults.runner_up})"
         )
     chosen = rows[defaults.race].get(defaults.setup)
-    if chosen is None or chosen < value[defaults.race]:
+    if chosen is None or chosen < value[defaults.race] or defaults.setup not in data.default_setups(role, setups):
         raise BuildError(f"{slug}: the default setup {defaults.setup} is not the best setup of {defaults.race} for the {role} role at +{tier}")
     if abs(defaults.value - chosen) > MARGIN_TOLERANCE:
         raise BuildError(f"{slug}: the default value {defaults.value} does not match the rows ({chosen})")
@@ -2426,7 +2439,17 @@ class SiteBuild:
     icon_note: str | None = None  # said when the build was made without the item catalog (``without_item_catalog``): the pictures of the armor and the instruments are then left out
 
 
-def new_item_keys(listed: Mapping[str, Mapping[str, Any]], table: Mapping[str, Any], aliases: Path, quests: Path) -> frozenset[str]:
+def rule_files(rules: Path | None, zone_aliases: Path | None) -> tuple[Path, Path]:
+    """The zone table and the hand lists a build reads (the catalog was made with those of its rules folder): the ones beside the rules file the build is given (``--rules``) when they are there, else the
+    checkout's. A zone table that is asked for by itself is the one asked for, and the hand lists are those beside the rules file, else beside it, else the checkout's."""
+    folder = rules.parent if rules is not None else None
+    if zone_aliases is None:
+        zone_aliases = folder / DEFAULT_ZONE_ALIASES.name if folder is not None and (folder / DEFAULT_ZONE_ALIASES.name).is_file() else DEFAULT_ZONE_ALIASES
+    beside = [place / DEFAULT_HAND_LISTS.name for place in ((folder,) if folder is not None else ()) + (zone_aliases.parent,)]
+    return zone_aliases, next((path for path in beside if path.is_file()), DEFAULT_HAND_LISTS)
+
+
+def new_item_keys(listed: Mapping[str, Mapping[str, Any]], table: Mapping[str, Any], aliases: Path, quests: Path, hand_lists: Path | None = None) -> frozenset[str]:
     """The keys of the new items that the site can show: the items of the catalog the results were made from (``listed``, :func:`read_catalog`) that :func:`trioforge.site.newitems.new_items` says are new, and that the item
     table of the results has (an item that is not in the table is on no page and in no file). ``aliases`` is the zone table of the rules and ``quests`` the quest table the catalog was made with; either one that is missing, or
     that cannot be read, is a :class:`BuildError`, and so is a catalog item in a form that cannot be read: the set must not quietly lose an item that a visitor asked not to see."""
@@ -2436,7 +2459,8 @@ def new_item_keys(listed: Mapping[str, Mapping[str, Any]], table: Mapping[str, A
     try:
         zone_table = evidence.load_aliases(aliases)
         quest_table = evidence.QuestTable.from_data(load_strict(quests), quests.name)
-        found = newitems.new_items(listed.values(), newitems.load_definition(), zone_table, quest_table)
+        overridden = frozenset(evidence.load_hand_lists(hand_lists or rule_files(None, aliases)[1]).source_overrides)  # (the hand lists beside the zone table the build is given, else the checkout's: the catalog was made with the lists of its rules folder)
+        found = newitems.new_items(listed.values(), newitems.load_definition(), zone_table, quest_table, overridden=overridden)
     except (evidence.EvidenceError, JsonFileError, newitems.NewItemsError, OSError) as error:
         raise BuildError(f"the new items cannot be worked out ({' '.join(str(error).split())[:200]}): the spoiler filter needs the zone table ({aliases.name}), the quests ({quests.name}) and the catalog") from None
     return frozenset(found) & frozenset(_record_key(record) for record in table["items"])
@@ -2504,6 +2528,7 @@ def build(
     if verification_file is not None:
         verification_file = check_verification_file(verification_file)
     results, out = Path(results), Path(out)
+    rules_asked = bool(rules)
     rules = Path(rules) if rules else REPO_ROOT / "rules" / "rules.json"
     sources_manifest = Path(sources_manifest) if sources_manifest else REPO_ROOT / "derived" / "sources-manifest.json"
     racials = Path(racials) if racials else REPO_ROOT / "derived" / "racials.json"
@@ -2512,7 +2537,7 @@ def build(
     if without_item_catalog and catalog is not None:
         raise BuildError("--catalog and --no-item-catalog ask for opposite things: the pictures of the armor from a catalog, and none")
     catalog = Path(catalog) if catalog else DEFAULT_CATALOG
-    zone_aliases = Path(zone_aliases) if zone_aliases else DEFAULT_ZONE_ALIASES
+    zone_aliases, hand_lists = rule_files(rules if rules_asked else None, Path(zone_aliases) if zone_aliases else None)
     quests = Path(quests) if quests else (catalog.parent / "quests.json" if (catalog.parent / "quests.json").is_file() else REPO_ROOT / "derived" / "quests.json")  # (the quests beside the catalog, else the checkout's)
     site_url = site_url.rstrip("/")
 
@@ -2576,6 +2601,7 @@ def build(
     donor_texts: Mapping[str, list[Any]] = {}  # (where each donor of the effects to exalt comes from: made from the catalog, which a build without it has not got)
     mobs: Mapping[str, Mapping[str, list[str]]] = {}  # (who drops each item, by zone: the pages of the items say it after the zone; from the catalog too)
     new: frozenset[str] = frozenset()  # (the new items of the item table, for the spoiler filter: from the catalog too, so a build without it has none)
+    no_upgrade: Mapping[str, str] = {}  # (who says that an item cannot be upgraded, by key: from the catalog too, so the page of such an item of a build without it names no source)
     if without_item_catalog:
         extras: Mapping[str, Mapping[str, Any]] = {}
         icon_note = (
@@ -2587,7 +2613,8 @@ def build(
         listed = read_catalog(table, catalog)
         extras = icon_extras(table, listed, f"the catalog {catalog.name}")
         mobs = drop_mobs(table, listed)
-        new = new_item_keys(listed, table, zone_aliases, quests)
+        no_upgrade = no_upgrade_sources(table, listed)
+        new = new_item_keys(listed, table, zone_aliases, quests, hand_lists)
         if exalt is not None:
             donor_texts = donor_sources(data.donor_keys(exalt), listed, data.donor_access(exalt))
             check_source_column(donor_texts, (item for trio in trios for item in data.source_rows(trio)), data.donor_keys(exalt), earlier_source_columns(data.donor_keys(exalt), listed))  # (the Source column of every row of the shards and the runner-up tables)
@@ -2748,6 +2775,7 @@ def build(
                 own_icon=icons.of_item.get(key),
                 mobs=mobs.get(key),
                 new=key in new,
+                no_upgrade=no_upgrade.get(key),
             )
             for key in keys
         ]

@@ -95,8 +95,9 @@ from trioforge.community import REPORT_FIELDS, RETRACTED_FIELDS
 from trioforge.data.evidence import HELD_CODE, REMOVAL_CODES, WIKI_MARK_CODES, ZONE_CLOSED_CODES
 from trioforge.data.jsonio import JsonFileError, load_strict, render
 from trioforge.precompute import assemble, shards
+from trioforge.rules import TOP_TIER_CEILING
 
-__all__ = ["CAUSES", "FORMAT", "RULE_SCOPES", "SHARD_NAMES", "TOP", "UNREAD", "Release", "Report", "Scope", "diff", "load_release", "rule_in_pick"]
+__all__ = ["AMPLIFICATION_TIER", "CAUSES", "FORMAT", "RULE_SCOPES", "SHARD_NAMES", "TOP", "UNREAD", "Release", "Report", "Scope", "diff", "load_release", "rule_in_pick"]
 
 FORMAT = 1
 #: the causes of a change in the order of precedence (``new`` stands alone: a new trio or tier has no other)
@@ -139,6 +140,16 @@ def _tiered(scope: Scope) -> bool:
     return scope.tier is None or scope.tier > 0
 
 
+#: the tier that the slot of ``tier.amplification`` opens: the top tier of the world, which is the ceiling of the game's tier table (``trioforge.rules.TOP_TIER_CEILING``, 11; the rule says the same in a document of the live world, and the
+#: loader holds its tier to the document's top tier)
+AMPLIFICATION_TIER = TOP_TIER_CEILING
+
+
+def _amplified(scope: Scope) -> bool:
+    """The picks at the tier the Amplification opens (a record that does not say its tier may be at it): no pick at a lower tier reads the rule."""
+    return scope.tier is None or scope.tier >= AMPLIFICATION_TIER
+
+
 def _procs(scope: Scope) -> bool:
     """The setups whose hands swing and so count a weapon proc (the stick and the bow setup count none)."""
     return scope.setup in (None, "1h-shield", "2h", "dw")
@@ -157,6 +168,8 @@ RULE_SCOPES: dict[str, Callable[[Scope], bool]] = {
     "haste.unbound_alacrity": lambda s: "MNK" in s.classes,
     "weapons.dual_wield_factor": lambda s: s.setup in (None, "dw"),
     "weapons.ranged_factor": lambda s: s.setup in (None, "ranged"),
+    "archery.arrow": lambda s: s.setup in (None, "ranged"),  # (the arrow and the quiver count in the shot of a bow, which only the bow setup scores)
+    "archery.quiver": lambda s: s.setup in (None, "ranged"),
     "roles.ranged_template": lambda s: "RNG" in s.classes,  # (only a trio with a Ranger has the Archer build)
     "defaults.race_close_pct": lambda s: s.default,  # (the close races of the default pick: read after the solves, by no solve)
     "tier.weapon_damage_pct": _tiered,
@@ -165,6 +178,7 @@ RULE_SCOPES: dict[str, Callable[[Scope], bool]] = {
     "tier.weight_pct": _tiered,
     "tier.negatives_scale": _tiered,
     "tier.unscaled_stats": _tiered,
+    "tier.amplification": _amplified,  # (the item at the top tier carries the exaltation of its own slot: a pick at +4 or +10 never reads the rule)
     # the weapon procs of the score (trioforge.effects.score reads these when the inputs of a run are read, and the weapon term counts what they make)
     "tier.socket_open": _procs,
     "effects.proc_per_minute": _procs,

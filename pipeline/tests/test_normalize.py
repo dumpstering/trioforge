@@ -1552,7 +1552,7 @@ def test_the_charges_in_the_effect_line_win_over_an_earlier_charges_line():
 
 @pytest.mark.parametrize(
     ("label", "kind"),
-    [("Click Effect", "click"), ("Worn Effect", "worn"), ("Proc Effect", "proc"), ("click effect", "click")],
+    [("Click Effect", "click"), ("Worn Effect", "worn"), ("Proc Effect", "proc"), ("click effect", "click"), ("Clicky Effect", "click"), ("clicky effect", "click")],
 )
 def test_effect_labels_that_name_the_kind(label, kind):
     (effect,) = item_from(f"{label}: [[Zorblax Blast]]")["effects"]  # nothing in brackets: the label decides
@@ -1560,6 +1560,44 @@ def test_effect_labels_that_name_the_kind(label, kind):
     assert effect["raw"] == label.title() + ": Zorblax Blast"
     (effect,) = item_from(f"{label}: [[Zorblax Blast]] (Must Equip) Required Level: 46")["effects"]
     assert effect["kind"] == kind and effect["raw"].startswith(label.title() + ": ")
+
+
+def test_a_clicky_effect_line_that_repeats_a_click_effect_of_the_same_name_is_one_effect():
+    """EQ Legends Tools writes the click of some items under both labels, ``Click Effect:`` and ``Clicky Effect:``: the effect is the item's once."""
+    twice = item_from(lines("Click Effect: [[Zorblax Blast]]", "Clicky Effect: [[Zorblax Blast]]"))
+    assert [(e["kind"], e["name"]) for e in twice["effects"]] == [("click", "Zorblax Blast")]
+    other = item_from(lines("Click Effect: [[Zorblax Blast]]", "Clicky Effect: [[Zorblax Bolt]]"))
+    assert [e["name"] for e in other["effects"]] == ["Zorblax Blast", "Zorblax Bolt"]  # (another name is another effect)
+    again = item_from(lines("Click Effect: [[Zorblax Blast]]", "Click Effect: [[Zorblax Blast]]"))
+    assert [e["name"] for e in again["effects"]] == ["Zorblax Blast", "Zorblax Blast"]  # (a label of the wiki twice is as it was)
+
+
+def test_the_two_labels_of_one_click_are_one_effect_in_either_order_and_the_line_that_says_more_keeps_what_it_says():
+    """Whichever label comes first, the second line of the same click is the item's once; what the later line says (its slot, charges and required level) is not lost, and a line that follows belongs to it."""
+    reverse = item_from(lines("Clicky Effect: [[Zorblax Blast]]", "Click Effect: [[Zorblax Blast]]"))
+    assert [(e["kind"], e["name"]) for e in reverse["effects"]] == [("click", "Zorblax Blast")]
+    (richer,) = item_from(lines("Click Effect: [[Zorblax Blast]]", "Clicky Effect: [[Zorblax Blast]] (Any Slot, 5 Charges, Required Level: 45)"))["effects"]
+    assert richer["charges"] == 5 and richer["required_level"] == 45 and "Any Slot" in richer["raw"]
+    (richer_first,) = item_from(lines("Clicky Effect: [[Zorblax Blast]] (Any Slot, 5 Charges, Required Level: 45)", "Click Effect: [[Zorblax Blast]]"))["effects"]
+    assert richer_first["charges"] == 5 and richer_first["required_level"] == 45 and "Any Slot" in richer_first["raw"]
+    (followed,) = item_from(lines("Clicky Effect: [[Zorblax Blast]]", "Click Effect: [[Zorblax Blast]]", "Cast Time: 3.5 seconds"))["effects"]
+    assert followed["name"] == "Zorblax Blast" and "Cast Time: 3.5 seconds" in followed["raw"]  # (the line that follows is the click's)
+
+
+def test_the_two_lines_of_one_click_keep_the_union_of_what_they_say_and_an_effect_line_is_one_too():
+    """The merge is of the attributes (the slot, the casting time, the charges and the level), not the choice of the longer line: what only one of the lines says is not lost."""
+    (merged,) = item_from(lines("Click Effect: [[Zorblax Blast]] (Any Slot)", "Clicky Effect: [[Zorblax Blast]] (Casting Time: Instant)"))["effects"]
+    assert "Any Slot" in merged["raw"] and "Casting Time: Instant" in merged["raw"] and merged["kind"] == "click"
+    (reverse,) = item_from(lines("Clicky Effect: [[Zorblax Blast]] (Casting Time: Instant)", "Click Effect: [[Zorblax Blast]] (Any Slot)"))["effects"]
+    assert "Any Slot" in reverse["raw"] and "Casting Time: Instant" in reverse["raw"]
+    (both,) = item_from(lines("Click Effect: [[Zorblax Blast]] (Any Slot, 5 Charges)", "Clicky Effect: [[Zorblax Blast]] (Any Slot, Required Level: 45)"))["effects"]
+    assert both["raw"].count("Any Slot") == 1 and both["charges"] == 5 and both["required_level"] == 45  # (an attribute that both say is said once)
+    (plain,) = item_from(lines("Effect: [[Zorblax Blast]] (Any Slot)", "Clicky Effect: [[Zorblax Blast]]"))["effects"]
+    assert plain["kind"] == "click" and "Any Slot" in plain["raw"]
+    (other_way,) = item_from(lines("Clicky Effect: [[Zorblax Blast]]", "Effect: [[Zorblax Blast]] (Any Slot)"))["effects"]
+    assert other_way["kind"] == "click" and "Any Slot" in other_way["raw"]
+    twice = item_from(lines("Effect: [[Zorblax Blast]] (Any Slot)", "Click Effect: [[Zorblax Blast]]"))
+    assert len(twice["effects"]) == 2  # (two labels of the wiki are not the site's two labels of one click: as it was)
 
 
 def test_cast_time_and_the_other_continuation_spellings_after_a_click_effect():
@@ -1720,7 +1758,7 @@ def test_skill_shield_is_a_shield_not_a_weapon():
 def test_the_constants_for_the_remaining_enums_are_the_ones_in_the_plan():
     assert list(SIZES) == ["TINY", "SMALL", "MEDIUM", "LARGE", "GIANT"]
     assert list(EFFECT_KINDS) == ["focus", "click", "worn", "proc", "spell", "other"]
-    assert list(TIER_RULES) == ["drop", "fixed0", "spell"]
+    assert list(TIER_RULES) == ["drop", "fixed0", "spell", "never"]
 
 
 def test_one_enormous_line_is_cut_and_warned_not_scanned_whole():
@@ -2564,3 +2602,51 @@ def test_the_schema_knows_the_weapon_incomplete_code(valid_item):
     item["parse_warnings"] = [{"code": "weapon-incomplete", "field": "weapon"}]
     validate_item(item)
     assert "weapon-incomplete" in WARNING_CODES
+
+
+# -- the tier rule never: an item that cannot be upgraded
+
+CANNOT = "Item cannot be upgraded with motes"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{}, {"dropsfrom": DROP}, {"relatedquests": "* [[Quest One]]"}, {"soldby": "[[Zorblax Keep]]\n* [[Vendor]]"}],
+)
+def test_a_page_that_says_the_item_cannot_be_upgraded_gives_the_rule_never_whatever_its_sources(params):
+    item = item_from("Slot: EAR", notes=CANNOT, **params)
+    assert item["tier_rule"] == "never" and item["no_upgrade_source"] == "wiki"
+
+
+def test_the_sentence_wins_over_the_summoned_flag_too():
+    item = item_from("Summoned", notes=CANNOT)
+    assert item["tier_rule"] == "never"
+
+
+def test_an_item_that_can_be_upgraded_has_no_reason_field_at_all():
+    for params in ({}, {"dropsfrom": DROP}):
+        item = item_from("Slot: EAR", **params)
+        assert "no_upgrade_source" not in item and item["tier_rule"] != "never"
+
+
+def test_the_rule_function_takes_the_sentence_as_a_fourth_argument():
+    from trioforge.data.normalize import _tier_rule
+
+    empty = {"drops": [], "sold_by": [], "quests": [], "crafted": []}
+    assert _tier_rule("Zorblax Ring", {"lore"}, empty, True) == "never"
+    assert _tier_rule("Zorblax Ring", {"Temporary"}, empty, True) == "never"
+    assert _tier_rule("Zorblax Ring", {"lore"}, empty, False) == "fixed0"
+    assert _tier_rule("Zorblax Ring", {"lore"}, {**empty, "drops": [{"zone": "Zorblax Keep", "npcs": []}]}) == "drop"
+
+
+def test_the_schema_holds_the_reason_only_for_the_rule_never_and_only_one_the_catalog_knows():
+    item = item_from("Slot: EAR", notes=CANNOT)
+    for source in ("wiki", "eqlegendstools", "hand-list"):
+        validate_item({**item, "no_upgrade_source": source})
+    with pytest.raises(ValidationError):
+        validate_item({**item, "no_upgrade_source": "rumour"})
+    with pytest.raises(ValidationError):
+        validate_item({**item, "tier_rule": "drop"})  # a reason with a rule that can upgrade: the schema says they go together
+    plain = item_from("Slot: EAR")
+    with pytest.raises(ValidationError):
+        validate_item({**plain, "tier_rule": "never"})  # the rule with no reason

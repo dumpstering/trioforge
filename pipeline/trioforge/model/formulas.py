@@ -32,7 +32,7 @@ CHA        ``CHA`` x CHA (0 to 510)
 WEAPON     ``DMG`` x the sum of the weapon index of the PRIMARY and the SECONDARY item under the setup, and of the
            RANGE item under the ``ranged`` setup (:func:`weapon_index`: the bonus is the primary hand's; a hand the
            setup does not allow, and the ``stick`` setup, score 0; the ``ranged`` setup scores the bow in the range
-           place on its own damage per delay, with no damage bonus, times the profile's ``ranged_factor``, and nothing else). With a table of procs
+           place on its shot, with no damage bonus: the bow's damage and the assumed arrow's (the profile's ``arrow_dmg``) over the timer of the swing, which is the delay over the haste and the stance's factor, less the part that the quiver cuts (``quiver_cut``), never under 7 tenths of a second, times the profile's ``ranged_factor``, and nothing else). With a table of procs
            (``evaluate(..., procs=...)``, :mod:`trioforge.model.procs`) each hand that swings adds ``DMG`` x the proc it counts / 600, with no haste factor
 =========  =============================================================================================
 
@@ -73,7 +73,7 @@ at 510 but the clamp, which the heroic points are outside of):
 * **ATK**: ``E_STR`` for the attack. **DEX**: ``E_DEX`` through the dexterity curve. **Sheet armor class**: ``E_AGI`` over 20. **Evasion**: ``E_AGI`` at 0.2222 a point (the Berserker stance's share applies), **and**
   the two terms the client adds for heroic AGI itself: ``heroic AGI / 10`` inside the Evasion sum (the stance drops it with the other agility term, so its share applies too, :data:`trioforge.model.items.HEROIC_AGI_EVASION`)
   and the item avoidance, **a whole number and never below 0**: ``min(max(heroic AGI, 0), 1000) x 300 / 1000`` in whole numbers (:func:`heroic_avoidance`, :data:`trioforge.model.items.HEROIC_AGI_AVOIDANCE`; the stance leaves it), which is 0 for a kit whose heroic AGI is below 0.
-* Nothing else: charisma has no heroic form, and no term that no weight scores reads a heroic point.
+* Nothing else: this model has no heroic form for charisma (the game shows its fifth as a heroic stat; here those points are plain charisma), and no term that no weight scores reads a heroic point.
 
 Every one of these is a piecewise-linear function of ``E`` that the program already lays out (the stamina curve is concave; the mana bands and the endurance curve have the ordering binary they always have), and ``E`` is a linear
 expression of the items (the capped stat plus the heroic points), so the program that values it gains no new kind of decision: the segments of its curves take ``E`` as their argument, the floor of the mean of the endurance is one
@@ -83,8 +83,8 @@ integer column, and where the wider reach of a stat covers a kink or lets two po
 values them, and the accuracy one is display only); the regeneration that heroic stats add and raise the cap of (heroic STA over 20 for hit-point regeneration, heroic WIS or INT over 25 for mana, the mean of four over 50 for
 endurance: a point or two of regeneration on a kit, valued at the small weights of the regeneration terms); the shield's cap term (heroic STR over 10 added to the softcap when a shield is in the off hand: a product
 of the shield and the kit, up to a few points of the cap, which only matters past the softcap); the mana of the classes of the trio that have no mana pool (the client's loop over the classes may add 10 times the heroic
-INT for each, up to twice as much again on a trio with one mana class); the client's other whole numbers: the average of the four stats of the endurance, which the client truncates before the curve (up to 1.25 points of the curve), and the Evasion's tenth of a point for heroic AGI, whose whole-number form is not read here; the stat that is never below 0 in the client is clamped here in every curve, but not in the average of the endurance and in the sheet's agility (a stat whose total is below zero, which no kit of real items has, counts there as the negative number it is, as the model always did); a fifth of the backstab damage that the client adds with the other fields (no term values it) and any fifth of other fields of the donor (AC, HP, mana, endurance, resists, charisma), which the
-rule does not count; choosing another item as the donor, or moving a donor; the Void resist.
+INT for each, up to twice as much again on a trio with one mana class); the client's other whole numbers: the average of the four stats of the endurance, which the client truncates before the curve (up to 1.25 points of the curve), and the Evasion's tenth of a point for heroic AGI, whose whole-number form is not read here; the stat that is never below 0 in the client is clamped here in every curve, but not in the average of the endurance and in the sheet's agility (a stat whose total is below zero, which no kit of real items has, counts there as the negative number it is, as the model always did); a fifth of the backstab damage that the client adds with the other fields (no term values it) and a fifth of the fields the rule does not name (attack, the regenerations: nobody has read them), which the
+rule does not count (the fifth of AC, HP, mana, endurance, charisma and the resists that it does name is in the item's stats and resists, and is valued like any other point of them); choosing another item as the donor, or moving a donor; the Void resist.
 
 The profile
 ===========
@@ -217,6 +217,7 @@ SHEET_AGI_DIV = 20  # ac.sheet.agi_div
 STANDARD_CAPS = {"regen": {"HP": 30, "MANA": 15, "END": 15}, "resist": 1000}  # regen.gear_caps, resist.cap
 HAND_PLACES = ("PRIMARY", "SECONDARY")
 _RANGE_PLACE = "RANGE"  # the place a bow stands in, scored under the ``ranged`` setup
+_SWING_FLOOR = Fraction(7)  # the timer of a swing is never under 0.7 seconds, 7 tenths, the unit of a delay (weapons.SWING_FLOOR: a test holds the two equal)
 _BOW_SKILL = "archery"  # the skill of a bow (weapons.BOW_SKILL, read without regard to case)
 
 _ZERO = Fraction(0)
@@ -729,7 +730,7 @@ def fallback_bonus(damage: Any, delay: Any, two_handed: bool, level: int) -> Fra
 
 
 def weapon_index(
-    weapon: WeaponVec, hand: str, setup: str | None, haste_assumed: Any, dw_factor: Any, ranged_factor: Any = 1, level: int = 50
+    weapon: WeaponVec, hand: str, setup: str | None, haste_assumed: Any, dw_factor: Any, ranged_factor: Any = 1, level: int = 50, *, arrow_dmg: Any = 0, quiver_cut: Any = 0, swing_factor: Any = 1
 ) -> Fraction:
     """One hand's damage index under a setup, the definition of :mod:`trioforge.model.weapons` written out again.
 
@@ -742,9 +743,11 @@ def weapon_index(
       secondary; ``dw`` takes a one-hander in either hand; ``1h-shield`` takes a one-hander in the primary hand (the
       secondary hand takes a shield, which has no weapon). The ``stick`` setup, and no setup (``None``), score no
       weapon damage at all. A weapon with no damage or no delay scores 0.
-    * The **range** place scores under the ``ranged`` setup alone, and only a bow (a weapon of the archery skill) in it: its own
-      ``dmg / delay x (1 + haste/100)`` times ``ranged_factor`` (the rule ``weapons.ranged_factor``), with no damage bonus (a bonus
-      is a main hand's, and nothing says archery gets it) and no arrow damage. Under ``ranged`` the two hands score nothing.
+    * The **range** place scores under the ``ranged`` setup alone, and only a bow (a weapon of the archery skill) in it: its shot,
+      ``(dmg + arrow_dmg) / max(delay x (1 - quiver_cut) / ((1 + haste/100) x swing_factor), 7)`` times ``ranged_factor`` (the rule ``weapons.ranged_factor``), with no damage bonus (a bonus
+      is a main hand's, and nothing says archery gets it). ``arrow_dmg`` is the damage of the assumed arrow (the rule ``archery.arrow``, counted at +0) and ``quiver_cut`` the part of the bow's delay that the quiver cuts
+      (``archery.quiver``: 3/20 for the Fleeting Quiver, which makes the shot worth 20/17 times as much unless the floor holds it), a part of the timer that the client's swing timer cuts after the haste cap; ``swing_factor`` is the factor of the stance (1 outside it), which the timer applies to a bow as to every weapon, before the cut and the floor of 7 tenths of a second; both are 0 for a profile that says nothing of them (the frozen level-50 world), which then scores the bow with no arrow and no cut, and under the stance and the
+      floor all the same (the correction of the timer is not gated). Under ``ranged`` the two hands score nothing.
     """
     if hand not in (*HAND_PLACES, _RANGE_PLACE):
         raise ValueError(f"a hand is PRIMARY, SECONDARY or RANGE, not {hand!r}")
@@ -765,8 +768,9 @@ def weapon_index(
     haste = 1 + fr(haste_assumed) / 100
     if hand == "SECONDARY":
         return fr(weapon.dmg) / weapon.delay * haste * fr(dw_factor)
-    if hand == _RANGE_PLACE:  # a bow's own damage per delay: no damage bonus (a main hand's), no arrow damage
-        return fr(weapon.dmg) / weapon.delay * haste * fr(ranged_factor)
+    if hand == _RANGE_PLACE:  # a bow's shot: its damage and the arrow's per delay, the quiver's factor on it; no damage bonus (a main hand's)
+        timer = fr(weapon.delay) * (1 - fr(quiver_cut)) / (haste * fr(swing_factor))
+        return (fr(weapon.dmg) + fr(arrow_dmg)) / max(timer, _SWING_FLOOR) * fr(ranged_factor)
     bonus = fr(weapon.bonus) if weapon.bonus else fallback_bonus(weapon.dmg, weapon.delay, weapon.two_handed, level)
     return (fr(weapon.dmg) + bonus) / weapon.delay * haste
 
@@ -821,6 +825,7 @@ class EvalProfile:
     ``iksar``; both ``"inside"`` by default, the client's), ``caps`` (``{"regen": {"HP", "MANA", "END"}, "resist": n}``), ``bands`` (the mana band curve,
     None for the rule default), ``dw_factor`` (the multiplier of the second hand under dual wield), ``ranged_factor`` (the
     multiplier of a bow in the range place under the ``ranged`` setup; 1 by default),
+    ``arrow_dmg`` and ``quiver_cut`` (the damage of the assumed arrow, added to the bow's, and the part of the bow's delay that the quiver cuts, which makes the shot worth ``1 / (1 - quiver_cut)`` times as much; 0 by default),
     ``haste_bonus`` (the flat haste of Unbound Alacrity, added to the buff haste; 0 by default) and ``stance`` (None, or ``{"swing_factor", "agi_share"}``: the Berserker stance,
     whose factor multiplies the swing of the two hands after the haste cap, and whose share of AGI is what counts of it in the sheet armor class and the evasion) and ``reincarnations`` (how many
     times the player has reincarnated a full trio at level 50: 0 by default, the hard stat cap of 510; see :mod:`trioforge.model.reincarnation`, and :func:`stat_cap_at` for what it does to the cap).
@@ -848,6 +853,9 @@ class EvalProfile:
     ranged_factor: Any = 1
     stance: Mapping[str, Any] | None = None
     reincarnations: int = 0
+    arrow_dmg: Any = 0
+    quiver_cut: Any = 0
+    reincarnations_55: int = 0
 
     def __post_init__(self) -> None:
         def put(name: str, value: Any) -> None:
@@ -875,8 +883,10 @@ class EvalProfile:
         put("softcap", (_non_negative("softcap", cap), fr(rate)))
         if not 0 <= self.softcap[1] <= 1:
             raise ValueError(f"the rate past the softcap must be from 0 to 1, not {rate!r}")
-        for name in ("cs_pct", "pe_pct", "defense_cap", "iksar_ac", "dw_factor", "haste_bonus", "ranged_factor"):
+        for name in ("cs_pct", "pe_pct", "defense_cap", "iksar_ac", "dw_factor", "haste_bonus", "ranged_factor", "arrow_dmg", "quiver_cut"):
             put(name, _non_negative(name, getattr(self, name)))
+        if not self.quiver_cut < 1:
+            raise ValueError(f"quiver_cut must be under 1, the whole delay of the bow, not {self.quiver_cut!r}")
         if self.stance is not None:
             stance = self.stance
             if not isinstance(stance, Mapping) or set(stance) != {"swing_factor", "agi_share"}:
@@ -885,7 +895,9 @@ class EvalProfile:
             if not swing > 0 or not 0 <= share <= 1:
                 raise ValueError(f"stance is a swing_factor above 0 and an agi_share from 0 to 1, not {dict(stance)!r}")
             put("stance", {"swing_factor": swing, "agi_share": share})
-        put("reincarnations", reincarnation_module.check_count(self.reincarnations))
+        put("reincarnations", reincarnation_module.check_plain_count(self.reincarnations))  # (the two fields are plain whole numbers, so that a replace of either takes effect)
+        put("reincarnations_55", reincarnation_module.check_plain_count(self.reincarnations_55))
+        put("reincarnation_count", reincarnation_module.count_of(self.reincarnations, self.reincarnations_55))  # (what the formulas read: built from the two, never given)
         if self.monk is not None and not {"softcap_stones", "hardcap_stones"} <= set(self.monk):
             raise ValueError("a monk curve names softcap_stones and hardcap_stones")
         if set(self.placement) != {"monk", "iksar"} or any(v not in PLACEMENTS for v in self.placement.values()):
@@ -1010,7 +1022,7 @@ def check_legacy(p: EvalProfile, legacy: LegacyTerms) -> None:
         raise TypeError(f"legacy must be a LegacyTerms, not {type(legacy).__name__}")
     if p.monk is not None or p.iksar_ac:
         raise ValueError("the legacy terms carry no Monk or Iksar armor class bonus: the profile must have none")
-    if p.reincarnations:
+    if p.reincarnation_count:
         raise ValueError("the legacy terms have explicit stat curves of their own: the profile must have no reincarnations")
 
 
@@ -1100,7 +1112,7 @@ def evaluate(
     total = {stat: p.naked[stat] + b.get(stat, 0) + gear.get(stat, 0) for stat in ATTRIBUTES}
     parts = dict.fromkeys(PART_NAMES, _ZERO)
 
-    n = p.reincarnations
+    n = p.reincarnation_count
     if legacy is None:
         hp = _hp(p.pools["HP"], total["STA"], gear.get("HP", 0), b.get("HP", 0), 0, n, heroic.get("STA", 0))
         mana = _mana(p.pools["MANA"], total["WIS"], total["INT"], gear.get("MANA", 0), b.get("MANA", 0), p.bands, n, heroic)
@@ -1175,9 +1187,9 @@ def evaluate(
     swinging: dict[str, ItemVec] = {}
     for place, entry in hands.items():
         if entry.weapon is not None:
-            index = weapon_index(entry.weapon, place, setup, haste_assumed, p.dw_factor, p.ranged_factor, p.level)
+            index = weapon_index(entry.weapon, place, setup, haste_assumed, p.dw_factor, p.ranged_factor, p.level, arrow_dmg=p.arrow_dmg, quiver_cut=p.quiver_cut, swing_factor=swing)
             if place in HAND_PLACES:
-                index *= swing  # (the stance's factor: after the haste, on the hands that swing and not on a bow)
+                index *= swing  # (the stance's factor: after the haste, on the hands that swing; a bow's timer takes it itself, before the quiver's cut and the floor)
             parts["WEAPON"] += w.get("DMG", 0) * index
             if index and place in HAND_PLACES:
                 swinging[place] = entry  # (a hand that swings: a weapon in an Any place, or under the stick or the bow, scores no index and carries no proc)
@@ -1227,7 +1239,9 @@ def evaluate_truthful(
         return first
     if legacy is not None:
         return evaluate(profile, kit, buffs, setup=setup, haste_assumed=counted, legacy=legacy)
-    # nothing but the weapon part depends on the assumed haste, and each weapon's index is its value at 0 haste times 1 + haste / 100
+    if setup == "ranged":  # a bow's timer meets the floor of 0.7 seconds at a haste that depends on the bow, so its index is not its value at 0 haste times 1 + haste / 100: the kit is evaluated at the haste it counts
+        return evaluate(profile, kit, buffs, setup=setup, haste_assumed=counted, procs=procs)
+    # nothing but the weapon part depends on the assumed haste, and each weapon's index (a hand's: a bow's is no such thing, see above) is its value at 0 haste times 1 + haste / 100
     # (the same rational numbers as a second evaluation at the counted haste, to the last bit: tests hold that), so the kit is not evaluated twice
     weapon = first.parts["WEAPON"]
     proc_part = first.totals["procs"]["part"] if "procs" in first.totals else _ZERO

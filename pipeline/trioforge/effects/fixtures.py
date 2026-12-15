@@ -3,7 +3,7 @@
 ``python -m trioforge.effects.fixtures --root <root> [--catalog <catalog>] [--out fixtures/effects/plan-parity.json] [--check]`` makes ``fixtures/effects/plan-parity.json`` from the catalog and the spell text and
 rules of ``<root>`` (a folder laid out like the checkout: ``fixtures/frozen-level-50``, which the committed file is made from, with its own catalog). There is no default root: a bare run would read the checkout, and the
 checkout's rules are for the level of the day, where the committed file is the frozen level-50 world's. For a sample of trios and every role they are offered, several kits of real catalog items (seeded, so the file is the same every time) at several tiers,
-each with the plan that :func:`trioforge.effects.plan.plan_kit` makes of it. The JavaScript test (``tests-js/exalt-plan.test.mjs``) runs the browser's matcher on every case and
+each with the plan that :func:`trioforge.effects.plan.plan_kit` makes of it under a weapon setup of its own (the five setups in turn). The JavaScript test (``tests-js/exalt-plan.test.mjs``) runs the browser's matcher on every case and
 requires the same rows, in the same order, and the same no-room list.
 
 The file holds exactly what the browser has when it re-matches a plan, in the shapes the site publishes::
@@ -11,11 +11,12 @@ The file holds exactly what the browser has when it re-matches a plan, in the sh
     {"version": 1, "constants": {...},                           # what the matcher must have as constants (the browser's copies are held to these)
      "effects": [{"id", "k", "c", "d": [[donor key, access], ...]}, ...],   # the rows of effects.json the plans read
      "mass": {class: 0..1},                                     # effects.json "mass"
-     "items": {key: {"classes", "slots", "weapon"?: {"skill"}, "tier_rule"}},   # the records of the item table (items.json) of every host and donor
+     "items": {key: {"classes", "slots", "weapon"?: {"skill", "dmg", "delay"}, "item_type"?, "tier_rule"}},   # the records of the item table (items.json) of every host and donor
      "lists": {"trio/role": {"classes", "role", "options": {kind: [row]}}},     # the exalt.json rows of a role (the lists, which do not depend on the kit)
-     "cases": [{"lists": "trio/role", "tier": int, "kit": [key or null for each of the 22 places, in kit order], "plan": [row], "noroom": [row]}]}
+     "cases": [{"lists": "trio/role", "tier": int, "setup": str, "kit": [key or null for each of the 22 places, in kit order], "plan": [row], "noroom": [row]}],
+     "swings": [[skill, dmg, delay, place, setup or null, whether the kit evaluator counts a weapon proc there]]}   # the rule of plan.swings, as formulas.weapon_index answers it
 
-so a case is "options + kit + hosts -> expected rows". Nothing here is read by the site: it is a test input, written by the code that makes the plans.
+so a case is "options + kit + setup + hosts -> expected rows". Nothing here is read by the site: it is a test input, written by the code that makes the plans.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ import sys
 from collections.abc import Sequence
 from itertools import combinations
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from trioforge import rules as rules_module
@@ -35,9 +37,12 @@ from trioforge.data.jsonio import render
 from trioforge.effects import files, judgment, plan
 from trioforge.effects import layer as layer_module
 from trioforge.effects import spells as sp
+from trioforge.model import formulas
+from trioforge.model import items as model_items
 from trioforge.model.roles import MELEE_CLASSES, roles_for
+from trioforge.model.weapons import SETUPS
 
-__all__ = ["PLACES", "SITE_EFFECTS", "VERSION", "build_fixture", "built_from_root", "main", "plan_fixture_text", "site_built", "site_catalog", "write_site_fixture"]
+__all__ = ["PLACES", "SITE_EFFECTS", "VERSION", "build_fixture", "built_from_root", "main", "plan_fixture_text", "site_built", "site_catalog", "swing_table", "write_site_fixture"]
 
 VERSION = 1
 REPO = Path(__file__).resolve().parents[3]
@@ -49,6 +54,9 @@ PLACES = (
 SEED = 20261024
 TIERS = (4, 4, 3, 2, 1, 0, 7)  # the tiers the kits are made for (4 is the default view's)
 KITS_PER_ROLE = 2
+#: the weapons and the places the table of ``swings`` asks the evaluator about: (skill, damage, delay) of a one-hander, a two-hander, a bow, a thrown weapon, a fist weapon, a weapon with no skill, and one with no damage and one with no delay
+SWING_WEAPONS = (("1H Slashing", 10, 20), ("2H Blunt", 20, 30), ("Archery", 10, 30), ("Throwing", 5, 10), ("Hand to Hand", 8, 15), (None, 10, 20), ("1H Blunt", 0, 20), ("1H Blunt", 10, 0))
+SWING_PLACES = ("PRIMARY", "SECONDARY", "RANGE", "ANY1", "NECK")
 EVERY = 31  # one trio in this many of the 560, plus the trios named below
 NAMED = ("pal-mnk-ber", "clr-shd-shm", "wiz-mag-enc", "shd-brd-mag", "war-rog-rng", "bst-enc-shm")
 
@@ -98,7 +106,21 @@ def built_from_root(catalog: dict[str, Any], root: str | Path, label: str) -> fi
     base = Path(root)
     rules = rules_module.load(base / "rules" / "rules.json")
     j = judgment.Judgment.from_rules(rules)
-    return files.build(catalog, sp.SpellBook.load(base / "derived" / "client" / "effect-spells.json", learn_cap=j.learn_cap), j, label)
+    return files.build(catalog, sp.SpellBook.load(base / "derived" / "client" / "effect-spells.json", learn_cap=j.learn_cap, expansions=rules_module.spell_expansions(rules)), j, label)
+
+
+def swing_table(level: int) -> list[list[Any]]:
+    """What the kit evaluator says of a weapon in a place under a setup: ``[skill, dmg, delay, place, setup, counted]`` for each of :data:`SWING_WEAPONS`, :data:`SWING_PLACES` and every setup (and none).
+    ``counted`` is the evaluator's own rule (:func:`trioforge.model.formulas.evaluate`): a hand whose :func:`trioforge.model.formulas.weapon_index` is not zero swings and carries a proc, and no other place does
+    (``level`` is the level of the root's rules, which the index is asked at: whether it is zero does not depend on it)."""
+    table: list[list[Any]] = []
+    for skill, dmg, delay in SWING_WEAPONS:
+        vec = SimpleNamespace(skill=skill, dmg=dmg, delay=delay, bonus=None, two_handed=model_items._two_handed(skill))  # noqa: SLF001 (what the index reads of a weapon vector: no vector is made here)
+        for place in SWING_PLACES:
+            for setup in (None, *SETUPS):
+                counted = place in ("PRIMARY", "SECONDARY") and formulas.weapon_index(vec, place, setup, 0, 1, level=level) != 0
+                table.append([skill, dmg, delay, place, setup, counted])
+    return table
 
 
 def build_fixture(catalog: dict[str, Any], built: files.Built) -> dict[str, Any]:
@@ -121,10 +143,11 @@ def build_fixture(catalog: dict[str, Any], built: files.Built) -> dict[str, Any]
                     used_effects.add(row["e"])
             for number in range(KITS_PER_ROLE):
                 tier = TIERS[(len(cases) + number) % len(TIERS)]
+                setup = SETUPS[(len(cases) + number) % len(SETUPS)]  # (not drawn: the kits are the ones the seed makes, whatever the setups are)
                 kit = random_kit(rng, built.items, classes)
-                placed = plan.plan_kit(options, kit, built.items, built.ctx, classes, role, tier)
+                placed = plan.plan_kit(options, kit, built.items, built.ctx, classes, role, tier, setup)
                 filled = dict(kit)
-                cases.append({"lists": f"{slug}/{role}", "tier": tier, "kit": [filled.get(place) for place in PLACES], "plan": placed["rows"], "noroom": placed["noroom"]})
+                cases.append({"lists": f"{slug}/{role}", "tier": tier, "setup": setup, "kit": [filled.get(place) for place in PLACES], "plan": placed["rows"], "noroom": placed["noroom"]})
                 used_items.update(key for _, key in kit)
     effects = [{"id": row["id"], "k": row["k"], "c": row["c"], "d": row["d"]} for eid, row in sorted(shared.items()) if eid in used_effects]
     for row in effects:
@@ -133,9 +156,11 @@ def build_fixture(catalog: dict[str, Any], built: files.Built) -> dict[str, Any]
     for key in sorted(used_items):
         item = by_key[key]
         record: dict[str, Any] = {"classes": item["classes"], "slots": item["slots"], "tier_rule": item.get("tier_rule")}
-        skill = (item.get("weapon") or {}).get("skill")
-        if skill:
-            record["weapon"] = {"skill": skill}
+        weapon = item.get("weapon")
+        if weapon:
+            record["weapon"] = {"skill": weapon.get("skill"), "dmg": weapon.get("dmg"), "delay": weapon.get("delay")}
+        if item.get("item_type"):
+            record["item_type"] = item["item_type"]
         items[key] = record
     return {
         "version": VERSION,
@@ -145,19 +170,22 @@ def build_fixture(catalog: dict[str, Any], built: files.Built) -> dict[str, Any]
             "kinds": list(plan.KINDS),
             "reasons": list(plan.REASONS),
             "places": list(PLACES),
+            "place_slots": plan.PLACE_SLOT,
+            "setups": list(SETUPS),
         },
         "effects": effects,
         "mass": {c: round(m, 4) for c, m in built.ctx.mass.items()},
         "items": items,
         "lists": lists,
         "cases": cases,
+        "swings": swing_table(built.j.level),
     }
 
 
 def plan_fixture_text(catalog: dict[str, Any], built: files.Built) -> str:
     """The text of the fixture file: one effect, item, list and case to a line, so a change shows as a changed line."""
     document = build_fixture(catalog, built)
-    text = render(document, per_line=("effects", "items", "lists", "cases"))
+    text = render(document, per_line=("effects", "items", "lists", "cases", "swings"))
     json.loads(text)  # (strict JSON, or this is a bug here)
     return text
 
@@ -207,7 +235,7 @@ def site_catalog(items_doc: dict[str, Any]) -> dict[str, Any]:
         key = record.get("key") or f"w{record['id']}"
         how, effects = SITE_EFFECTS.get(key, ("drop", []))
         items.append({
-            "key": key, "name": record["name"], "classes": record.get("classes", ["ALL"]), "slots": record["slots"], "weapon": record.get("weapon"),
+            "key": key, "name": record["name"], "classes": record.get("classes", ["ALL"]), "slots": record["slots"], "weapon": record.get("weapon"), "item_type": record.get("item_type"),
             "tier_rule": record["tier_rule"], "evidence": {"level": "wiki"}, "effects": [{"kind": k, "name": n, "raw": raw} for k, n, raw in effects],
             "sources": _SOURCES[how],
         })  # fmt: skip

@@ -55,14 +55,16 @@ describe("the damage index", () => {
   const sword = readItem(gear("it-sword", ["PRIMARY", "SECONDARY"], { weapon: oneHand(20, 30) }), 0);
   const axe = readItem(gear("it-axe", ["PRIMARY"], { weapon: twoHand(30, 40) }), 0);
   const arrows = readItem(gear("it-bow", ["RANGE"], { weapon: { skill: "Archery", dmg: 20, delay: 40, bonus: null, two_handed: false } }), 0);
-  it("multiplies a hand that swings and not the range place", () => {
+  it("multiplies a hand that swings and divides the timer of a bow's shot, which the floor of 0.7 seconds holds", () => {
     for (const [item, hand, setup] of [[sword, "PRIMARY", "1h-shield"], [sword, "PRIMARY", "dw"], [sword, "SECONDARY", "dw"], [axe, "PRIMARY", "2h"]]) {
       const plain = damageIndex(item, hand, setup, 50, q(69, 100));
       expect(plain.sign()).toBe(1);
       expect(damageIndex(item, hand, setup, 50, q(69, 100), q(1), FACTOR).equals(plain.mul(FACTOR))).toBe(true);
     }
     const shot = damageIndex(arrows, "RANGE", "ranged", 50, q(1), q(3, 4));
-    expect(damageIndex(arrows, "RANGE", "ranged", 50, q(1), q(3, 4), FACTOR).equals(shot)).toBe(true);
+    expect(damageIndex(arrows, "RANGE", "ranged", 50, q(1), q(3, 4), FACTOR).equals(shot.mul(FACTOR))).toBe(true); // (the client's timer applies the stance to a bow: 40 / (3/2 x 2.1) is 12.7 tenths, above the floor)
+    const quick = readItem(gear("it-quick", ["RANGE"], { weapon: { skill: "Archery", dmg: 20, delay: 10, bonus: null, two_handed: false } }), 0);
+    expect(damageIndex(quick, "RANGE", "ranged", 50, q(1), q(1), FACTOR).equals(q(20, 7))).toBe(true); // (10 / (3/2 x 2.1) is 3.2 tenths: the floor holds the timer at 7)
     expect(damageIndex(sword, "PRIMARY", "stick", 50, q(1), q(1), FACTOR).sign()).toBe(0);
   });
 });
@@ -94,10 +96,10 @@ describe("the evaluator", () => {
     expect(run(more(plainProfile)).parts.AC.equals(run(plainProfile).parts.AC)).toBe(false);
     expect(run(more(stancedProfile)).parts.AC.equals(run(stancedProfile).parts.AC)).toBe(true);
   });
-  it("does not multiply a bow", () => {
+  it("speeds up a bow's shot as it does the hands", () => {
     const bow = gear("it-bow", ["RANGE"], { weapon: { skill: "Archery", dmg: 40, delay: 60, bonus: null, two_handed: false } });
     const shot = (profile) => evaluate(profile, kit([RANGE, bow]), null, { setup: "ranged", hasteAssumed: 0, monkBins }).breakdown.parts.WEAPON;
-    expect(shot(stancedProfile).equals(shot(plainProfile))).toBe(true);
+    expect(shot(stancedProfile).equals(shot(plainProfile).mul(FACTOR))).toBe(true); // (a timer of 28.6 tenths: above the floor)
   });
   it("reads a profile written without a stance as one with none", () => {
     const { stance, ...without } = plainProfile;

@@ -58,7 +58,9 @@ The template's parameters read here are ``itemname``, ``statsblock``, ``notes``,
   are known zones zones. Some lines are notes, not zones: ``None``, ``N O T _ C L A S S I C``,
   ``Located in the following locations:`` are skipped, ``ITEM REMOVED FROM GAME`` skips the line and
   adds the page flag ``removed_note``, and a line that is only a parenthesis, ``(ToV East mobs)``,
-  becomes an entry of the ``notes`` list of the zone (or zones) before it;
+  becomes an entry of the ``notes`` list of the zone (or zones) before it. Two bullets under a zone are notes and no creature: "No longer drops" (:data:`_DEAD_BULLET`) makes the source of its
+  zone dead, so the zone is left out of the drops, and the item gets the page flag ``removed_note`` when no other source is left (no drop, vendor, quest, crafting or foraging); and "Not confirmed as
+  being in game ..." (:data:`_UNCONFIRMED_BULLET`) is kept as a note of the zone and gives the page flag ``unconfirmed_note``, whatever creature stands beside it;
 * ``soldby``: ``{{ItemWhereRow | zone | vendor | | coordinates}}`` rows (also ``ItemWhereRowVel``;
   every vendor and every zone of a row is kept), or lines laid out like ``dropsfrom``. Each entry is
   ``{"zone", "npc"}``;
@@ -80,7 +82,9 @@ If a source parameter is absent or blank, the page section of the same meaning i
 ``<nowiki>``) give ``ParsedPage.page_flags``, sorted: ``{{Delete}}`` is ``wiki_banner_delete``,
 ``{{:Does Not Exist}}`` is ``wiki_banner_does_not_exist``, ``{{DNE}}`` is ``wiki_banner_dne`` and
 ``{{revamped}}`` is ``wiki_banner_revamped``; the drop-list note ``ITEM REMOVED FROM GAME`` gives
-``removed_note``. The normalizer turns them into item flags and the evidence ladder reads those.
+``removed_note``, and so does a ``notes`` parameter that begins with "Not dropping in Everquest Legends" (also
+"EverQuest Legends" and "EQ Legends", in any case; a note that has the words later on, or that is about
+something else, does not). The normalizer turns them into item flags and the evidence ladder reads those.
 Categories are the ``[[Category:...]]`` links wherever they stand, inside a template's parameters too
 (some pages end the template after their categories), and never in a comment or ``<nowiki>``.
 
@@ -167,9 +171,10 @@ class ParsedPage:
     lucy_img_id: int | None
     focus_effects: list[str] = field(default_factory=list)
     warnings: list[dict] = field(default_factory=list)  # {"code": str, "field": str}
-    page_flags: list[str] = field(default_factory=list)  # wiki_banner_* and removed_note, sorted
+    page_flags: list[str] = field(default_factory=list)  # wiki_banner_* and removed_note (drop-list or notes note), sorted
     foraged: list[str] = field(default_factory=list)  # zones the item can be foraged in
     quest_labels: list[dict] = field(default_factory=list)  # {"title": link target, "label": the link's own text}
+    no_upgrade: bool = False  # the page says the item cannot be upgraded with motes (the sentence of the ``notes`` parameter: see :func:`_says_no_upgrade`)
 
 
 # ---- small text helpers --------------------------------------------------------------------
@@ -569,12 +574,23 @@ def _zone_names(content: str) -> tuple[list[str], bool]:
     return zones, removed
 
 
-def _parse_drops(wikitext: str) -> tuple[list[dict], bool]:
-    """The drop zones with their NPCs, and whether the list says the item was removed from the game."""
+# A bullet under a drop zone that is a note and no creature. "No longer drops." says the zone is no source any more; "Not confirmed as being in game as of ..." says that nobody has confirmed the item
+# (neither is a name, and a creature may stand beside either). Matched at the start of the text of the bullet, in any case.
+_DEAD_BULLET = re.compile(r"\W*no\s+longer\s+drops?\b", re.IGNORECASE | re.ASCII)
+_UNCONFIRMED_BULLET = re.compile(r"\W*not\s+confirmed\s+as\s+being\s+in\s+(?:the\s+)?game\b", re.IGNORECASE | re.ASCII)
+
+
+def _parse_drops(wikitext: str) -> tuple[list[dict], bool, bool, bool]:
+    """The drop zones with their NPCs, whether the list says the item was removed from the game, whether a bullet says that a zone no longer drops it (the zone is then not in the list) and whether a
+    bullet says that the item is not confirmed as being in the game (the bullet is a note of the zone, no creature)."""
     lines, _ = _source_lines(wikitext)
     drops: list[dict] = []
     current: list[dict] = []  # the entries of the last zone line: its NPCs belong to every one of them
+    dead: set[int] = set()  # (the entries of zones that a bullet says no longer drop the item)
+    emptied: set[int] = set()  # (the entries whose last creature a note says no longer drops it: they are dead unless a creature is listed after the note)
+    unconfirmed = False
     removed = False
+    seen: list[tuple[int, list[str]]] = []  # (the creature bullets of the zone so far that a note has not taken off the list, each with its depth: a note is about the last of them)
     for depth, content in lines:
         note = _NOTE_ONLY.fullmatch(content)
         if note:  # "(ToV East mobs)": a note on the zone or zones before it
@@ -589,7 +605,24 @@ def _parse_drops(wikitext: str) -> tuple[list[dict], bool]:
             if zones:
                 current = [{"zone": zone, "npcs": []} for zone in zones]
                 drops.extend(current)
+                seen = []  # (the creatures of the zone before are no creatures of this one)
         else:
+            text = plain_text(content).strip()
+            if _DEAD_BULLET.match(text):
+                about = seen.pop()[1] if seen else []  # one rule at every depth: a note is about the creature just before it that is still listed (and that is then forgotten), and about the zone when none stands before it in the zone
+                if about:  # the creature leaves the zone, and the zone leaves the drops only when it was the only one
+                    for entry in current:
+                        entry["npcs"] = [name for name in entry["npcs"] if name not in about]
+                        if not entry["npcs"]:
+                            emptied.add(id(entry))  # (the zone goes with the creature only if no creature is listed after it)
+                else:
+                    dead.update(id(entry) for entry in current)
+                continue
+            if _UNCONFIRMED_BULLET.match(text):
+                unconfirmed = True
+                for entry in current:
+                    entry.setdefault("notes", []).append(text)
+                continue
             npcs = _names(content)
             if not npcs:
                 continue
@@ -598,11 +631,14 @@ def _parse_drops(wikitext: str) -> tuple[list[dict], bool]:
                 drops.extend(current)
             for entry in current:
                 entry["npcs"].extend(npcs)
-    for drop in drops:
+            seen.append((depth, list(npcs)))
+    dead |= {id(drop) for drop in drops if id(drop) in emptied and not drop["npcs"]}
+    live = [drop for drop in drops if id(drop) not in dead]
+    for drop in live:
         drop["npcs"] = _unique(drop["npcs"])
         if "notes" in drop:
             drop["notes"] = _unique(drop["notes"])[:MAX_NOTES]
-    return drops, removed
+    return live, removed, bool(dead), unconfirmed
 
 
 def _parse_sold_by(wikitext: str) -> list[dict]:
@@ -1056,6 +1092,41 @@ def _notes_lore(notes: Any) -> str | None:
     return None
 
 
+# The note that says an item does not drop in EverQuest Legends ("Not dropping in Everquest Legends as of 28 August 2026"). It
+# counts only when the notes begin with it (after space, a comment, a template, light markup, a bullet, a line break or a bracket),
+# so a note that has the words later on, or that begins with the name of the game in another sense ("EQ Legends: this can be
+# obtained by ..."), says nothing about the drop.
+_NOT_DROPPING_NOTE = re.compile(r"(?:<br\s*/?>|[\W_])*not\s+dropping\s+in\s+(?:ever\s?quest|eq)\s+legends\b(?=(?:(?!\?)[\W_])*(?:$|as\s+of\b(?![^.!\n]*\?)))")  # (the note ends, or goes on with a date that no question mark follows: "until the launch", "?" and "beta" are not it)
+_STRUCK_OUT = re.compile(r"<(s|strike|del)\b[^>]*>.*?</\1\s*>", re.IGNORECASE | re.DOTALL)  # (a note that the page has struck out is taken back)
+
+
+def _says_not_dropping(notes: Any) -> bool:
+    """True if the ``notes`` parameter begins with the note that the item does not drop in EverQuest Legends, in any case and
+    spacing; the text is read as :func:`plain_text` gives it, so a template, a comment and the quotes of bold and italic are not in it
+    (the lore template is not part of the note: what it holds is the item's story)."""
+    return _NOT_DROPPING_NOTE.match(_ascii_lower(plain_text(_STRUCK_OUT.sub("", str(notes))))) is not None
+
+
+# The sentence of the ``notes`` parameter of an item that cannot be upgraded with motes ("Item cannot be upgraded with motes", with or without a full stop at the end).
+_SENTENCE_BREAK = "\u00b6"  # (stands for a line of the notes in the text that is read: a line break, or a newline of the source)
+_NO_UPGRADE_SENTENCE = re.compile(
+    r"\b(?:can\s?not|cannot)[\s\u00b6]+(?:be[\s\u00b6]+upgraded[\s\u00b6]+with[\s\u00b6]+motes\b(?![\s\u00b6]+(?:past|beyond|above|over|higher|after|until)\b)"
+    r"|add[\s\u00b6]+motes(?:[\s\u00b6]+to[\s\u00b6]+level(?:[\s\u00b6]+1\b)?)?(?=[\s\u00b6]*(?:[.!,;:)\]\u00b6]|$)))",
+    re.IGNORECASE | re.ASCII,
+)  # (the two wordings of the pages: "Item cannot be upgraded with motes" and "Cannot add motes", a sentence of its own, or "Cannot add motes to level" with nothing after it: "to level 5" names a level and "past +4" a limit, and there is an upgrade up to it)
+
+
+_BR_TAG = re.compile(r"<br\b[^>]{0,200}>", re.IGNORECASE | re.ASCII)  # (the same tag as _LINE_BREAK reads, without the raw newlines: a sentence of the notes may run over a newline)
+
+
+def _says_no_upgrade(notes: Any) -> bool:
+    """Whether the ``notes`` parameter says that the item cannot be upgraded with motes: the sentence in the text of the notes (what the page struck out is taken back), whatever markup or template stands beside it.
+    The text is the plain text first (a comment or a template that holds a line break is still one), and the lines are marked in it, a line of the notes (a break, or a newline of the source) ending a sentence.
+    Only the notes are read, and no other part of the page."""
+    marked = _BR_TAG.sub(_SENTENCE_BREAK, _STRUCK_OUT.sub("", str(notes))).replace(chr(10), _SENTENCE_BREAK)
+    return _NO_UPGRADE_SENTENCE.search(plain_text(marked)) is not None
+
+
 _BANNERS = {
     "delete": "wiki_banner_delete",
     "does not exist": "wiki_banner_does_not_exist",
@@ -1163,9 +1234,11 @@ def _parse_page(page: dict) -> ParsedPage | Skip:
     crafting_keys = sorted(key for key in params if "craft" in key)
     crafting_text = "\n".join(str(params[key]) for key in crafting_keys if not _blank(params[key]))
     categories = _categories(code)
-    drops, removed_note = _parse_drops(source("dropsfrom"))
+    drops, removed_note, dead_drops, unconfirmed = _parse_drops(source("dropsfrom"))
     quests, quest_labels = _parse_quests(source("relatedquests"))
-    page_flags = sorted({*_banner_flags(code), *(["removed_note"] if removed_note else [])})
+    sold_by, crafted, foraged = _parse_sold_by(source("soldby")), _parse_crafted(crafting_text or sections.get("crafted", "")), _parse_foraged(source("foraged"))
+    removed_note = removed_note or ("notes" in params and _says_not_dropping(params["notes"])) or (dead_drops and not (drops or sold_by or quests or crafted or foraged))
+    page_flags = sorted({*_banner_flags(code), *(["removed_note"] if removed_note else []), *(["unconfirmed_note"] if unconfirmed else [])})
     return ParsedPage(
         pageid=pageid,
         revid=page.get("revid"),
@@ -1174,15 +1247,16 @@ def _parse_page(page: dict) -> ParsedPage | Skip:
         statsblock_lines=lines,
         notes_lore=_notes_lore(params["notes"]) if "notes" in params else None,
         drops=drops,
-        sold_by=_parse_sold_by(source("soldby")),
+        sold_by=sold_by,
         quests=quests,
-        crafted=_parse_crafted(crafting_text or sections.get("crafted", "")),
+        crafted=crafted,
         categories=categories,
         era_tags=_era_tags(code, categories),
         lucy_img_id=lucy,
         focus_effects=_parse_name_list(source("focuseffect")) if "focuseffect" in params else [],
         warnings=warnings,
         page_flags=page_flags,
-        foraged=_parse_foraged(source("foraged")),
+        foraged=foraged,
         quest_labels=quest_labels,
+        no_upgrade=_says_no_upgrade(params["notes"]) if "notes" in params else False,
     )

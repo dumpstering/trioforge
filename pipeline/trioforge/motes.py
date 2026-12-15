@@ -18,6 +18,8 @@ made with, all held fixed). A step takes the run with the highest rate; of equal
 is not eligible. In this model a one-tier raise never lowers the value (every stat of an item only rises with its tier and its weight only falls, and the value falls with neither a
 stat nor a lighter kit), so every gain is at least nothing; the definition says "more than nothing" all the same, and a loss on the way to a gain is passed over.
 
+**An item that cannot be upgraded** (``ItemVec.no_upgrade``, the catalog's tier rule ``never``) is never raised: it has no mote to spend and is not counted in ``left``, whatever tier the kit is at, and no step names it.
+
 **The end.** The order ends when every item is at +10 or higher (``"top"``: there is nothing to spend a mote on; an empty kit ends so too), when the motes asked for are spent or no eligible run fits
 in what is left (``"motes"``: ``next_run`` is the length of the run that did not fit, or ``None`` when the limit was reached), or when no item has a run (``"no-gain"``: a stat past its
 cap, a haste that cannot pass the best worn one: nothing that is left gains anything, at any length). ``left`` is how many more motes could still be spent (the tiers left under +10 over
@@ -149,7 +151,7 @@ def mote_order(
     spent = 0
     next_run: int | None = None
     while True:
-        left = sum(max(0, MOTE_TOP - item.tier) for item in slots if item is not None)  # (an item above +10, which a Fragment raised, has no mote to spend)
+        left = sum(max(0, MOTE_TOP - item.tier) for item in slots if item is not None and not item.no_upgrade)  # (an item above +10, which a Fragment raised, has no mote to spend, and nor has one that cannot be upgraded)
         if left == 0:
             ending = "top"
             break
@@ -160,7 +162,7 @@ def mote_order(
         best: tuple[Fraction, int, int, ItemVec, fm.Breakdown] | None = None  # (gain, k, place, raised, result) of the best run that fits
         shortest: int | None = None  # the fewest motes of any run, fitting or not
         for place, item in enumerate(slots):
-            if item is None or item.tier >= MOTE_TOP:
+            if item is None or item.tier >= MOTE_TOP or item.no_upgrade:
                 continue
             for k in range(1, MOTE_TOP - item.tier + 1):
                 raised = at_tier(records[item.key], item.tier + k, rules, weapon_pct=weapon_pct)

@@ -28,7 +28,7 @@ The model
   module's damage index at the program's assumed haste (a constant, see ``BuildOptions.haste_assumed``; the truthful solve of
   :mod:`trioforge.solver.haste` builds a program for each haste a kit can count, with the row ``haste.floor``): the bonus
   is the primary hand's, the off hand of ``dw`` takes the dual-wield factor, the ``stick`` setup scores none, and the ``ranged`` setup
-  scores the bow in RANGE on its own damage per delay (no bonus: that is a main hand's) times the profile's ``ranged_factor`` and nothing else.
+  scores the bow in RANGE on its shot (no bonus: that is a main hand's): its damage and the profile's ``arrow_dmg`` per delay, over one minus the profile's ``quiver_cut`` (the part of the delay the quiver cuts), times the profile's ``ranged_factor``, and nothing else.
   With ``BuildOptions.procs`` the hands that swing add the proc they count (``_term_procs``, :mod:`trioforge.model.procs`): ``DMG x value / 600`` with no haste factor, a constant on the
   column of a hand item (its own proc below the tier where procs can be moved, the best proc it can host at and above it) except in ``dw`` at and above that tier, where the two hands
   couple through the copies of a Lore proc and the program has one binary for each proc a hand can host, with the rows ``proc.one``, ``proc.host`` and ``proc.copies``.
@@ -630,7 +630,7 @@ class LevelPrograms:
             for col, hand, item in builder._weapon_cols:
                 index_of = wp.damage_index_exact(
                     item, hand, builder.setup or "stick", level, dw_factor=builder.p.dw_factor, ranged_factor=builder.p.ranged_factor,
-                    swing_factor=wp.swing_factor_of(builder.p), level=builder.p.level,
+                    swing_factor=wp.swing_factor_of(builder.p), level=builder.p.level, arrow_dmg=builder.p.arrow_dmg, quiver_cut=builder.p.quiver_cut,
                 )
                 if index_of:
                     c[col] = float(builder.obj.get(col, ZERO) + w * index_of)
@@ -1109,7 +1109,7 @@ class _Builder:
     @property
     def _cap(self) -> Fraction:
         """The cap of every attribute for the profile: 510, or the cap that its reincarnations raise it to (``min(510 + 10 n, 1000)``)."""
-        return Fraction(fm.stat_cap_at(self.p.reincarnations))
+        return Fraction(fm.stat_cap_at(self.p.reincarnation_count))
 
     def _stat_curve(self, name: str, breaks: Sequence[Any], slopes: Sequence[Any], label: str) -> Conv:
         """The curve of an attribute that stops at the cap (``fm.lift_curve``: the stop is at the profile's cap, and a profile that has reincarnated goes on past it at a fifth of its last slope). When some item has heroic
@@ -1117,13 +1117,13 @@ class _Builder:
         heroic = self._heroic(name)
         if heroic.terms and self.opts.mutation not in ("skip_heroic_curves", f"skip_heroic_curve_{name}"):
             return self._curve(self._counted(name).plus(heroic), *fm.open_curve(breaks, slopes), label)
-        lifted_breaks, lifted_slopes = fm.lift_curve(breaks, slopes, self.p.reincarnations)
+        lifted_breaks, lifted_slopes = fm.lift_curve(breaks, slopes, self.p.reincarnation_count)
         return self._curve(self._total(name), lifted_breaks, lifted_slopes, label)
 
     def _counted(self, name: str) -> Lin:
         """What the total of an attribute counts as: ``min(total, cap)`` while the cap is hard, and with a share past the cap (a reincarnation) the capped total plus the share of what is past it,
         ``(1 - share) min(total, cap) + share total``."""
-        share = fm.past_cap_share_at(self.p.reincarnations)
+        share = fm.past_cap_share_at(self.p.reincarnation_count)
         capped = self._capped(name)
         return capped if share == 0 else capped.scaled(1 - share).plus(self._total(name), share)
 
@@ -1648,7 +1648,7 @@ class _Builder:
                 hand = group.lower()
                 index = wp.damage_index_exact(
                     item, hand, setup, self.haste_assumed, dw_factor=self.p.dw_factor, ranged_factor=self.p.ranged_factor,
-                    swing_factor=wp.swing_factor_of(self.p), level=self.p.level,
+                    swing_factor=wp.swing_factor_of(self.p), level=self.p.level, arrow_dmg=self.p.arrow_dmg, quiver_cut=self.p.quiver_cut,
                 )
                 if index:
                     self._add_obj(col, w * index)

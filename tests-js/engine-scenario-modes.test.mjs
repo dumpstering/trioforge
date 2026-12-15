@@ -709,6 +709,27 @@ describe("the best sets", () => {
 // ---- Every slot ---------------------------------------------------------------------------------------------------------------------------
 
 describe("Every slot", () => {
+  it("names a worn item that cannot be upgraded at +0, as it owns it (owned_set of Python: +0 whatever tier is written, and the stacks of it are one)", async () => {
+    const document = JSON.parse(ITEMS_BYTES.toString("utf8"));
+    const never = C0.kit.find((name) => name !== null && name.endsWith("@4")).split("@")[0];
+    document.items.find((record) => `w${record.id}` === never).tier_rule = "never"; // (the id of a record is the number of its key)
+    const h = harness({ site: makeSite({ items: Buffer.from(JSON.stringify(document)) }) });
+    await h.start();
+    const owned = [...C0.owned.map((pair) => [...pair]), [`${never}@0`, 1]]; // (a copy of it at +0 too: both are the one item at +0)
+    const wornAs = (tier) => C0.kit.map((name) => (name === null || name.split("@")[0] !== never ? name : `${never}@${tier}`));
+    for (const tier of [4, 0]) { // (the kit may name it at the tier the visitor owns it at or at +0, which is what Equip now gives: either way the answer names it as the request did, which the page checks)
+      const request = slots(C0, { limit: 3, owned, kit: wornAs(tier) });
+      const { id, messages } = await h.ask(request);
+      const [result] = pageChecks(request, id, messages).filter((message) => message.type === "result");
+      expect(result.rows.map((row) => row.current)).toEqual(wornAs(tier));
+    }
+    // an item that can be upgraded worn at a tier it is not owned at is still a bad request
+    const plain = C0.kit.find((name) => name !== null && name.endsWith("@4") && name.split("@")[0] !== never);
+    const wrong = C0.kit.map((name) => (name === plain ? `${plain.split("@")[0]}@0` : name));
+    const refused = await h.ask(slots(C0, { limit: 3, owned, kit: wrong }));
+    expect(refused.last).toMatchObject({ type: "error", code: "bad-request" });
+  });
+
   it("gives 22 rows, one for each place of the kit, sorted as everySlot of path.js sorts them, and the rows that it gives on the pool of candidates and owned items", async () => {
     const h = harness();
     await h.start();

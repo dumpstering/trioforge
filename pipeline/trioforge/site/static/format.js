@@ -52,6 +52,9 @@ export function reachText(arrival, tier) {
 
 export const SPELL_RANK = "spell rank";
 
+/** What the "Arrives at" cell of an item that cannot be upgraded (the tier rule `never`: it stays at +0 in a kit of any tier) says, with no tier and no "+N" (view.py `NO_UPGRADE_ARRIVAL`; a test holds the two to each other). */
+export const NO_UPGRADE_ARRIVAL = "Cannot be upgraded";
+
 /** The "Arrives at" cell: a tier, or the spell rank of a summoned item. */
 export function arrivalText(arrival) {
   return arrival === null ? SPELL_RANK : tierLabel(arrival);

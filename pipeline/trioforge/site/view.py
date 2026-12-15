@@ -16,6 +16,7 @@ import json
 import math
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,9 @@ __all__ = [
     "HASTE_NOTE",
     "ITEM_BASE",
     "ITEM_NOTES",
+    "NO_UPGRADE_ARRIVAL",
+    "NO_UPGRADE_SENTENCE",
+    "NO_UPGRADE_WHY",
     "NO_MELEE_LEAD",
     "REINCARNATION_HINT",
     "ReincarnationBox",
@@ -134,6 +138,10 @@ WEAPON_ROLE = "melee"
 #: what the page says of the bow setup, beside the range line: it is in the markup of a page whose first answer is the bow's and is made by the page code (trio.js has the
 #: same words) when the bow setup is first shown, so that the markup of a trio page pays for the controls of the setup and for nothing else
 BOW_NOTE = "In the Bow setup the range place holds a bow, scored on its own damage per delay, with no main-hand bonus; arrow damage is not counted."
+#: the same note for results that count an arrow and a quiver (the bundle holds them in ``weapon_rules``: :func:`bow_words`): the first sentence, then the one that names the two rules, then the tip about the quiver. The page code (trio.js) has the same words
+BOW_NOTE_SHOT = "In the Bow setup the range place holds a bow, scored on its shot per delay, with no main-hand bonus."
+BOW_COUNTS = "The shot counts the assumed arrow and the quiver:"
+BOW_TIP = "Keep it in your first bag slot: only the first quiver counts."
 #: what a row of the table of runner-ups says when its slot has no swap: the page is made with it in those rows only, and the page code (trio.js has the same words) makes it where another view
 #: leaves a slot without one, so that the 22 rows of a page do not each carry a hidden copy
 NO_ALTERNATIVES = "No close alternatives"
@@ -155,6 +163,15 @@ MAX_FLIPS = 3  # the notes of the open rules that could change the best race tha
 SEAL_ICON = {key: f"i-{key}" for key in SEALS}
 EMPTY_NAME = "Leave empty"
 SPELL_RANK = "spell rank"
+#: what the pages say of an item that cannot be upgraded (the tier rule ``never``): the "Arrives at" cell of its row on a trio page (no tier, no "+N"), the sentence of its own page and, by the source of the reason in the catalog
+#: (``no_upgrade_source``), who says so. The page code of a trio page writes the same cell words (``NO_UPGRADE_ARRIVAL`` of ``format.js``, which a test holds to this one)
+NO_UPGRADE_ARRIVAL = "Cannot be upgraded"
+NO_UPGRADE_SENTENCE = "Cannot be upgraded: it stays at +0."
+NO_UPGRADE_WHY = {
+    "eqlegendstools": "EQ Legends Tools says so on its page of the item.",
+    "wiki": "The wiki says so on its page of the item.",
+    "hand-list": "A list this site keeps says so.",
+}
 #: where the pages of the items are (``/item/<key>/``); the page code of a trio page links the names it paints by the same base (the ``data-items`` of the page)
 ITEM_BASE = "/item/"
 #: where the files of the section Effects to exalt are: the shared one, and the one of the trio (the page code fetches them once the page has shown, or when the section is opened)
@@ -197,10 +214,10 @@ def tiers_of(rules: Any) -> tuple[int, ...]:
     return tuple(range(rules_module.top_tier(rules) + 1))
 
 
-def stance_sentence(stance: Mapping[str, Any], *, bow: bool = False) -> str:
+def stance_sentence(stance: Mapping[str, Any], *, bow: bool = False, quiver: bool = True) -> str:
     """What the page says of the Berserker stance the Melee build plays, in plain words: the factor of the swing (the rule's own number), that it is applied after the haste cap, on top of whatever haste counts
     (the haste note says what counts: worn haste with a spell up is only what the cap leaves, so this sentence does not call it uncapped), and what agility stops giving (said only when the stance's
-    share of agility is not all of it). ``bow`` is the sentence of the bow setup, to which the factor does not apply. The page code has no copy of either sentence: it shows or hides the one that fits the setup."""
+    share of agility is not all of it). ``bow`` is the sentence of the bow setup, to which the factor applies as well, in the client's timer before the quiver's cut (``quiver``: the results count a quiver; a page of results that count none, the frozen world's, names none). The page code has no copy of either sentence: it shows or hides the one that fits the setup."""
     factor = f"{float(stance['swing_factor']):g}"
     share = float(stance["agi_share"])  # (what counts of the agility in the sheet armor class and the evasion: 0 under the client's stance)
     if share >= 1:
@@ -209,8 +226,9 @@ def stance_sentence(stance: Mapping[str, Any], *, bow: bool = False) -> str:
         agility = ", and agility gives no armor class or evasion"
     else:
         agility = f", and only {share:.0%} of agility counts toward armor class and evasion"
-    if bow:  # (the factor is the swing of the hands: the model does not apply it to a bow's shot, so the sentence of the bow says so; it has no figure of its own, which the note of the hands carries with the link of its rule)
-        return f"The Berserker stance speeds up the swing of the hands, not a bow's shot{agility}."
+    if bow:  # (the client's timer applies the factor to a bow's shot as to every weapon, and no shot is faster than the game allows; the page gives that floor in no figure, which would name a rule it does not link)
+        before = "applied before the quiver's cut and " if quiver else ""
+        return f"The Berserker stance is on: the bow's shot is faster too, {before}never faster than the game allows{agility}."
     return f"The Berserker stance is on: the weapons swing {factor} times as fast, applied after the haste cap and on top of whatever haste counts{agility}."
 
 
@@ -221,7 +239,7 @@ STAB_HINT_REMOTE = "Backstab needs a piercing weapon that a Rogue can use, in th
 
 #: the one line under the select of the reincarnations (the browser code says the cap of a count where this has none: a count above 0 has its own words there, ``reincNote`` of ``trio.js``)
 #: The numbers are in words: a figure written in digits on the trio page names a rule of ``rules.json`` that the page links with its seal (a test holds that), and the rule of the reincarnations is not in that file yet.
-REINCARNATION_HINT = "Each reincarnation of a full trio at level fifty raises the cap of every attribute (STR, STA, AGI, DEX, WIS, INT, CHA) by ten; past the cap an attribute counts for a fifth."
+REINCARNATION_HINT = "Each reincarnation of a full trio raises the cap of every attribute (STR, STA, AGI, DEX, WIS, INT, CHA) by ten at level fifty and by eleven at level fifty-five, as a developer has stated; past the cap an attribute counts for a fifth."
 
 
 def reincarnation_box() -> ReincarnationBox:
@@ -232,6 +250,7 @@ def reincarnation_box() -> ReincarnationBox:
     return ReincarnationBox(
         cap=formulas.STAT_CAP,
         step=reincarnation.CAP_PER_REINCARNATION,
+        step_55=reincarnation.CAP_PER_REINCARNATION_AT_55,
         limit=reincarnation.CAP_LIMIT,
         hint=REINCARNATION_HINT,
     )
@@ -695,6 +714,7 @@ class ReincarnationBox:
 
     cap: int
     step: int
+    step_55: int
     limit: int
     hint: str
 
@@ -770,6 +790,8 @@ class TrioPage:
     haste_per_tier: int = 0  # the step of worn haste a tier, for the page code (``data-haste-tier``)
     stance_note: str = ""  # what the Weapons assumption says of the stance (in plain words, with the factor), or nothing when no build of the trio plays one: then the page has no word of it
     stance_note_bow: str = ""  # the same for the bow setup, to which the stance's factor does not apply (hidden until the page code shows it for that setup; short, and without the rule's link, which the note of the hands has: the page may not grow)
+    bow_words: BowWords | None = None  # what the note of the bow setup says of the assumed arrow and the quiver, where the results count them (``bow_note`` is then :data:`BOW_NOTE_SHOT`), else None
+    bow_attrs: bool = False  # whether the weapons section carries the same words as data (``data-arrow``, ``data-quiver``), for the page code to make the note: a page that has a bow setup and does not open on it
     stance_rules: tuple[RuleRef, ...] = ()  # the rule of the stance, linked with its seal beside the note
     haste_spells_json: str = ""  # the best haste spell of each buff choice as JSON ({"own": [name, percent], ...}), for the page code to write the haste notes with; empty when no choice has one
     haste_free: int = 0  # the worn haste that counts without a spell (the cap of the page less the flat haste of Unbound Alacrity)
@@ -805,6 +827,43 @@ def rule_ref(book: RuleBook, rule_id: str) -> RuleRef:
         seal_icon=SEAL_ICON[rule.seal],
         open_test=rule.test if rule.status == "open" else None,
     )
+
+
+@dataclass(frozen=True)
+class BowWords:
+    """What the note of the Bow setup says of the assumed arrow and the quiver, from the bundle's ``weapon_rules``: the two links' texts, the two rules (the links), the weaker of their seals (the one seal that follows both links) and the words as the page
+    code takes them as data (``name|number``)."""
+
+    arrow: str  # "Shardwing Arrow, 12 damage"
+    quiver: str  # "Fleeting Quiver, cuts the bow's delay by 15%"
+    arrow_data: str  # "Shardwing Arrow|12"
+    quiver_data: str  # "Fleeting Quiver|15"
+    arrow_rule: RuleRef
+    quiver_rule: RuleRef
+    seal: RuleRef  # the weaker of the two rules' seals
+    counts: str = BOW_COUNTS  # the words before the two links
+    tip: str = BOW_TIP  # the tip about the quiver, after their seal
+
+
+def _number_text(number: Fraction) -> str:
+    """A whole number of a fraction as it is, else the number to the digits it has (7.5)."""
+    return str(number.numerator) if number.denominator == 1 else f"{float(number):g}"
+
+
+def bow_words(document: Mapping[str, Any], book: RuleBook) -> BowWords | None:
+    """The words of the note about the arrow and the quiver, read from the exact block ``weapon_rules`` of the bundle (:func:`trioforge.export.browser.bundle` writes them from the rules, where the rules hold them), or None for a bundle that
+    has not both (every bundle of the frozen level-50 world). The damage of the arrow is the number the rule holds, and the part of the delay the quiver cuts is the rule's, as a percent."""
+    rules = document.get("weapon_rules") or {}
+    arrow, quiver = rules.get("arrow"), rules.get("quiver")
+    if not isinstance(arrow, Mapping) or not isinstance(quiver, Mapping):
+        return None
+    damage, cut = _number_text(Fraction(arrow["dmg"])), _number_text(Fraction(quiver["delay_cut"]) * 100)
+    arrow_rule, quiver_rule = rule_ref(book, "archery.arrow"), rule_ref(book, "archery.quiver")
+    return BowWords(
+        arrow=f"{arrow['name']}, {damage} damage", quiver=f"{quiver['name']}, cuts the bow's delay by {cut}%",
+        arrow_data=f"{arrow['name']}|{damage}", quiver_data=f"{quiver['name']}|{cut}",
+        arrow_rule=arrow_rule, quiver_rule=quiver_rule, seal=weakest([arrow_rule, quiver_rule]),
+    )  # fmt: skip
 
 
 def weakest(refs: Sequence[RuleRef]) -> RuleRef:
@@ -871,13 +930,13 @@ WHY_TOP = 3  # the losses a row names, the largest first
 #: the roles whose weights have a rule of their own besides ``roles.templates``: the Ranged role's is the Melee template with the factors of this rule
 ROLE_RULES = {"ranged": "roles.ranged_template"}
 STAT_RULES = ("tier.stat_rule", "haste.worn_per_tier", "regen.per_tier", "tier.weight_pct", "tier.weapon_damage_pct", "roles.templates")
-#: the rule of the heroic stats (the Amplification), which the rules of a table of stats name besides these where a row carries heroic stats, after the stat rule
+#: the rule of the heroic stats (the Amplification), which the rules of a table of stats name besides these where a row carries heroic stats or any other number that the Amplification changed (the fifth of a resist, say), after the stat rule
 AMPLIFICATION_RULE = "tier.amplification"
 
 
-def stat_rule_ids(heroic: bool) -> tuple[str, ...]:
-    """The rules the stats of the rows of Wear this follow (:data:`STAT_RULES`), with the Amplification after the stat rule when a row has heroic stats, as the page of an item names it for its table."""
-    return (STAT_RULES[0], AMPLIFICATION_RULE, *STAT_RULES[1:]) if heroic else STAT_RULES
+def stat_rule_ids(amplified: bool) -> tuple[str, ...]:
+    """The rules the stats of the rows of Wear this follow (:data:`STAT_RULES`), with the Amplification after the stat rule when a row has heroic stats or another number it changed, as the page of an item names it for its table."""
+    return (STAT_RULES[0], AMPLIFICATION_RULE, *STAT_RULES[1:]) if amplified else STAT_RULES
 
 
 def _figure(term: str, amount: int) -> str:
@@ -1028,9 +1087,20 @@ def tier_vecs(records: Mapping[str, Mapping[str, Any]], defaults: Mapping[str, A
     return vec
 
 
-def _carries_heroic(scenario: data.Scenario, vecs: Callable[[str, int], Any] | None) -> bool:
-    """Whether a row of the kit has heroic stats at the tier of the scenario (an item at the top tier of a world that has the Amplification)."""
-    return vecs is not None and any(any(vecs(item.key, scenario.tier).heroic.values()) for item in scenario.kit if item is not None)
+def _carries_amplified(scenario: data.Scenario, vecs: Callable[[str, int], Any] | None) -> bool:
+    """Whether a row of the kit has a number that the Amplification changed at the tier of the scenario (an item at the top tier of a world that has it: heroic stats, a fifth of a plain value, the weapon term)."""
+    return vecs is not None and any(_amplified(vecs(item.key, scenario.tier)) for item in scenario.kit if item is not None)
+
+
+def _amplified(vec: Any) -> bool:
+    """Whether the Amplification changed a number of the item vector ``vec`` that a row shows, its damage included (a row of Wear this shows the damage): the vector says so itself, and heroic stats alone are enough (a vector
+    made by hand with some)."""
+    return vec.amplified or vec.amplified_damage or any(vec.heroic.values())
+
+
+def _amplified_stats(vec: Any) -> bool:
+    """Whether the Amplification changed a stat, a resist, the worn haste or a heroic stat of ``vec``: a number of the table of stats of an item page (the weapon table has its own say)."""
+    return vec.amplified or any(vec.heroic.values())
 
 
 def new_keys(new: Collection[str], *items: Any) -> str:
@@ -1073,9 +1143,9 @@ def kit_rows(
                 empty=False,
                 name=item.name,
                 deity=deity_text(item.deity),
-                tier=tier_label(scenario.tier),
-                arrival=arrival_label(item.arrival),
-                reach=reach_text(item.arrival, scenario.tier),
+                tier=DASH if item.tier_rule == "never" else tier_label(scenario.tier),  # (an item that cannot be upgraded has no tier to show: it stays at +0 in a kit of any tier)
+                arrival=NO_UPGRADE_ARRIVAL if item.tier_rule == "never" else arrival_label(item.arrival),
+                reach="" if item.tier_rule == "never" else reach_text(item.arrival, scenario.tier),
                 source=item.source,
                 href=item_href(item.key) if pages is not None and item.key in pages else None,
                 icon=art.row_icon(None if icons is None else icons.get(item.key), group, item.slots),
@@ -1279,7 +1349,7 @@ def trio_page(
     race_names = {o.code: o.name for o in race_opts}
     default_value: dict[str, float] = {}  # the F of each race in the default view, at its best setup (what the rows of defaults.json say, and what build.check_defaults holds the answer to)
     for code in shard.races:
-        values = [sc.value for sc in (shard.scenario(code, role, tier, st) for st in shard.setups_for(role)) if sc is not None]
+        values = [sc.value for sc in (shard.scenario(code, role, tier, st) for st in data.default_setups(role, shard.setups_for(role))) if sc is not None]  # (the Bow setup of Tank and Melee damage is never the best setup)
         if values:
             default_value[code] = max(values)
     close = defaults.close_races  # (the data's list: the creation-legal races within the rule of the best, the default first, or empty when the best stands alone; the page judges nothing of its own)
@@ -1305,12 +1375,13 @@ def trio_page(
     stances = {r: results.bundle.document["roles"][r].get("stance") for r in shard.roles}  # (the builds that play a stance: ``stance.berserker``)
     played = next((s for s in stances.values() if s is not None), None)
     stance_note = "" if played is None else stance_sentence(played)
-    stance_note_bow = "" if played is None else stance_sentence(played, bow=True)
+    stance_note_bow = "" if played is None else stance_sentence(played, bow=True, quiver=bow_words(results.bundle.document, book) is not None)
     # The page code shows the choices of whichever evidence level is picked next, and a level can have a setup the default level
     # has not (the shield setup, while the strict pool has no shield): every setup of any level gets a choice in the page, and
     # the ones the default level does not offer are hidden.
     every = {s for level in results.shards.values() for r in level.roles for s in level.setups_for(r)}
     all_setups = [s for s in data.SETUPS if s in every]
+    words = bow_words(results.bundle.document, book)
     # the seals are baked in only if they were made for the view the page opens on
     summary, items, items_new = robust_lines(results.robust.labels_for(race, role, tier, setup, defaults.evidence, defaults.buffs), scenario, new)
     others, others_new = other_setup_lines(shard, scenario, new)
@@ -1365,7 +1436,9 @@ def trio_page(
         w_off=_hand_names(scenario)[1],
         w_others=others,
         w_range=_range_name(scenario),
-        bow_note=BOW_NOTE,
+        bow_note=BOW_NOTE if words is None else BOW_NOTE_SHOT,
+        bow_words=words,
+        bow_attrs=words is not None and "ranged" in every and setup != "ranged",
         weapons_rule=rule_ref(book, "weapons.damage_weight"),
         bow_rule=rule_ref(book, "weapons.ranged_factor"),
         roles_rule=rule_ref(book, "roles.templates"),
@@ -1388,7 +1461,7 @@ def trio_page(
         items_base=ITEM_BASE if pages is not None else "",
         kit_stats=vecs is not None,
         kit_why=vecs is not None and defaults.why is not None,
-        stat_rules=tuple(rule_ref(book, rule_id) for rule_id in stat_rule_ids(_carries_heroic(scenario, vecs))) if vecs is not None else (),
+        stat_rules=tuple(rule_ref(book, rule_id) for rule_id in stat_rule_ids(_carries_amplified(scenario, vecs))) if vecs is not None else (),
         exalt_files=(EXALT_EFFECTS, EXALT_TRIO.format(slug=meta.slug)) if exalt is not None and exalt.has(meta.slug) else None,
         race_cards=cards,
         race_intro=intro,
@@ -1451,8 +1524,8 @@ LORE_TEXT = "Yes (only one can be carried)"
 EVIDENCE_CODES = frozenset(
     {
         "removed-by-patch", "removed-by-research", "seen-in-game", "community-report", "community-report-outweighed", "eql-catalog", "conflict-note", "wiki-marked-not-in-eql",
-        "wiki-marked-removed", "out-of-era-tag-live-zone", "conflicting-era-tags", "zone-unreleased", "zones-unmapped", "zones-not-in-eql",
-        "out-of-era", "cultural-container", "out-of-era-ingredient", "no-known-source", "held-until-real",
+        "wiki-marked-removed", "wiki-marked-unconfirmed", "out-of-era-tag-live-zone", "conflicting-era-tags", "zone-unreleased", "zones-unmapped", "zones-not-in-eql",
+        "out-of-era", "cultural-container", "out-of-era-ingredient", "no-known-source", "held-until-real", "duplicate-row",
     }
 )  # fmt: skip
 #: the notes that are about the item and not about its evidence (data/evidence.py: NOTE_CODES), the only codes a page shows, each as the seal that says where the claim comes from and a
@@ -1489,7 +1562,8 @@ class WeaponTable:
     two_handed: bool
     bonus: str | None
     rows: tuple[TierRow, ...]
-    rule: RuleRef
+    #: the rules the damage follows: the rate of a tier first, and the Amplification after it where the damage at the top tier includes the weapon term of its rule
+    rules: tuple[RuleRef, ...]
     #: whether the rules count a damage bonus that an item page lists (:func:`trioforge.rules.listed_bonus_counts`): the sentence under the table says that the bonus does not change with the tier only where they do. It is a fact of the rules, the same for every weapon, whatever the weapon lists.
     bonus_counts: bool
 
@@ -1538,6 +1612,8 @@ class ItemPage:
     origin_name: str | None = None  # the site the item's stats and drops were read from when it is not the wiki (EQ Legends Tools), and the address of the item's page there; both None otherwise
     origin_href: str | None = None
     new: bool = False  # whether the item is a new item (the spoiler filter hides its name, stats, sources and credits on this page until the visitor shows them)
+    no_upgrade: str | None = None  # the sentence of an item that cannot be upgraded (the page then has the +0 column only), else None
+    no_upgrade_why: str | None = None  # and who says so (:data:`NO_UPGRADE_WHY`), when the catalog says; None for an item that can be upgraded and for one whose source is not known
 
 
 def default_kit_keys(results: data.TrioResults) -> frozenset[str]:
@@ -1594,15 +1670,16 @@ def _rows(vecs: Sequence[Any]) -> tuple[TierRow, ...]:
     return tuple(rows)
 
 
-def _rules_of(rows: Sequence[TierRow], book: RuleBook) -> tuple[RuleRef, ...]:
-    """The rules the rows follow, each with its seal: the stat rule for the stats and the resists, the Amplification for the heroic stats, the step of worn haste, the step of regeneration and the percent and the floor of the weight."""
+def _rules_of(rows: Sequence[TierRow], book: RuleBook, amplified: bool = False) -> tuple[RuleRef, ...]:
+    """The rules the rows follow, each with its seal: the stat rule for the stats and the resists, the Amplification for the heroic stats (and, with ``amplified``, for a row of the table that it changed at the top tier
+    without a heroic row of its own: the fifth of a stat or a resist, the worn haste), the step of worn haste, the step of regeneration and the percent and the floor of the weight."""
     from trioforge.model import items as item_model
 
     keys = {row.key for row in rows}
     wanted = []
     if keys & {*item_model.STAT_KEYS, *item_model.SV_KEYS}:
         wanted.append("tier.stat_rule")
-    if any(key.startswith("HEROIC_") for key in keys):
+    if (amplified and keys) or any(key.startswith("HEROIC_") for key in keys):  # (an item with no row has no table to name a rule under)
         wanted.append("tier.amplification")
     if "HASTE" in keys:
         wanted.append("haste.worn_per_tier")
@@ -1613,7 +1690,9 @@ def _rules_of(rows: Sequence[TierRow], book: RuleBook) -> tuple[RuleRef, ...]:
     return tuple(rule_ref(book, rule_id) for rule_id in wanted)
 
 
-def _weapon(vecs: Sequence[Any], book: RuleBook, bonus_counts: bool) -> WeaponTable | None:
+def _weapon(vecs: Sequence[Any], book: RuleBook, bonus_counts: bool, upgradable: bool = True) -> WeaponTable | None:
+    """The table of the damage and delay of a weapon at each tier, with the rules the damage follows: the rate of a tier, and the Amplification where a damage of the table (the one at the top tier) includes its term. A weapon that
+    cannot be upgraded (``upgradable`` false) has one column, +0, and no rule that raises its damage."""
     weapon = vecs[0].weapon
     if weapon is None:
         return None
@@ -1622,7 +1701,8 @@ def _weapon(vecs: Sequence[Any], book: RuleBook, bonus_counts: bool) -> WeaponTa
         TierRow("DELAY", STAT_LABELS["DELAY"], tuple(fmt_int(vec.weapon.delay) for vec in vecs)),
     )
     bonus = None if weapon.bonus is None else fmt_int(weapon.bonus)
-    return WeaponTable(weapon.skill, weapon.two_handed, bonus, rows, rule_ref(book, "tier.weapon_damage_pct"), bonus_counts)
+    wanted = ["tier.weapon_damage_pct", *(["tier.amplification"] if any(vec.amplified_damage for vec in vecs) else [])] if upgradable else []
+    return WeaponTable(weapon.skill, weapon.two_handed, bonus, rows, tuple(rule_ref(book, rule_id) for rule_id in wanted), bonus_counts)
 
 
 def _facts(record: Mapping[str, Any], original: Mapping[str, Any], vec: Any) -> tuple[Fact, ...]:
@@ -1691,8 +1771,9 @@ def _notes(key: str, codes: Sequence[str]) -> tuple[EvidenceNote, ...]:
     return tuple(notes)
 
 
-def _description(name: str, top: int = rules_module.DEFAULT_TOP_TIER) -> str:
-    rest = f": stats at every tier from +0 to +{top}, where it comes from, and the trios it is best for."
+def _description(name: str, top: int | None = rules_module.DEFAULT_TOP_TIER) -> str:
+    """The description of an item page: ``top`` is the top tier of its table, and ``None`` for an item that cannot be upgraded (its stats are the one column of +0)."""
+    rest = ": its stats, where it comes from, and the trios it is best for." if top is None else f": stats at every tier from +0 to +{top}, where it comes from, and the trios it is best for."
     room = DESCRIPTION_MAX - len(rest)
     return (name if len(name) <= room else name[: room - 1].rstrip() + "…") + rest
 
@@ -1714,9 +1795,11 @@ def item_page(
     own_icon: str | None = None,
     mobs: Mapping[str, Sequence[str]] | None = None,
     new: bool = False,
+    no_upgrade: str | None = None,
 ) -> ItemPage:
     """The page of one item, from its record in the item table of the results (``defaults`` is the table's own; ``rules`` the rules object ``at_tier`` reads, ``book`` the rules as the
-    pages show them). ``wiki`` is the title and the revision of the wiki page the item was read from, ``wearers`` the ``(slug, name)`` of every trio whose default answer wears it. ``mobs`` is what the catalog says of the creatures that drop it, by zone (:func:`_sources`; none for a build without the catalog: the page then names the zones alone). ``new`` says that the item is a new item.
+    pages show them). ``wiki`` is the title and the revision of the wiki page the item was read from, ``wearers`` the ``(slug, name)`` of every trio whose default answer wears it. ``mobs`` is what the catalog says of the creatures that drop it, by zone (:func:`_sources`; none for a build without the catalog: the page then names the zones alone). ``new`` says that the item is a new item. ``no_upgrade`` is the source the catalog gives for the tier rule ``never`` (``no_upgrade_source``: a key of :data:`NO_UPGRADE_WHY`), for an item that has it: the page of an item that cannot be
+    upgraded has the +0 column only, and says so in a sentence and who says so; a source for an item whose record does not say ``never`` is a ``ValueError``.
 
     The page credits the wiki page it was read from, and an item that has no wiki page (:func:`has_wiki_page`) has none to credit: ``wiki`` is None for it, and its page has no credit. The two
     go together, and a record and a ``wiki`` that do not are a ``ValueError`` that names the item: an item from the wiki must not lose its credit, and a credit must not name a page that is not there.
@@ -1734,7 +1817,12 @@ def item_page(
     if not has_wiki_page(record) and wiki is not None:
         raise ValueError(f"item {key} has no wiki page, so its page has no wiki page to credit")
     original = browser.item_to_catalog(record, defaults)
-    tiers = tiers_of(rules)
+    fixed = record["tier_rule"] == "never"
+    if no_upgrade is not None and not fixed:
+        raise ValueError(f"item {key}: the catalog gives a source for an item that cannot be upgraded, but the tier rule of its record is {record['tier_rule']}")
+    if no_upgrade is not None and no_upgrade not in NO_UPGRADE_WHY:
+        raise ValueError(f"item {key}: the source of the rule that it cannot be upgraded is not one the page knows: {no_upgrade!r}")
+    tiers = (0,) if fixed else tiers_of(rules)  # (an item that cannot be upgraded has its +0 numbers at every tier: one column says it all)
     vecs = [item_model.at_tier(original, tier, rules) for tier in tiers]
     name = record["name"]
     rows = _rows(vecs)
@@ -1744,12 +1832,12 @@ def item_page(
         key=key,
         name=name,
         title=f"{name}{TITLE_SUFFIX}",
-        description=_description(name, tiers[-1]),
+        description=_description(name, None if fixed else tiers[-1]),
         facts=_facts(record, original, vecs[0]),
         tiers=tuple(tier_label(tier) for tier in tiers),
         rows=rows,
-        rules=_rules_of(rows, book),
-        weapon=_weapon(vecs, book, rules_module.listed_bonus_counts(rules)),
+        rules=() if fixed else _rules_of(rows, book, any(_amplified_stats(vec) for vec in vecs)),
+        weapon=_weapon(vecs, book, rules_module.listed_bonus_counts(rules), not fixed),
         sources=_sources(record.get("source"), mobs),
         notes=_notes(key, record["evidence"].get("codes", ())),
         best_for=tuple(TrioLink(slug, trio) for slug, trio in ordered[:BEST_FOR_MAX]),
@@ -1761,4 +1849,6 @@ def item_page(
         origin_name=None if origin is None else EQLT_NAME,
         origin_href=None if origin is None else eqlt_item_url(origin),
         new=new,
+        no_upgrade=NO_UPGRADE_SENTENCE if fixed else None,
+        no_upgrade_why=NO_UPGRADE_WHY.get(no_upgrade) if fixed and no_upgrade is not None else None,
     )

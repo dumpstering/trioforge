@@ -18,6 +18,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from trioforge.classes import CLASS_CODES
+from trioforge.model import archery
 from trioforge.model import weapons as wp
 from trioforge.model.roles import roles_for
 from trioforge.rules import load as load_rules
@@ -367,8 +368,9 @@ def test_the_assumed_haste_never_goes_over_the_cap_and_ignores_worn_haste_below_
     assert type(wp.haste_assumed(SimpleNamespace(haste_cap=75, spell_haste=10), [item("a", haste=7)])) is int
 
 
-def test_the_swing_factor_multiplies_a_hand_that_swings_and_not_the_range_place():
-    """T8: ``damage_index_exact(..., swing_factor=)``: the Berserker stance's x2.1 on the hands, after the haste, and nothing on a bow."""
+def test_the_swing_factor_multiplies_a_hand_that_swings_and_divides_the_timer_of_a_bow():
+    """T8: ``damage_index_exact(..., swing_factor=)``: the Berserker stance's x2.1 on the hands, after the haste, and on a bow's shot too, as the client's timer divides a bow's delay by it before the quiver's cut
+    and the floor of 0.7 seconds (the owner's decision of 2026-12-15, read from the client: the stance was left off a bow before)."""
     main = item("main", weapon=weapon(20, 30, bonus=10))
     off = item("off", weapon=weapon(18, 36), slots=("SECONDARY",))
     factor = Fraction("2.1")
@@ -382,5 +384,8 @@ def test_the_swing_factor_multiplies_a_hand_that_swings_and_not_the_range_place(
     assert plain > 0 and wp.damage_index_exact(two, "primary", "2h", 50, RULES, swing_factor=factor) == plain * factor
     bow = item("bow", weapon=weapon(40, 60, skill="Archery"), slots=("RANGE",))
     assert wp.damage_index_exact(bow, "range", "ranged", 50, RULES) > 0
-    assert wp.damage_index_exact(bow, "range", "ranged", 50, RULES, swing_factor=factor) == wp.damage_index_exact(bow, "range", "ranged", 50, RULES)
+    plain_bow = wp.damage_index_exact(bow, "range", "ranged", 50, RULES)
+    assert wp.damage_index_exact(bow, "range", "ranged", 50, RULES, swing_factor=factor) == plain_bow * factor  # (a timer of 19 tenths or more: the floor does not bind)
+    quick = item("quick", weapon=weapon(40, 10, skill="Archery"), slots=("RANGE",))
+    assert wp.damage_index_exact(quick, "range", "ranged", 50, RULES, swing_factor=factor) == (40 + archery.arrow_damage(RULES)) / wp.SWING_FLOOR * wp._ranged_factor(RULES, None)  # noqa: SLF001 (a delay of 10 in the stance: the floor holds it at 7)
     assert wp.damage_index_exact(main, "primary", "stick", 50, RULES, swing_factor=factor) == 0

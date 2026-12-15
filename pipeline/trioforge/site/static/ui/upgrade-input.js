@@ -177,6 +177,13 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     if (usable) pickerEntries.push({ key, name: record.name, slot });
   }
 
+  /**
+   * The tier an owned item is kept at: an item that cannot be upgraded (the tier rule `never`) is owned at +0 whatever tier is written for it (a file's, a device's or a hand's), and no tier is said of it, since it
+   * stays at +0 and nothing brings it up. The service reads such an ident the same way (upgrade.py `owned_set`).
+   */
+  const tierOf = (key, tier) => (info.get(key)?.record.tier_rule === "never" ? 0 : tier);
+  const tierSaid = (key, tier) => (info.get(key)?.record.tier_rule === "never" ? "" : ` +${tier}`);
+
   // ---- the elements -----------------------------------------------------------------------------------------------------------------------------------
   const $ = (id) => root.querySelector(`#${id}`);
   const fileInput = $("upgrade-file");
@@ -251,7 +258,8 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
   function derive() {
     const entries = new Map(); // ident -> {ident, key, tier, raw, places: Map, fromFile, byHand, remembered}
     const leftOut = new Set();
-    const put = (key, tier, count, place, origin) => {
+    const put = (key, written, count, place, origin) => {
+      const tier = tierOf(key, written);
       const ident = `${key}@${tier}`;
       let entry = entries.get(ident);
       if (entry === undefined) {
@@ -287,7 +295,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
       }
       fromFile.sort((a, b) => a.row.line - b.row.line);
       for (const { key, row } of fromFile) {
-        if (removed.has(`${key}@${row.tier}`)) continue;
+        if (removed.has(`${key}@${tierOf(key, row.tier)}`)) continue;
         put(key, row.tier, row.count, row.place, null);
       }
     }
@@ -329,7 +337,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     li.setAttribute("data-item", entry.key); // (the row names the item, says where it is and has a button that names it: the filter hides it all)
     // the words of the row (the name, and under it the tier, how many and where) and, beside them, its button
     const words = make("div", "owned-text");
-    words.append(make("span", "owned-name", item.name), doc.createTextNode(" "), make("span", "owned-meta owned-tier", `+${entry.tier}`));
+    words.append(make("span", "owned-name", item.name), doc.createTextNode(" "), make("span", "owned-meta owned-tier", info.get(entry.key).record.tier_rule === "never" ? "cannot be upgraded" : `+${entry.tier}`));
     if (entry.count > 1) words.append(doc.createTextNode(" "), make("span", "owned-meta owned-count", `${entry.count} copies`));
     const where =
       entry.locations.length === 0
@@ -340,7 +348,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     if (heldKeys.has(entry.key)) words.append(doc.createTextNode(" "), make("span", "owned-meta owned-note owned-held", HELD_NOTE));
     const remove = make("button", "btn-quiet", "Remove");
     remove.type = "button";
-    remove.setAttribute("aria-label", `Remove ${item.name} +${entry.tier}`);
+    remove.setAttribute("aria-label", `Remove ${item.name}${tierSaid(entry.key, entry.tier)}`);
     li.append(words, doc.createTextNode(" "), remove);
     return li;
   }
@@ -461,15 +469,15 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     if (dump !== null) {
       for (const group of dump.groups) {
         const chosen = choices.get(group.key);
-        if (chosen === undefined || !group.rows.some((row) => `${chosen}@${row.tier}` === ident)) continue;
+        if (chosen === undefined || !group.rows.some((row) => `${chosen}@${tierOf(chosen, row.tier)}` === ident)) continue;
         // while another row of the item is left the item stays and the choice with it; with the last row gone it needs a choice again
-        if (group.rows.every((row) => removed.has(`${chosen}@${row.tier}`))) choices.delete(group.key);
+        if (group.rows.every((row) => removed.has(`${chosen}@${tierOf(chosen, row.tier)}`))) choices.delete(group.key);
       }
     }
     update(before);
     const needs = shown.pending.length;
     // (the banner is not a live region: a choice that is asked for again with the last row of an item is said here)
-    say(`Removed ${hides(entry.key) ? HIDDEN_SAID : info.get(entry.key).name} +${entry.tier}.${needs > needsBefore ? ` ${fmt(needs)} ${plural(needs, "item needs", "items need")} a choice.` : ""}`);
+    say(`Removed ${hides(entry.key) ? HIDDEN_SAID : info.get(entry.key).name}${tierSaid(entry.key, entry.tier)}.${needs > needsBefore ? ` ${fmt(needs)} ${plural(needs, "item needs", "items need")} a choice.` : ""}`);
     if (next === null) heading.focus();
     else focusRemove(next);
   }
@@ -481,7 +489,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     const nextGroup = pendingBefore[at + 1] ?? pendingBefore[at - 1] ?? null;
     setNote("");
     choices.set(group.key, key);
-    for (const row of group.rows) removed.delete(`${key}@${row.tier}`); // a choice made again after a Remove puts the row back
+    for (const row of group.rows) removed.delete(`${key}@${tierOf(key, row.tier)}`); // a choice made again after a Remove puts the row back
     update(before);
     const left = shown.pending.length;
     say(`Chose ${hides(key) ? HIDDEN_SAID : info.get(key).name}.${left > 0 ? ` ${fmt(left)} ${plural(left, "item needs", "items need")} a choice.` : ""}`);
@@ -490,7 +498,8 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     else heading.focus();
   }
 
-  function addByName(entry, tier) {
+  function addByName(entry, written) {
+    const tier = tierOf(entry.key, written);
     const ident = `${entry.key}@${tier}`;
     setNote("");
     const have = shown.idents.get(ident);
@@ -501,7 +510,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     update(before);
     const count = shown.idents.get(ident).count;
     spoil?.reveal?.(entry.key); // (the visitor named it, or chose it from what they were shown: it is theirs, and is shown)
-    say(`Added ${entry.name} +${tier}${count > 1 ? `, now ${count} copies` : ""}.`);
+    say(`Added ${entry.name}${tierSaid(entry.key, tier)}${count > 1 ? `, now ${count} copies` : ""}.`);
     return true;
   }
 
@@ -517,7 +526,7 @@ export function createGearInput(root, { items, trio = [], doc = root.ownerDocume
     for (const [key, tier, count] of entries) {
       if (!info.has(key)) continue;
       if (tier > highest) above += 1; // (kept on a device by a page of a world that has a higher top: read at the top of this one, as a file's rows are)
-      const ident = `${key}@${Math.min(tier, highest)}`;
+      const ident = `${key}@${tierOf(key, Math.min(tier, highest))}`;
       restored.set(ident, (restored.get(ident) ?? 0) + count);
     }
     update(before);

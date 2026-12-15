@@ -80,6 +80,8 @@ export const PROFILE_FIELDS = Object.freeze([
   "format", "race", "trio", "level", "role", "evidence", "aa", "naked", "buff_totals", "spell_haste", "haste_cap", "softcap", "cs_pct", "pe_pct",
   "defense_cap", "monk", "iksar_ac", "placement", "pools", "caps", "bands", "dw_factor", "weights", "setups", "deity", "haste_bonus", "nd_pct", "ranged_factor", "stance",
 ]); // fmt: skip
+/** The fields of a profile that a bundle may leave out: the damage of the assumed arrow and the part of a bow's delay that the quiver cuts, which `Profile.to_dict()` leaves out while they are 0 (a bundle of the frozen level-50 world has neither). */
+export const OPTIONAL_PROFILE_FIELDS = Object.freeze(["arrow_dmg", "quiver_cut"]);
 const RACE_FIELDS = ["race", "naked", "iksar_ac"];
 const ROLE_FIELDS = ["role", "weights", "setups", "stance"];
 /** The roles that only a pool offers (`POOL_ROLES` of model/roles.py): no setup is assumed for them with no pool, so a profile of one is made at an evidence level alone. */
@@ -304,7 +306,7 @@ function checkExact(root, where, context) {
 
 function checkCommon(common, bundle, context) {
   const where = "bundle.profile_common";
-  needFields(common, COMMON_FIELDS, where);
+  needFields(common, [...COMMON_FIELDS, ...OPTIONAL_PROFILE_FIELDS.filter((field) => Object.keys(common).includes(field))], where);
   if (common.format !== BUNDLE_VERSION) throw fail(`${where}.format`, `must be ${BUNDLE_VERSION}`);
   if (JSON.stringify(common.trio) !== JSON.stringify(bundle.trio)) throw fail(`${where}.trio`, "must be the trio of the bundle");
   if (common.level !== bundle.level) throw fail(`${where}.level`, "must be the level of the bundle");
@@ -318,6 +320,8 @@ function checkCommon(common, bundle, context) {
   // Natural Durability: the percent it adds to the HP that comes from STA. It is already in the `fac` of the HP pools below (the evaluator and the builder read the pools), so it is only checked here
   needNumber(common.nd_pct, `${where}.nd_pct`, { min: 0 });
   needNumber(common.ranged_factor, `${where}.ranged_factor`, { min: 0 }); // the multiplier of the damage per delay of a bow in the bow setup
+  for (const field of OPTIONAL_PROFILE_FIELDS) if (Object.keys(common).includes(field)) needNumber(common[field], `${where}.${field}`, { min: 0 }); // the damage of the assumed arrow and the part of the bow's delay that the quiver cuts
+  if (Object.keys(common).includes("quiver_cut") && !(common.quiver_cut < 1)) throw fail(`${where}.quiver_cut`, "must be under 1, the whole delay of the bow");
   needList(common.softcap, `${where}.softcap`, { exactly: 2 }).forEach((value, index) => needNumber(value, `${where}.softcap[${index}]`));
   if (common.monk !== null) {
     needObject(common.monk, `${where}.monk`);
@@ -580,5 +584,6 @@ export function assembleProfile(bundle, choices) {
   if (withDeity) parts.set("deity", deity);
   const profile = {};
   for (const field of PROFILE_FIELDS) profile[field] = parts.has(field) ? parts.get(field) : read.profile_common[field];
+  for (const field of OPTIONAL_PROFILE_FIELDS) if (Object.keys(read.profile_common).includes(field)) profile[field] = read.profile_common[field]; // (after the others, as `Profile.to_dict()` has them)
   return Object.freeze(profile);
 }

@@ -317,9 +317,10 @@ def layout_facts(profile: Any) -> tuple[dict[str, Any], dict[str, Any]]:
 def _best_setups(
     docs: Mapping[grid.ChunkKey, Mapping[str, Any]], evidence: str, buffs: str, role: str, tier: int, setups: Sequence[str]
 ) -> dict[str, tuple[float, str, Mapping[str, Any]]]:
-    """For each race, the best row of the role's setups at ``tier``: ``(value, setup, row)``; the first setup wins a tie."""
+    """For each race, the best row of the role's setups at ``tier``: ``(value, setup, row)``; the first setup wins a tie. The Bow setup is not among the setups the best of Tank and Melee damage is chosen from
+    (:func:`trioforge.model.weapons.default_setups`): it is one of their setups and is solved and published, but it is never what the files call their best."""
     best: dict[str, tuple[float, str, Mapping[str, Any]]] = {}
-    for setup in setups:
+    for setup in wp.default_setups(role, setups):
         doc = docs.get(grid.ChunkKey(evidence, buffs, role, setup, tier))
         for row in doc["rows"] if doc is not None else ():
             if row["race"] not in best or row["F"] > best[row["race"]][0]:
@@ -624,7 +625,7 @@ def run(
                 flips = seals.flip_notes(
                     seals.flip_variants(
                         ctx, role=opening, tier=opening_tier, evidence=config.default_evidence,
-                        setups=default_setups[opening], races=[code for code, ok in layout.races if ok and code in per_race],
+                        setups=wp.default_setups(opening, default_setups[opening]), races=[code for code, ok in layout.races if ok and code in per_race],
                     ),
                     {race: value for race, (value, _) in per_race.items()}, choice["race"], layout.legal_races(), [code for code, _ in layout.races], close_pct,
                 )  # fmt: skip

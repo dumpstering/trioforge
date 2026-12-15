@@ -3,7 +3,8 @@
 //
 // Where an item arrives (`arrivalTier`): the item table says how it gets its tier (`tier_rule`): a `drop` arrives at the difficulty of the
 // instance, +0 to +4 (`D`); `fixed0` (a quest reward, a crafted or a vendor item) arrives at +0; `spell` (a summoned item) arrives at the rank
-// of its spell, which is not known yet, so it counts as +0.
+// of its spell, which is not known yet, so it counts as +0; `never` (an item that cannot be upgraded: it stays at +0) arrives at +0 and every tier mode scores it at +0, and nothing
+// brings it up a tier (`costToReach` refuses a step up).
 //
 // The tier a candidate is scored at (`tierForMode`), by the visitor's tier mode: `ready4` is +4 for every item; `arrives` is the arrival tier
 // above, with D from 0 to 4; `fixed` is +N for every item, N from 0 to the top of the world (10 unless a call says another: see below).
@@ -31,7 +32,7 @@ export class TierError extends Error {
   }
 }
 
-export const TIER_RULES = Object.freeze(["drop", "fixed0", "spell"]);
+export const TIER_RULES = Object.freeze(["drop", "fixed0", "spell", "never"]);
 export const MODES = Object.freeze(["ready4", "arrives", "fixed"]);
 export const MAX_TIER = 10;
 /** The highest tier that Void-touched motes reach. The step past it, to the top of a world that has one, is not a mote. */
@@ -86,7 +87,7 @@ function ruleOf(item) {
   return rule;
 }
 
-/** The tier an item arrives at: +D for a drop, +0 for `fixed0` and `spell` (no rank is known yet). */
+/** The tier an item arrives at: +D for a drop, +0 for `fixed0`, `spell` (no rank is known yet) and `never` (it stays there). */
 export function arrivalTier(item, D = MAX_DIFFICULTY) {
   const rule = ruleOf(item);
   const difficulty = whole(D, "D", 0, MAX_DIFFICULTY);
@@ -104,17 +105,18 @@ export function tierForMode(item, mode, options) {
   const rule = ruleOf(item);
   const difficulty = whole(D, "D", 0, MAX_DIFFICULTY);
   if (typeof mode !== "string" || !MODES.includes(mode)) throw new TierError(`the tier mode is one of ${MODES.join(", ")}`);
-  if (mode === "ready4") return READY_TIER;
+  if (mode === "ready4") return rule === "never" ? 0 : READY_TIER;
   if (mode === "arrives") return rule === "drop" ? difficulty : 0;
   if (N === undefined || N === null) throw new TierError(`the fixed tier mode needs N, the tier (0 to ${highest})`);
-  return whole(N, "N", 0, highest);
+  const tier = whole(N, "N", 0, highest);
+  return rule === "never" ? 0 : tier;
 }
 
 /**
  * What it takes to bring an item from `fromTier` to `toTier`: `{exp, copies_at_arrival, potentials}`, and `fragments` for a step that ends at FRAGMENT_TIER. `exp` is 2^to - 2^from; `copies_at_arrival`
  * the fewest copies that arrive at the item's arrival tier (`arrivalTier`, with D) whose experience adds up to it; `potentials` the Void-touched
  * Potentials that would do it alone, to - from. A step that ends at +11 holds the last point of its experience in a Void Fragment of the Beyond, one for each item (`fragments` is 1), and the copies make up the
- * rest, as the model counts it (no other step has the key). A tier already reached costs nothing; a lower one is a TierError, as is a tier outside 0 to the top of the world (10 unless `top` says another) or
+ * rest, as the model counts it (no other step has the key). A tier already reached costs nothing; a lower one is a TierError, as is any step up for an item that cannot be upgraded (`never`), and a tier outside 0 to the top of the world (10 unless `top` says another) or
  * a difficulty outside 0 to 4, or an option it does not read (it reads D and top).
  */
 export function costToReach(item, fromTier, toTier, options) {
@@ -124,6 +126,7 @@ export function costToReach(item, fromTier, toTier, options) {
   const start = whole(fromTier, "from_tier", 0, highest);
   const stop = whole(toTier, "to_tier", 0, highest);
   if (stop < start) throw new TierError(`an item cannot be brought down from +${start} to +${stop}`);
+  if (stop > start && ruleOf(item) === "never") throw new TierError(`an item that cannot be upgraded stays at +0: it cannot be brought from +${start} to +${stop}`);
   const need = (1 << stop) - (1 << start);
   const fragments = stop >= FRAGMENT_TIER && start < FRAGMENT_TIER ? 1 : 0;
   // the copies are the experience the Fragment does not hold over 2^arrives, rounded up: a shift takes the quotient of a power of two

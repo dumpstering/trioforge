@@ -36,7 +36,8 @@ def test_a_profile_has_no_reincarnation_unless_it_is_given_some():
     assert made(reincarnations=0) == made()
     assert made(reincarnations=7).reincarnations == 7
     assert "reincarnations" in {field.name for field in dataclasses.fields(Profile)}
-    assert dataclasses.fields(Profile)[-1].name == "reincarnations", "the field comes last, with a default of 0"
+    assert [field.name for field in dataclasses.fields(Profile)[-2:]] == ["reincarnations", "reincarnations_55"], "the two counts come last, with a default of 0 (the second is the ones done at level 55)"
+    assert made(reincarnations_55=2).reincarnations_55 == 2 and made(reincarnations_55=0) == made()
 
 
 def test_the_json_of_a_profile_with_none_is_what_it_always_was_and_a_count_is_in_it_when_there_is_one():

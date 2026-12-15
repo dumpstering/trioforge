@@ -52,6 +52,7 @@ from trioforge import kitvalue, upgrade
 from trioforge import rules as rules_module
 from trioforge.data import heldset
 from trioforge.model import formulas as fm
+from trioforge.model import reincarnation as reincarnation_module
 from trioforge.model import roles, tiers, weapons
 from trioforge.model import tables as tables_module
 from trioforge.model.buffs import ALL_BUFF_SETS
@@ -674,7 +675,7 @@ class Engine:
         weights = asked.weights
         try:
             profile = ctx.view_profile(
-                asked.race, asked.role, asked.buffs, asked.evidence, asked.setup, deity=asked.deity, reincarnations=asked.reincarnations,
+                asked.race, asked.role, asked.buffs, asked.evidence, asked.setup, deity=asked.deity, reincarnations=asked.reincarnations, reincarnations_55=asked.reincarnations_55,
                 multipliers=None if weights is None else dict(weights.multipliers), custom=None if weights is None else dict(weights.custom), regen_T=None if weights is None else weights.regen_t,
             )  # fmt: skip
         except ValueError as error:
@@ -789,7 +790,7 @@ class Engine:
             buff_totals = eval_buff_totals(view.buffset.totals(outcome.buffs))
             vector = grid.totals_vector(ctx.trio, ctx.config.level, ctx.tables, view.profile.bands, outcome.kit, buff_totals, outcome.breakdown, view.profile.nd_pct)
             totals = dict(zip(shards.TOTALS_KEYS, vector, strict=True))
-            stats = stats_of(outcome.breakdown, request.reincarnations) if request.reincarnations else None
+            stats = stats_of(outcome.breakdown, reincarnation_module.count_of(request.reincarnations, request.reincarnations_55)) if request.reincarnations or request.reincarnations_55 else None
         answer = Answer(
             versions=versions, key=schema.store_key(request, versions), status=outcome.status, proven=outcome.proven, label=outcome.label, setup=request.setup,
             F=None if outcome.F is None else _exact(outcome.F), value=None if outcome.F is None else float(outcome.F),
@@ -807,7 +808,7 @@ class Engine:
         weights = asked.weights
         try:
             view = ctx.view(
-                asked.race, asked.role, asked.buffs, asked.evidence, asked.tier, asked.setup, deity=asked.deity, reincarnations=asked.reincarnations, backstab=asked.backstab,
+                asked.race, asked.role, asked.buffs, asked.evidence, asked.tier, asked.setup, deity=asked.deity, reincarnations=asked.reincarnations, reincarnations_55=asked.reincarnations_55, backstab=asked.backstab,
                 multipliers=None if weights is None else dict(weights.multipliers), custom=None if weights is None else dict(weights.custom), regen_T=None if weights is None else weights.regen_t,
             )  # fmt: skip
         except ValueError as error:  # (a ViewError is told by where it was raised; any other ValueError of the building of the view is a refusal too, and never a 500)
@@ -830,7 +831,7 @@ class Engine:
         weights = asked.weights
         try:
             profile = ctx.view_profile(
-                asked.race, asked.role, asked.buffs, asked.evidence, asked.setup, deity=asked.deity, reincarnations=asked.reincarnations,
+                asked.race, asked.role, asked.buffs, asked.evidence, asked.setup, deity=asked.deity, reincarnations=asked.reincarnations, reincarnations_55=asked.reincarnations_55,
                 multipliers=None if weights is None else dict(weights.multipliers), custom=None if weights is None else dict(weights.custom), regen_T=None if weights is None else weights.regen_t,
             )  # fmt: skip
         except ValueError as error:
@@ -854,8 +855,15 @@ class Engine:
             made: dict[str, ItemVec] = {}  # (every item of the kit is owned, as the request was read, and every owned item is in the index: it was found above)
             for name in asked.kit:
                 if name is not None and name not in made:
-                    made[name] = at_tier(dict(data.index[name.rpartition("@")[0]]), int(name.rpartition("@")[2]), ctx.rules)
+                    record = dict(data.index[name.rpartition("@")[0]])
+                    made[name] = at_tier(record, 0 if record.get("tier_rule") == "never" else int(name.rpartition("@")[2]), ctx.rules)  # (an item that cannot be upgraded is owned, and so worn, at +0: the item `owned_set` made)
             kit = [None if name is None else made[name] for name in asked.kit]
+            wears: dict[ItemVec, int] = {}
+            for item in kit:
+                if item is not None:
+                    wears[item] = wears.get(item, 0) + 1
+            if any(times > owned.get(item, 0) for item, times in wears.items()):  # (what the request's idents say is held to the items they make, as the owned set made them: an item that cannot be upgraded is at +0 in both)
+                raise RequestError("bad-kit", "kit")
         candidates = upgrade.mode_candidates(ctx.config.items, ctx.config.levels, asked.evidence, asked.tier_mode, ctx.rules)
         if asked.setup == "ranged":  # (the bow setup puts a bow in the range place: with none owned there is no Equip now to answer)
             usable = upgrade.usable_by(profile)
@@ -870,7 +878,10 @@ class Engine:
             "type": first["type"], "index": first["index"], "versions": self.versions(), **{name: value for name, value in first.items() if name not in ("type", "index")},
             **({schema.HELD_FIELD: left_out} if left_out else {}),
         }  # fmt: skip
-        yield from parts
+        for part in parts:
+            if asked.kit is not None and part["type"] == "slots":  # (the answer names the kit as the request wrote it: an item that cannot be upgraded is at +0 in the model, whatever tier the request said)
+                part = {**part, "rows": [{**row, "current": asked.kit[row["index"]]} for row in part["rows"]]}
+            yield part
 
 
 # ---- the process of a pool ------------------------------------------------------------------------------------------------------

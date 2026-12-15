@@ -53,7 +53,10 @@ def test_the_page_has_a_select_with_a_label_of_its_own_under_the_buffs_beside_th
     select = root.by_id("sw-reinc")
     assert select.tag == "select" and select.get("name") == "reinc" and select.has("disabled")  # (disabled until the page code has started, as every switch of the page is)
     labels = [label for label in root.find_all("label") if label.get("for") == "sw-reinc"]
-    assert len(labels) == 1 and labels[0].text() == "Reincarnations"
+    assert len(labels) == 1 and labels[0].text() == "Reincarnations at level 50"
+    second = root.by_id("sw-reinc55")  # (the ones done at level 55 give 11 points of cap where the others give 10: a second small number, with its own label)
+    assert second.tag == "select" and second.get("name") == "reinc55" and second.has("disabled") and select.get("data-step55") == str(reincarnation.CAP_PER_REINCARNATION_AT_55) == "11"
+    assert [label.text() for label in root.find_all("label") if label.get("for") == "sw-reinc55"] == ["at level 55"]
     fieldset = root.by_id("assume-buffs").find("fieldset")
     assert fieldset.find("legend").text() == "Buffs"
     ids = [node.get("id") for node in fieldset.find_all("input")] + ["sw-reinc"]
@@ -113,13 +116,14 @@ def test_the_markup_is_small_for_a_page_that_has_to_stay_under_its_limit(world):
     start = world.html.index('<div class="reinc">')
     end = world.html.index("</p>", world.html.index('id="reinc-note"')) + len("</p>")
     assert end - start < 1000, end - start
-    assert build.LIMITS["trio_html"] == 66 * 1024  # (the limit is what it was)
+    assert build.LIMITS["trio_html"] == 76 * 1024  # (the limit of the release: the select is some 900 bytes of it, and it was not raised for the select)
 
 
 def test_the_contract_copy_of_the_page_has_the_select_the_browser_tests_run_against():
     text = CONTRACT.read_text(encoding="utf-8")
-    assert '<select id="sw-reinc" name="reinc" aria-describedby="reinc-note" data-cap="510" data-step="10" data-limit="1000" disabled>' in text
-    assert text.count("<option>") == 1
+    assert '<select id="sw-reinc" name="reinc" aria-describedby="reinc-note" data-cap="510" data-step="10" data-step55="11" data-limit="1000" disabled>' in text
+    assert '<select id="sw-reinc55" name="reinc55" aria-describedby="reinc-note" disabled>' in text
+    assert text.count("<option>") == 2
 
 
 def test_the_rules_file_is_what_it_was_when_the_version_was_released():

@@ -54,12 +54,17 @@ One JSON object per trio and level, with everything the engine needs to rebuild 
 ``weapon_rules``      the labelled weapon damage switch (the default rate and both choices), the damage weight, the
                       dual-wield factor (a value for a trio with a Monk and one for a trio without; the
                       profile holds the trio's own), the bow factor (``ranged_factor``, the profile holds it too), the
-                      skill of a bow and the hand bonuses
+                      skill of a bow and the hand bonuses, and, where the rules hold them, the assumed ``arrow`` (its key, name and
+                      damage at +0) and the ``quiver`` (its key and name, its weight reduction, the part of a bow's delay cut for
+                      each percent of it and the part it cuts, ``delay_cut``): the page words its note from them, and the profile holds
+                      the two numbers a shot is scored with (``arrow_dmg`` and ``quiver_cut``, in ``profile_common`` too, only where
+                      they are not 0: a bundle of the frozen level-50 world has neither)
 ``weight_groups``     the slider groups of :data:`trioforge.model.roles.WEIGHT_GROUPS` with the three positions,
                       the settable weights, the derived ones (what each follows) and the bounds of
                       :func:`trioforge.model.roles.weights_override`
-``regen_ratios``      the inputs of the regen weights: ticks a minute, the default window in minutes, its maximum
-                      and the tolerance that makes a window the role's own
+``regen_ratios``      the inputs of the regen weights: ticks a minute, the default window in minutes (one ratio when the
+                      rule gives one window for the three resources, as the frozen world's does; else an object of the
+                      three, ``HP``, ``MANA`` and ``END``), its maximum and the tolerance that makes a window the role's own
 ====================  ==============================================================================================
 
 **Rationals.** Every exact number in ``constants``, ``monk_bins``, ``tier_rules``, ``weapon_rules``,
@@ -122,7 +127,7 @@ absent field means its default), which keeps the table inside its size budget:
 ``weight10``          the weight in whole tenths of a stone, ``null`` when the page gives none
 ``weapon``            ``skill``, ``dmg``, ``delay`` and ``bonus`` of a weapon
 ``item_type``         ``Shield``; ``item_type_source`` says where the type came from
-``tier_rule``         ``drop``, ``fixed0`` or ``spell``
+``tier_rule``         ``drop``, ``fixed0``, ``spell`` or ``never`` (an item that cannot be upgraded: it stays at +0 in a kit of any tier)
 ``evidence``          ``{"level", "codes"}``: the evidence level, and the reason codes without their details (the
                       code ``live-source`` is the level itself and left out); no reason text
 ``owned_only``        true for a ``hidden`` item: the model never recommends it, but a player may own it
@@ -164,12 +169,12 @@ from trioforge import rules as rules_module
 from trioforge.data.jsonio import load_strict, render
 from trioforge.model import formulas as fm
 from trioforge.model import items as item_model
-from trioforge.model import roles, weapons
+from trioforge.model import archery, roles, weapons
 from trioforge.model import procs as procs_module
 from trioforge.model.buffs import BUFF_SETS, COMPONENTS, HASTE_BUFF_SETS, HASTE_SUFFIX, BuffSet, keyed_buffsets
 from trioforge.model.formulas import fr
 from trioforge.model.items import SLOT_GROUPS, at_tier, counted_bonus
-from trioforge.model.profile import EVIDENCE_LEVELS, Profile, haste_caps, make_profile
+from trioforge.model.profile import EVIDENCE_LEVELS, OPTIONAL_FIELDS, Profile, haste_caps, make_profile
 from trioforge.model.tables import load as load_tables
 from trioforge.precompute import grid, shards
 from trioforge.sources.client_spells import known_spells
@@ -266,7 +271,10 @@ ITEM_DEFAULTS: dict[str, Any] = {
     "owned_only": False,
 }
 
-_PROFILE_FIELDS = ("format", *(field.name for field in dataclasses.fields(Profile) if field.name != "reincarnations"))  # (the bundle is for a player who has not reincarnated: the profile's JSON has no such key)
+_PROFILE_FIELDS = ("format", *(field.name for field in dataclasses.fields(Profile) if field.name not in OPTIONAL_FIELDS))  # (the bundle is for a player who has not reincarnated: the profile's JSON has no such key)
+#: the fields of the profile that a bundle holds only when the rules it is made under give them a value: the damage of the assumed arrow and the part of a bow's delay that the quiver cuts (``archery.arrow``, ``archery.quiver``), which
+#: ``Profile.to_dict()`` leaves out while they are 0; they come last in the common profile, as they do in the profile's JSON
+_OPTIONAL_COMMON_FIELDS = tuple(name for name in OPTIONAL_FIELDS if name not in ("reincarnations", "reincarnations_55"))
 _RACE_FIELDS = ("race", "naked", "iksar_ac")
 _ROLE_FIELDS = ("role", "weights", "setups", "stance")
 _BUFF_FIELDS = ("buff_totals", "spell_haste")
@@ -462,9 +470,12 @@ def monk_bins(level: int, rules: Any) -> dict[str, Any]:
     }
 
 
-def _tier_rule_values() -> list[str]:
+def _tier_rule_values(rules: Any) -> list[str]:
+    """The tier rules a record of the item table may have in the world of ``rules``: the catalog schema's, and a world that has no Amplification (the frozen level-50 one) has the three it was made with, since the rule ``never``
+    (an item that cannot be upgraded) came with the world of +11 and a bundle of the older world stays as it was."""
     schema = json.loads(_SCHEMA.read_text(encoding="utf-8"))
-    return list(schema["properties"]["tier_rule"]["enum"])
+    values = list(schema["properties"]["tier_rule"]["enum"])
+    return values if rules_module.amplification(rules) is not None else [value for value in values if value != "never"]
 
 
 def _tier_rules(level: int, rules: Any) -> dict[str, Any]:
@@ -492,7 +503,7 @@ def _tier_rules(level: int, rules: Any) -> dict[str, Any]:
             "arrival": rules.get("tier.arrival"),
             "socket_open": rules.get("tier.socket_open"),
             "accuracy_pct": rules.get("tier.accuracy_pct"),
-            "tier_rule_values": _tier_rule_values(),
+            "tier_rule_values": _tier_rule_values(rules),
         }
     )
 
@@ -514,8 +525,22 @@ def _weapon_rules(level: int, rules: Any) -> dict[str, Any]:
             "bonus_one_handed": weapons.BONUS_ONE_HANDED,
             "bonus_two_handed": weapons.BONUS_TWO_HANDED,
             "setups": list(weapons.SETUPS),
+            **_archery_rules(rules),
         }
     )
+
+
+def _archery_rules(rules: Any) -> dict[str, Any]:
+    """The arrow and the quiver of a bow shot as the rules have them, for the page that words its note from the bundle: the key, the name and the damage at +0 of the assumed arrow, and the key, the name, the weight reduction, the
+    part of the delay cut for each percent of it and the part of the delay cut (``delay_cut``) of the quiver. Nothing for rules that hold neither (the frozen level-50 world), so that its bundles are what they were. The profile
+    holds the two numbers the evaluator scores with (``arrow_dmg`` and ``quiver_cut``)."""
+    found: dict[str, Any] = {}
+    arrow, quiver = archery.arrow(rules), archery.quiver(rules)
+    if arrow is not None:
+        found["arrow"] = dict(arrow)
+    if quiver is not None:
+        found["quiver"] = {**quiver, "delay_cut": archery.quiver_cut(rules)}
+    return found
 
 
 def _weight_groups() -> dict[str, Any]:
@@ -534,10 +559,11 @@ def _weight_groups() -> dict[str, Any]:
     )
 
 
-def _regen_ratios(level: int, rules: Any) -> dict[str, str]:
+def _regen_ratios(level: int, rules: Any) -> dict[str, Any]:
+    value = rules.get("regen.value_minutes", level)
     return {
         "ticks_per_minute": rat(roles.TICKS_PER_MINUTE),
-        "default_minutes": rat(rules.get("regen.value_minutes", level)),
+        "default_minutes": {resource: rat(minutes) for resource, minutes in roles.regen_windows(rules).items()} if isinstance(value, Mapping) else rat(value),
         "max_minutes": rat(roles.REGEN_T_MAX),
         "match": rat(roles.REGEN_T_MATCH),
     }
@@ -696,7 +722,7 @@ def bundle(
         "rules_version": rules.version,
         "trio": list(codes),
         "level": level,
-        "profile_common": {name: base[name] for name in _PROFILE_FIELDS if name not in varying},
+        "profile_common": {**{name: base[name] for name in _PROFILE_FIELDS if name not in varying}, **{name: base[name] for name in _OPTIONAL_COMMON_FIELDS if name in base}},
         "evidence_levels": list(EVIDENCE_LEVELS),
         "races": race_rows,
         "roles": role_rows,
@@ -779,7 +805,7 @@ def assemble(
         if not isinstance(deity, str) or not deity.strip():
             raise ValueError(f"deity is None or a name, not {deity!r}")
         parts["deity"] = deity
-    return copy.deepcopy({name: parts[name] for name in _PROFILE_FIELDS})
+    return copy.deepcopy({name: parts[name] for name in (*_PROFILE_FIELDS, *(name for name in _OPTIONAL_COMMON_FIELDS if name in parts))})
 
 
 # ---- the item table ------------------------------------------------------------------------------------------------

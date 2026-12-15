@@ -149,7 +149,7 @@ export function createSharedKit({ doc, win, announce, words, trio, level, payloa
       let cell;
       if (slot === undefined) cell = el("td", {}, el("span", { class: "muted" }, words.emptyName));
       else if (slot.unknown === true) cell = el("td", {}, el("span", { class: "muted" }, `Unknown item (w${slot.pageId}) ${words.tierLabel(slot.tier)}`));
-      else cell = el("td", {}, el("span", { class: "owned-name", "data-item": slot.key, "data-where": words.slotLabel(index) }, `${slot.item.name} ${words.tierLabel(slot.tier)}`));
+      else cell = el("td", {}, el("span", { class: "owned-name", "data-item": slot.key, "data-where": words.slotLabel(index) }, slot.item.tier_rule === "never" ? slot.item.name : `${slot.item.name} ${words.tierLabel(slot.tier)}`)); // (an item that cannot be upgraded has no tier to show)
       rows.push(el("tr", {}, el("th", { scope: "row" }, words.slotLabel(index)), cell));
     }
     body.replaceChildren(...rows);

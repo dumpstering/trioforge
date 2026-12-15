@@ -99,6 +99,16 @@ def test_a_value_outside_a_limit_is_refused_with_the_code_of_its_field(field, va
     assert error.field == field and error.status == 400
 
 
+def test_the_reincarnations_done_at_level_55_are_a_second_count_with_the_limits_of_the_first_and_its_own_field():
+    """A developer's statement: a reincarnation at level 55 gives 11 points of cap, one at level 50 gives 10, so the request has two counts. Left out it is 0, and a request with both at 0 is the request it was."""
+    request = parse_request({**VALID, "reincarnations": 2, "reincarnations_55": 1})
+    assert (request.reincarnations, request.reincarnations_55) == (2, 1) and parse_request(request.to_document()) == request
+    assert parse_request(VALID).reincarnations_55 == 0 and parse_request({**VALID, "reincarnations_55": 0}) == parse_request(VALID)
+    for bad in (-1, 50, 1.5, True, "1", None):
+        error = refused(VALID, "bad-reincarnations", reincarnations_55=bad)
+        assert error.field == "reincarnations_55" and error.status == 400
+
+
 @pytest.mark.parametrize("field", ["trio", "level", "race", "role", "setup", "tier", "evidence", "buffs"])
 def test_a_choice_that_is_missing_is_refused_with_the_code_of_its_field(field):
     document = {key: value for key, value in VALID.items() if key != field}

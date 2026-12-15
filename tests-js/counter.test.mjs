@@ -308,10 +308,11 @@ describe("which address may be counted", () => {
     for (const match of text.matchAll(/params\.(?:get|getAll|set)\("([A-Za-z]+)"/g)) keys.add(match[1]);
     if (/params\.(?:get|getAll|set)\(HASTE_PARAM\b/.test(text)) keys.add(text.match(/const HASTE_PARAM = "([a-z]+)";/)[1]);
     if (/params\.(?:get|getAll|set)\(REINC_PARAM\b/.test(text)) keys.add(text.match(/const REINC_PARAM = "([a-z]+)";/)[1]);
+    if (/params\.(?:get|getAll|set)\(REINC55_PARAM\b/.test(text)) keys.add(text.match(/const REINC55_PARAM = "([a-z0-9]+)";/)[1]);
     if (/params\.(?:get|getAll|set)\(STAB_PARAM\b/.test(text)) keys.add(text.match(/const STAB_PARAM = "([a-z]+)";/)[1]);
     for (const match of text.matchAll(/new URLSearchParams\(\{([^}]*)\}\)/g)) for (const named of match[1].matchAll(/\b([a-z]+):/g)) keys.add(named[1]);
     expect([...keys].sort()).toEqual([...counter.SITE_QUERY_KEYS].sort());
-    expect(counter.SITE_QUERY_KEYS).toEqual(["race", "role", "tier", "setup", "buffs", "haste", "reinc", "stab", "w", "p"]);
+    expect(counter.SITE_QUERY_KEYS).toEqual(["race", "role", "tier", "setup", "buffs", "haste", "reinc", "reinc55", "stab", "w", "p"]);
     expect(Object.isFrozen(counter.SITE_QUERY_KEYS)).toBe(true);
     // (the reports link is not one of the page's own addresses: its `page` parameter is in the link of the footer and never in the address that is counted)
   });

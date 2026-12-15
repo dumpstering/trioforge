@@ -1330,6 +1330,17 @@ def test_the_removed_note_hides_an_item_with_its_own_reason():
     assert verdict(both) == ("hidden", ["wiki-marked-not-in-eql", "wiki-marked-removed"])
 
 
+def test_a_bullet_that_says_the_item_is_not_confirmed_puts_a_wiki_item_at_disputed_and_leaves_the_others_as_they_were():
+    plain = make_item(drops=[("Plane of Hate", ["Innoruuk"])])
+    unconfirmed = make_item(drops=[("Plane of Hate", ["Innoruuk"])], flags=["unconfirmed_note"])
+    assert verdict(plain) == ("wiki", ["live-source:Plane of Hate"])
+    assert verdict(unconfirmed) == ("disputed", ["live-source:Plane of Hate", "wiki-marked-unconfirmed"])
+    assert {r["code"]: r["seal"] for r in classify(unconfirmed, ctx())["reasons"]}["wiki-marked-unconfirmed"] == "player"
+    assert verdict(make_item(flags=["unconfirmed_note"])) == ("hidden", ["no-known-source"])  # (an item that was out already is as it was)
+    seen = ctx(seen_keys={"w1"})
+    assert verdict(unconfirmed, seen)[0] == "strict"  # (a sighting is strict evidence and outranks the note)
+
+
 def test_a_revamped_banner_only_adds_a_note_and_changes_neither_level_nor_other_reasons():
     plain = make_item(drops=[("Plane of Hate", ["Innoruuk"])])
     revamped = make_item(drops=[("Plane of Hate", ["Innoruuk"])], flags=["wiki_banner_revamped"])
@@ -1771,3 +1782,60 @@ def test_the_developer_exists_zones_read_exactly_as_before():
     ]
     vendor = classify(make_item(sold_by=[("Tutorial", "V")]), ctx())
     assert vendor["reasons"][0]["text"] == "Sold by a vendor in a zone that is part of EQL."
+
+
+# ---- the list of items that cannot be upgraded --------------------------------------------------------------
+
+PAGE_SAYS = [{"kind": "url", "ref": "https://eqlegendstools.com/items/zorblax-trinket/"}]
+
+
+def no_upgrade_entry(key="w9301", name="Zorblax Trinket", **changes):
+    entry = {
+        "key": key,
+        "name": name,
+        "note": "The page of the item says it cannot be upgraded beyond base rank 0.",
+        "seal": "developer",
+        "source": PAGE_SAYS,
+        "date": "2026-12-14",
+    }
+    entry.update(changes)
+    return entry
+
+
+def test_hand_lists_without_the_no_upgrade_section_still_load():
+    assert dict(HandLists.from_data(hand_data()).no_upgrade) == {}
+
+
+def test_the_no_upgrade_section_is_read_by_item_key():
+    hand = HandLists.from_data(hand_data(no_upgrade=[no_upgrade_entry("w1", "Zorblax Trinket"), no_upgrade_entry("w2", "Quuxen Trinket")]))
+    assert list(hand.no_upgrade) == ["w1", "w2"] and hand.no_upgrade["w2"]["name"] == "Quuxen Trinket"
+    assert dict(HandLists.from_data(hand_data(no_upgrade=[])).no_upgrade) == {}
+
+
+@pytest.mark.parametrize(
+    ("edit", "mention"),
+    [
+        (lambda e: e.update(key="x1"), "key"),
+        (lambda e: e.update(name=" "), "name"),
+        (lambda e: e.pop("note"), "note"),
+        (lambda e: e.update(seal="judgment"), "seal"),
+        (lambda e: e.update(date="2026-02-30"), "date"),
+        (lambda e: e.update(source=[]), "source"),
+        (lambda e: e.update(extra=1), "extra"),
+    ],
+)
+def test_a_bad_no_upgrade_entry_is_refused_with_the_problem_named(edit, mention):
+    data = hand_data(no_upgrade=[no_upgrade_entry("w1")])
+    edit(data["no_upgrade"][0])
+    found = problems_of(data)
+    assert any(problem.startswith("no_upgrade[0]") and mention in problem for problem in found), found
+
+
+def test_a_key_listed_twice_in_the_no_upgrade_section_is_refused():
+    assert any("twice" in problem and problem.startswith("no_upgrade[1]") for problem in problems_of(hand_data(no_upgrade=[no_upgrade_entry("w1"), no_upgrade_entry("w1", "Quuxen Trinket")])))
+
+
+def test_the_committed_list_of_items_that_cannot_be_upgraded_is_empty_because_the_pages_of_the_catalog_carry_the_sentence_of_every_such_item(real_hand):
+    # (the one item that had an entry, whose page was not among the pages the catalog was made from, is read from its page now: the section stays, for an item whose pages do not say it)
+    assert dict(real_hand.no_upgrade) == {}
+    assert json.loads((RULES / "hand-lists.json").read_text(encoding="utf-8"))["no_upgrade"] == []

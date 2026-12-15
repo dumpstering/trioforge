@@ -118,22 +118,22 @@ NOW = {
     'clr-shd-shm/tank/click': ['Pillage Enchantment', 'Superior Healing', 'Spirit Tap', 'Rune III', 'Restore Sight', 'Calm'],
     'clr-shd-shm/tank/carry': ['Walking Sleep', 'Word of Health', 'Malaisement', 'Mana Convert', 'Bramblecoat', 'Divine Aura', 'Rune I', 'Rune IV'],
     'clr-shd-shm/tank/worn': ['Unrighteous Bash', 'Heritage of Mistmoore', 'See Invisible'],
-    'clr-shd-shm/tank/proc': ['Heat Blood', "Oathbreaker's Curse", 'Scourge', "Winter's Roar", 'Earthquake', 'Banish Undead'],
+    'clr-shd-shm/tank/proc': ['Scourge', "Oathbreaker's Curse", "Winter's Roar", 'Heat Blood', 'Earthquake', 'Banish Undead'],
     'clr-shd-shm/shield/focus': ['Spell Haste II', 'Burning Affliction II', 'Improved Healing III', 'Extended Range II', 'Reagent Conservation II', 'Extended Enhancement II', 'Mana Preservation II'],
     'clr-shd-shm/shield/click': ['Pillage Enchantment', 'Superior Healing', 'Spirit Tap', 'Rune III', 'Restore Sight', 'Calm'],
     'clr-shd-shm/shield/carry': ['Walking Sleep', 'Word of Health', 'Malaisement', 'Mana Convert', 'Bramblecoat', 'Divine Aura', 'Rune I', 'Rune IV'],
     'clr-shd-shm/shield/worn': ['Unrighteous Bash', 'Heritage of Mistmoore', 'See Invisible'],
-    'clr-shd-shm/shield/proc': ['Heat Blood', "Oathbreaker's Curse", 'Scourge', "Winter's Roar", 'Earthquake', 'Banish Undead'],
+    'clr-shd-shm/shield/proc': ['Scourge', "Oathbreaker's Curse", "Winter's Roar", 'Heat Blood', 'Earthquake', 'Banish Undead'],
     'clr-shd-shm/melee/focus': ['Spell Haste II', 'Improved Damage III', 'Extended Range II', 'Improved Healing III', 'Reagent Conservation II', 'Extended Enhancement II', 'Mana Preservation II'],
     'clr-shd-shm/melee/click': ['Pillage Enchantment', 'Superior Healing', 'Spirit Tap', 'Rune III', 'Alacrity', 'Restore Sight'],
     'clr-shd-shm/melee/carry': ['Walking Sleep', 'Malaisement', 'Word of Health', 'Mana Convert', 'Bramblecoat', 'Divine Aura', 'Rune I', 'Rune IV'],
     'clr-shd-shm/melee/worn': ['Unrighteous Bash', 'Heritage of Mistmoore', 'See Invisible'],
-    'clr-shd-shm/melee/proc': ['Heat Blood', "Oathbreaker's Curse", 'Scourge', "Winter's Roar", 'Earthquake', 'Banish Undead'],
+    'clr-shd-shm/melee/proc': ['Scourge', "Oathbreaker's Curse", "Winter's Roar", 'Heat Blood', 'Earthquake', 'Banish Undead'],
     'clr-shd-shm/caster/focus': ['Spell Haste II', 'Mana Preservation II', 'Burning Affliction II', 'Improved Healing III', 'Extended Range II', 'Reagent Conservation II', 'Extended Enhancement II'],
     'clr-shd-shm/caster/click': ['Pillage Enchantment', 'Superior Healing', 'Restore Sight', 'Spirit Tap', 'Calm', 'Lull'],
     'clr-shd-shm/caster/carry': ['Mana Convert', 'Walking Sleep', 'Malaisement', 'Word of Health', 'Illusion: Tree', 'Fear', 'Companion Spirit', 'Healing'],
     'clr-shd-shm/caster/worn': ['Heritage of Mistmoore', 'See Invisible', 'Enduring Breath'],
-    'clr-shd-shm/caster/proc': ['Heat Blood', "Oathbreaker's Curse", 'Scourge', "Winter's Roar", 'Earthquake', 'Banish Undead'],
+    'clr-shd-shm/caster/proc': ['Scourge', "Oathbreaker's Curse", "Winter's Roar", 'Heat Blood', 'Earthquake', 'Banish Undead'],
 }
 
 
@@ -253,7 +253,7 @@ def test_the_scale_is_exact_end_to_end_so_that_heat_blood_is_a_full_proc_to_the_
     assert isinstance(built.ctx.proc_scale, Fraction) and value / (PER_PROC * fr(built.ctx.proc_scale)) == 1
     assert value / (PER_PROC * fr(float(built.ctx.proc_scale))) != 1  # (the float read back is not the scale)
     clr = lists(built, "clr-shd-shm", "tank")["proc"]
-    assert [o["name"] for o in clr[:4]] == ["Heat Blood", "Oathbreaker's Curse", "Scourge", "Winter's Roar"] and len({o["score"] for o in clr[:4]}) == 1
+    assert [o["name"] for o in clr[:4]] == ["Scourge", "Oathbreaker's Curse", "Winter's Roar", "Heat Blood"] and len({o["score"] for o in clr[:4]}) == 1  # (the tie goes to the value the evaluator counts: Heat Blood, exactly a full proc, is the last of the four)
 
 
 @pytest.mark.parametrize(("name", "cast"), sorted(HAND, key=lambda key: (key[0], key[1] or 0)))
@@ -328,12 +328,12 @@ def test_the_first_procs_of_the_example_trios_are_the_ones_the_hand_valuation_pu
     assert HAND[("Soul Leech", 45)] == HAND[("Spirit Strike", 35)]  # (the tie of the sixth place)
     tied = [e["id"] for e in (record_of(built, "Soul Leech", 45), record_of(built, "Spirit Strike", 35))]
     assert tied == sorted(tied)  # (the smaller id first: Soul Leech)
-    # clr-shd-shm: four procs of the most a proc scores (Heat Blood is exactly a full proc, Oathbreaker's Curse, Scourge and Winter's Roar are over it), in the order of their ids; then Earthquake (0.959) and
+    # clr-shd-shm: four procs of the most a proc scores (Heat Blood is exactly a full proc, Oathbreaker's Curse, Scourge and Winter's Roar are over it), in the order of their value (the order of their ids before the tie went to it); then Earthquake (0.959) and
     # Banish Undead (330.27 / 365.5 = 0.904); the Shaman's haste is worth 0.06 of a full proc and Cleanse 0.0075, so neither is in the list
     for role in ("tank", "shield", "melee", "caster"):
         clr = lists(built, "clr-shd-shm", role)["proc"]
-        assert [o["name"] for o in clr] == ["Heat Blood", "Oathbreaker's Curse", "Scourge", "Winter's Roar", "Earthquake", "Banish Undead"]
-        assert [o["effect"] for o in clr[:4]] == sorted(o["effect"] for o in clr[:4])  # (equal scores: by id)
+        assert [o["name"] for o in clr] == ["Scourge", "Oathbreaker's Curse", "Winter's Roar", "Heat Blood", "Earthquake", "Banish Undead"]
+        assert [o["name"] for o in clr[:4]] == ["Scourge", "Oathbreaker's Curse", "Winter's Roar", "Heat Blood"]  # (equal scores: by the value the evaluator counts for the proc, largest first, then by id)
         assert len({o["score"] for o in clr[:4]}) == 1
         ratios = [min(1.0, float(HAND[key] / FULL_PROC)) for key in (("Earthquake", 45), ("Banish Undead", 40))]
         if role in ("tank", "melee"):  # (a score is kept to three decimals: for the Shield caster and the Caster, where a full proc scores 0.025, that is too coarse to say 0.90 from 0.92)
@@ -871,6 +871,20 @@ def test_the_click_scale_is_measured_against_effects_the_lists_can_offer():
     ctx = context_of(pool, rows)
     assert ctx.cat_max["heal"] == 300
     assert ctx.cat_max["damage"] == 100  # the 9000 is a proc's
+
+
+def test_an_item_that_cannot_be_upgraded_sets_no_scale_since_it_gives_up_no_effect():
+    heal = lambda sid, name, amount: srow(sid, name, [[1, 0, amount, 0, 100, 0]], ben=1)  # noqa: E731
+    never = sitem("never-ring", ["FINGER"], [("click", "Big Heal", "Effect: Big Heal (Must Equip, Casting Time: Instant)")])
+    never["tier_rule"] = "never"
+    ring = sitem("ring", ["FINGER"], [("click", "Small Heal", "Effect: Small Heal (Must Equip, Casting Time: Instant)")])
+    sword = sitem("sword", ["PRIMARY"], [("proc", "Big Burn", "Effect: Big Burn (Combat)")])
+    sword_never = dict(sword, key="never-sword", name="never-sword", tier_rule="never")
+    rows = [heal(1, "Big Heal", 5000), heal(2, "Small Heal", 300), srow(4, "Big Burn", [[1, 0, -9000, 0, 100, 0]])]
+    ctx = context_of([never, ring, sword_never], rows)
+    assert ctx.cat_max["heal"] == 300  # (the 5000 is of an item that no list may offer: it leaves no effect)
+    assert ctx.proc_scale == 1  # (no proc is left to measure: the only one is of an item that cannot be upgraded)
+    assert context_of([never, ring, sword], rows).proc_scale != 1
 
 
 def test_the_proc_scale_is_measured_in_the_size_a_proc_score_is_given():

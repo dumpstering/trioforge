@@ -130,6 +130,17 @@ def with_no_held_items(rules):
     document = json.loads(path.read_text(encoding="utf-8"))
     document["items"] = []
     path.write_text(json.dumps(document), encoding="utf-8")
+    return without_decisions(rules)
+
+
+def without_decisions(rules):
+    """The folder of rules with the hand lists' lists of decisions about single items emptied: they name items of the real pull (the builder refuses an entry whose key no page has), and a catalog made
+    from a few invented pages has none of them. The file is written again, so its hash in the provenance is that of this copy."""
+    hand = Path(rules) / "hand-lists.json"
+    if hand.is_file():
+        lists = json.loads(hand.read_text(encoding="utf-8"))
+        lists.update({section: [] for section in ("kept_quest_items", "in_era_items", "source_overrides", "duplicate_rows") if section in lists})
+        hand.write_text(json.dumps(lists), encoding="utf-8")
     return Path(rules)
 
 
@@ -215,7 +226,7 @@ def test_the_provenance_names_every_input_with_its_hash_and_date(tmp_path, quest
     assert all("hash_of" not in record for name, record in by_file.items() if name != "rules/held.json")
     assert by_file["derived/client/zones.json"]["sha256"] == hashlib.sha256((CLIENT / "zones.json").read_bytes()).hexdigest()
     assert by_file["derived/client/zones.json"]["date"] == "2026-12-01"  # the date of ZoneNames.txt (2026-11-09 until the client of 2026-12-09)
-    assert by_file["rules/hand-lists.json"]["sha256"] == hashlib.sha256((RULES / "hand-lists.json").read_bytes()).hexdigest()
+    assert by_file["rules/hand-lists.json"]["sha256"] == hashlib.sha256((tmp_path / "rules-without-reports" / "hand-lists.json").read_bytes()).hexdigest()  # (the file the build was given: the live one with its lists of decisions emptied)
     assert by_file["derived/quests.json"]["date"] == "2026-10-11"
     assert by_file["https://eqlwiki.com/index.php?title=Category:Items"]["date"] == DATE
     for record in provenance["inputs"]:
@@ -263,6 +274,7 @@ def build_with_held(tmp_path, quests, name, document):
     rules.mkdir(parents=True)
     for file in ("hand-lists.json", "zone-aliases.json"):
         shutil.copy(RULES / file, rules / file)
+    without_decisions(rules)
     (rules / "held.json").write_text(json.dumps(document), encoding="utf-8")
     _, out = build(folder, ZORBLAX_PAGES, quests, rules=rules)
     return {file: (out / file).read_bytes() for file in OUTPUT_FILES}
@@ -539,6 +551,23 @@ def test_a_wiki_banner_hides_an_item_and_counts_as_a_hidden_reason_while_revampe
     assert counts["hidden_by_reason"] == {"no-known-source": 1, "wiki-marked-not-in-eql": 1, "wiki-marked-removed": 1}  # the note is not a reason
     assert counts["by_reason"]["wiki-marked-revamped"] == 1
     assert items["w9701"]["flags"] == ["wiki_banner_delete"] and items["w9704"]["flags"] == ["removed_note"]
+
+
+def test_a_note_that_the_item_is_not_dropping_in_everquest_legends_hides_it_although_it_lists_a_live_zone(tmp_path, quests_file):
+    said = "Not dropping in Everquest Legends as of 28 August 2026"
+    records = [
+        synthetic_record(9721, "Zorblax Shield", statsblock="Slot: SECONDARY<br>\nAC: 10", dropsfrom="[[Plane of Hate]]", notes=said),
+        synthetic_record(9722, "Quuxen Shield", statsblock="Slot: SECONDARY<br>\nAC: 10", dropsfrom="[[Plane of Hate]]", notes="Replaced the old shield, which is " + said.lower()),
+        synthetic_record(9723, "Plain Shield", statsblock="Slot: SECONDARY<br>\nAC: 10", dropsfrom="[[Plane of Hate]]"),
+    ]
+    summary, out = build(tmp_path, records, quests_file)
+    items = items_by_key(out)
+    assert level_and_codes(items["w9721"]) == ("hidden", ["wiki-marked-removed"])
+    assert items["w9721"]["flags"] == ["removed_note"]
+    assert items["w9721"]["evidence"]["reasons"][0]["seal"] == "player"  # the wiki's word, as for the drop-list note
+    assert level_and_codes(items["w9722"]) == ("wiki", ["live-source:Plane of Hate"])  # the phrase is not what the note begins with
+    assert level_and_codes(items["w9723"]) == ("wiki", ["live-source:Plane of Hate"])
+    assert summary["counts"]["hidden_by_reason"] == {"wiki-marked-removed": 1}
 
 
 def test_an_item_for_no_class_is_marked_not_for_bis_in_the_catalog(tmp_path, quests_file):
@@ -1387,6 +1416,7 @@ def test_a_held_item_that_no_item_of_the_catalog_has_is_refused_naming_the_keys(
     rules.mkdir()
     for name in ("hand-lists.json", "zone-aliases.json"):
         shutil.copy(RULES / name, rules / name)
+    without_decisions(rules)
     entry = {"name": "Zorblax Ring", "note": "kept out by its key", "seal": "model", "source": [{"kind": "public-text", "ref": "a note of the developers"}], "date": "2026-12-04"}
     held = {"version": "2026-12-04", "zones": [], "items": [{**entry, "key": "w10001"}, {**entry, "key": "w424242"}, {**entry, "key": "w424243"}]}
     (rules / "held.json").write_text(json.dumps(held), encoding="utf-8")
@@ -1638,3 +1668,70 @@ def test_an_empty_race_list_comes_only_from_a_race_none_line_and_it_is_not_for_b
             stated_none += 1
             assert "race NONE" in reasons["not-for-bis"], item["key"]
     assert stated_none > 0 and no_line > 0
+
+
+# ---- items that cannot be upgraded: the tier rule never, and where it was read ------------------------------------------------
+
+
+def no_upgrade_rules(tmp_path, entries=()):
+    """A copy of the committed rules whose list of items that cannot be upgraded holds exactly these ``(key, name)`` pairs."""
+    rules = tmp_path / "rules"
+    shutil.copytree(RULES, rules)
+    with_no_held_items(rules)
+    listed = [
+        {"key": key, "name": name, "note": "Invented for a test.", "seal": "model", "date": DATE, "source": [{"kind": "public-text", "ref": "TrioForge judgment"}]}
+        for key, name in entries
+    ]  # fmt: skip
+    edit_json(rules / "hand-lists.json", lambda d: d.update(no_upgrade=listed))
+    return rules
+
+
+CANNOT = "Item cannot be upgraded with motes"
+
+
+def rules_of(out):
+    return {key: (item["tier_rule"], item.get("no_upgrade_source")) for key, item in items_by_key(out).items()}
+
+
+def test_a_wiki_page_that_says_so_and_a_hand_list_entry_give_the_rule_never_and_the_hand_list_comes_first(tmp_path, quests_file):
+    rules = no_upgrade_rules(tmp_path, [("w9902", "Quuxen Trinket"), ("w9903", "Blarg Trinket")])
+    records = [
+        synthetic_record(9901, "Zorblax Trinket", statsblock="Slot: RANGE\nAC: 75", dropsfrom="[[Plane of Hate]]", notes=CANNOT),  # the wiki says so
+        synthetic_record(9902, "Quuxen Trinket", statsblock="Slot: RANGE\nAC: 75", dropsfrom="[[Plane of Hate]]"),  # the list says so
+        synthetic_record(9903, "Blarg Trinket", statsblock="Slot: RANGE\nAC: 75", dropsfrom="[[Plane of Hate]]", notes=CANNOT),  # both: the list is the reason
+        synthetic_record(9904, "Zorblax Ring", statsblock="Slot: FINGER", dropsfrom="[[Plane of Hate]]"),
+    ]
+    summary, out = build(tmp_path, records, quests_file, rules=rules)
+    assert rules_of(out) == {"w9901": ("never", "wiki"), "w9902": ("never", "hand-list"), "w9903": ("never", "hand-list"), "w9904": ("drop", None)}
+    for item in items_by_key(out).values():
+        assert "no_upgrade_source" in item if item["tier_rule"] == "never" else "no_upgrade_source" not in item
+    assert summary["no_upgrade"] == {"by_source": {"wiki": 1, "eqlegendstools": 0, "hand-list": 2}, "hand_list_stale": 0}
+    assert read_json(out / "catalog-summary.json")["no_upgrade"] == summary["no_upgrade"]
+
+
+def test_the_rule_never_does_not_change_the_evidence_of_the_item(tmp_path, quests_file):
+    records = [synthetic_record(9911, "Zorblax Trinket", statsblock="Slot: RANGE\nAC: 75", dropsfrom="[[Plane of Hate]]", notes=CANNOT), synthetic_record(9912, "Quuxen Trinket", statsblock="Slot: RANGE\nAC: 75", dropsfrom="[[Plane of Hate]]")]
+    _, out = build(tmp_path, records, quests_file)
+    items = items_by_key(out)
+    assert level_and_codes(items["w9911"]) == level_and_codes(items["w9912"])  # (an item that cannot be upgraded is as live as the one beside it)
+
+
+def test_the_summary_counts_the_entries_of_the_list_whose_item_is_not_on_a_page_or_has_another_name(tmp_path, quests_file, capsys):
+    rules = no_upgrade_rules(tmp_path, [("w9921", "Zorblax Trinket"), ("w9922", "Wrong Name"), ("w9999", "Gone Trinket")])
+    records = [synthetic_record(9921, "Zorblax Trinket", statsblock="Slot: RANGE\nAC: 75"), synthetic_record(9922, "Quuxen Trinket", statsblock="Slot: RANGE\nAC: 75")]
+    summary, out = build(tmp_path, records, quests_file, rules=rules)
+    assert summary["no_upgrade"] == {"by_source": {"wiki": 0, "eqlegendstools": 0, "hand-list": 2}, "hand_list_stale": 2}
+    assert rules_of(out) == {"w9921": ("never", "hand-list"), "w9922": ("never", "hand-list")}  # (a key decides: the name is for the reader)
+    wiki = make_wiki(tmp_path / "again", records)
+    argv = ["--wiki", str(wiki), "--client", str(CLIENT), "--quests", str(quests_file), "--rules", str(rules), "--date", DATE, "--workers", "0", "--out", str(tmp_path / "again-out")]
+    assert main(argv) == 0
+    assert "cannot be upgraded (2): wiki 0, eqlegendstools 0, hand-list 2; 2 stale" in capsys.readouterr().out
+
+
+def test_the_date_of_a_derived_file_in_the_provenance_is_the_newest_of_its_inputs_and_not_the_first():
+    from trioforge.data.catalog import _input_date
+
+    quests = {"provenance": {"inputs": [{"file": "a", "date": "2026-10-11"}, {"file": "b", "date": "2026-12-14"}], "generated": "2026-12-14"}}
+    assert _input_date(quests, "2026-01-01") == "2026-12-14"  # (the first input is of October: the file was made again with the wiki's quests of December)
+    assert _input_date({"provenance": {"inputs": [{"file": "a", "date": "2026-10-11"}]}}, "2026-01-01") == "2026-10-11"
+    assert _input_date({"provenance": {"inputs": []}}, "2026-01-01") == "2026-01-01" and _input_date([], "2026-01-01") == "2026-01-01"

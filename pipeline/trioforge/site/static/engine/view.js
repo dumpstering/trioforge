@@ -24,8 +24,8 @@ export class BestKitError extends Error {
  * what is past it counting; see `countedStat` of evaluate.js). None, 0 and an absent count are the profile as it is: the bundle's profiles are for a player who has not. The count is not
  * checked here or in the evaluator (the byte budget of the evaluator of a shared kit has no room for it): the page offers 0 to 49, and the protocol holds a request to that.
  */
-export function withReincarnations(profile, count) {
-  return count ? Object.freeze({ ...profile, reincarnations: count }) : profile;
+export function withReincarnations(profile, count, count55) {
+  return count || count55 ? Object.freeze({ ...profile, ...(count ? { reincarnations: count } : {}), ...(count55 ? { reincarnations_55: count55 } : {}) }) : profile;
 }
 
 /** Whether the weights of a request are the role's own: none, or every slider at x1, no custom weight and no regen window. */
@@ -44,7 +44,7 @@ export function weightsAreOwn(weights) {
  * else goes wrong is not the asker's: it is an error of the bundle itself (rules of weights the engine cannot use, a profile it cannot give for choices it has).
  */
 export function viewProfile(bundle, scenario, weights) {
-  const { race, role, buffs, evidence, deity, reincarnations } = scenario;
+  const { race, role, buffs, evidence, deity, reincarnations, reincarnations_55: reincarnations55 } = scenario;
   if (typeof evidence !== "string") throw new BestKitError("The scenario names no evidence level."); // (assembleProfile alone would take none, and the pool would be another)
   let profile;
   try {
@@ -54,7 +54,7 @@ export function viewProfile(bundle, scenario, weights) {
     throw error;
   }
   if (!profile.setups.includes(scenario.setup)) throw new BestKitError("This weapon setup is not one of the role's setups at this evidence level.");
-  profile = withReincarnations(profile, reincarnations);
+  profile = withReincarnations(profile, reincarnations, reincarnations55);
   if (weights === undefined || weights === null) return profile;
   let composed;
   try {

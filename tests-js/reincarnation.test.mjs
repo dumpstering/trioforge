@@ -56,6 +56,13 @@ describe("the rule", () => {
     expect(caps).toEqual(["510/1", "520/1", "530/1", "670/1", "990/1", "1000/1", "1000/1", "1000/1"]);
   });
 
+  it("gives 11 points of cap to a reincarnation done at level 55 and 10 to one done at level 50 (a developer's statement; Python's test holds the same numbers)", () => {
+    const cap = (a, b) => profileOf(profileWith({ ...(a ? { reincarnations: a } : {}), ...(b ? { reincarnations_55: b } : {}) })).statCap.toString();
+    expect([[0, 0], [1, 0], [0, 1], [2, 1], [1, 2], [0, 3], [49, 49], [40, 40]].map(([a, b]) => cap(a, b))).toEqual(["510/1", "520/1", "521/1", "541/1", "542/1", "543/1", "1000/1", "1000/1"]);
+    expect(profileOf(profileWith({ reincarnations_55: 1 })).pastShare.toString()).toBe("1/5"); // (soft from the first of either kind)
+    expect(profileOf(profileWith({})).pastShare.toString()).toBe("0/1");
+  });
+
   it("has no share past the cap for none, and a fifth from the first one", () => {
     expect(profileOf(profile()).pastShare.toString()).toBe("0/1");
     for (const n of [1, 2, 16, 49, 100]) expect(profileOf(profile({}, n)).pastShare.toString()).toBe("1/5");
@@ -357,6 +364,22 @@ describe("the scenario of a request", () => {
     for (const bad of [MOST_REINCARNATIONS + 1, -1, 1.5, "3", null, true, Number.NaN, [3]]) {
       expect(() => validateRequest(asked(bad), MANIFEST), String(bad)).toThrow(/bad-request/);
     }
+  });
+});
+
+describe("the second count of a request (the reincarnations done at level 55)", () => {
+  const withBoth = (a, b) => bestKitRequest({ ...C0.scenario, ...(a === undefined ? {} : { reincarnations: a }), ...(b === undefined ? {} : { reincarnations_55: b }) }, 4);
+
+  it("takes no count, or a whole number from 0 to the most the page offers, as the first does", () => {
+    expect(validateRequest(withBoth(), MANIFEST).scenario).toEqual(C0.scenario); // (a request with neither is what it was)
+    for (const [a, b] of [[0, 0], [2, 1], [undefined, 7], [MOST_REINCARNATIONS, MOST_REINCARNATIONS]]) expect(validateRequest(withBoth(a, b), MANIFEST).scenario.reincarnations_55).toBe(b);
+    for (const bad of [MOST_REINCARNATIONS + 1, -1, 1.5, "3", null, true, Number.NaN, [3]]) expect(() => validateRequest(withBoth(1, bad), MANIFEST), String(bad)).toThrow(/bad-request/);
+  });
+
+  it("makes the profile of the view with the cap of the two counts", () => {
+    const read = readBundle(JSON.parse(BUNDLE_BYTES.toString("utf8")));
+    const view = (extra) => profileOf(viewProfile(read, { ...C0.scenario, ...extra }, undefined)).statCap.toString();
+    expect([view({}), view({ reincarnations: 2 }), view({ reincarnations_55: 1 }), view({ reincarnations: 2, reincarnations_55: 1 })]).toEqual(["510/1", "530/1", "521/1", "541/1"]);
   });
 });
 

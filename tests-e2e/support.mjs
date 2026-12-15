@@ -7,6 +7,9 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/** The setups that are never the best setup of a build (written out here on purpose, so that the reader does not trust the page code it checks: `NOT_DEFAULT_SETUPS` of model/weapons.py): the Bow setup of Tank and Melee damage. */
+const NOT_DEFAULT_SETUPS = { melee: ["ranged"], tank: ["ranged"] };
+
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const TRIO = "/trio/pal-mnk-ber/";
 export const DATA = "/data/pal-mnk-ber/";
@@ -288,10 +291,12 @@ export function readShard(doc) {
     },
     /** The setups a role has scenarios for. */
     setupsFor: (role) => [...new Set(rows.filter((r) => r[1] === role).map((r) => r[3]))],
-    /** The role's best setup: the highest value, the first listed on a tie. */
+    /** The role's best setup: the highest value, the first listed on a tie; the Bow setup of Tank and Melee damage is never the best (`NOT_DEFAULT_SETUPS` above). */
     best(race, role, tier) {
       let top = null;
-      for (const row of rows) if (row[0] === race && row[1] === role && row[2] === tier && (top === null || row[5] > top[5])) top = row;
+      const mine = rows.filter((row) => row[0] === race && row[1] === role && row[2] === tier);
+      const left = mine.filter((row) => !(NOT_DEFAULT_SETUPS[role] ?? []).includes(row[3]));
+      for (const row of left.length > 0 ? left : mine) if (top === null || row[5] > top[5]) top = row;
       return top ? top[3] : null;
     },
   };

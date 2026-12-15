@@ -227,6 +227,18 @@ def test_a_weapon_has_a_second_table_with_its_damage_and_delay_and_the_seal_of_t
     assert item_html(built.out, "w80583").find_all("table", id_="weapon-tiers") == []  # nor has a shield
 
 
+def test_a_weapon_page_names_both_rules_under_its_damage_table_where_the_world_has_the_amplification(built, strict_built):
+    """The document of ``strict_built`` holds the Amplification at its own top tier, 10, so the damage of a weapon at +10 includes its term; the frozen one holds none, and the sentence names one rule."""
+    section = item_html(strict_built.out, "w80524").by_id("weapon")
+    hrefs = [a.get("href") for a in section.find_all("a")]
+    assert hrefs == ["/rules/#tier.weapon_damage_pct", "/rules/#tier.amplification"]
+    assert "The damage rises by these rules; the delay does not change:" in " ".join(section.text().split())
+    _, _, body = table_of(item_html(strict_built.out, "w80524"), "weapon-tiers")
+    assert body["Damage"][-1] == "79"  # (+10: 72 by the rate of the tier and a fifth of the untiered 36, 7 rounded half up)
+    old = item_html(built.out, "w80524").by_id("weapon")
+    assert [a.get("href") for a in old.find_all("a")] == ["/rules/#tier.weapon_damage_pct"] and "The damage rises by this rule;" in " ".join(old.text().split())
+
+
 WEAPON_KEYS = ("w80113", "w80524", "w80923", "w80988", "w90038")  # (the weapons of the fixture that have a page: two list a bonus, three list none, a bow among them)
 
 

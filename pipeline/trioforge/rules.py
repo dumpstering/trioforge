@@ -51,9 +51,11 @@ A strict document holds a rule for every row of ``rules/levels.json`` and the lo
 answer for one that is not there; a document that is not strict is not held to it (the frozen level-50 file lacks the rules added since). ``weapons.listed_bonus`` is a truth value in a strict document and is never held
 by one that is not, which is read as "a listed bonus counts" (:func:`listed_bonus_counts`); ``haste.wear_best`` is a truth value in a strict document, never held by one that is not, which is read as "off"
 (:func:`wears_best_haste`); ``level.spell_knowledge`` is the learn limit of a strict document, and a document that is not strict without it knows the spells of
-its own level (:func:`learn_limit`); ``tier.top`` is the highest tier of an item in the world of the document, held by a strict document, and a document that is not strict without it tops out at 10
+its own level (:func:`learn_limit`); ``level.spell_expansions`` says which expansions' spells a class counts from a level (:func:`spell_expansions`: a strict document holds it, the loader checks its two terms, and a document that is not strict holds none and counts every spell its learn limit allows); ``tier.top`` is the highest tier of an item in the world of the document, held by a strict document, and a document that is not strict without it tops out at 10
 (:func:`top_tier`; the loader refuses a value that is not a whole number from 10 to :data:`TOP_TIER_CEILING`); ``tier.amplification`` is the slot that top tier opens, an object of five terms the loader
-checks (its tier is the document's top tier), and a document without it has no such slot (:func:`amplification`).
+checks (its tier is the document's top tier) and a sixth, ``plain``, that a document of an earlier release may lack, and a document without the rule has no such slot (:func:`amplification`).
+
+``archery.arrow`` and ``archery.quiver`` are the arrow and the quiver of a bow shot (:mod:`trioforge.model.archery` reads them): the first is an object of the catalog key, the name, the damage (a whole number from 0) and the tier (``untiered``: the damage is counted at +0) of the one assumed arrow, the second an object of the key, the name, the weight reduction of the quiver in percent (a whole number from 1 to 100) and the part of a bow's delay that the client cuts for each percent of it (``delay_cut_per_pct``, a fraction ``p/q`` written as a text, whose denominator has no prime factor but 2 and 5, so that the cut a profile carries is the decimal it is written as, and which cuts less than the whole delay). A document that holds neither (the frozen level-50 one) scores a bow with no arrow and no quiver (the stance and the floor of the timer hold it all the same), and the loader refuses a value of another shape and, in a document that is not strict, values by level on either. That the item is in the catalog and is what the rule says is checked against the catalog, which the loader does not read (:func:`trioforge.model.archery.check`).
 
 It also keeps superseded rules out of :meth:`Rules.get`, :meth:`Rules.seal` and
 :meth:`Rules.sources`.
@@ -68,7 +70,10 @@ import json
 import math
 import operator
 import os
+import re
 from collections.abc import Mapping
+from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -76,7 +81,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 __all__ = [
-    "AMPLIFICATION", "AMPLIFICATION_STAT_KEYS", "CLASSES", "DEFAULT_LEVEL", "DEFAULT_TOP_TIER", "LEVELS_PATH", "LEVELS_SCHEMA_PATH", "LISTED_BONUS", "RULES_PATH", "SCHEMA_PATH", "TOP_TIER", "TOP_TIER_CEILING", "WEAR_BEST_HASTE", "Rules", "RulesError", "RulesLevelError", "amplification", "learn_limit", "listed_bonus_counts", "load", "load_classes", "top_tier", "wears_best_haste", "world_difference",
+    "AMPLIFICATION", "AMPLIFICATION_PLAIN_KEYS", "AMPLIFICATION_STAT_KEYS", "ARROW", "ARROW_TIER", "CLASSES", "DEFAULT_LEVEL", "DEFAULT_TOP_TIER", "LEVELS_PATH", "LEVELS_SCHEMA_PATH", "LISTED_BONUS", "QUIVER", "REGEN_RESOURCES", "REGEN_VALUE_MINUTES", "REGEN_WINDOW_CEILING", "RULES_PATH", "SCHEMA_PATH", "SPELL_EXPANSIONS", "TOP_TIER", "TOP_TIER_CEILING", "WEAR_BEST_HASTE", "Rules", "RulesError", "RulesLevelError", "SpellExpansions", "amplification", "learn_limit", "listed_bonus_counts", "load", "load_classes", "spell_expansions", "top_tier", "wears_best_haste", "world_difference",
 ]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -96,19 +101,43 @@ LISTED_BONUS = "weapons.listed_bonus"
 #: the rule that says whether a kit for a build that swings a weapon must wear the highest worn haste it can use (see :func:`wears_best_haste`)
 WEAR_BEST_HASTE = "haste.wear_best"
 
+#: the rule that says which expansions' spells a class counts from a level (see :func:`spell_expansions`)
+SPELL_EXPANSIONS = "level.spell_expansions"
+#: the rule that gives the window, in minutes, over which a point of regeneration is valued (see :func:`trioforge.model.roles.regen_windows`): one number for all three resources, or an object of the three, and the longest window it may give
+#: (``trioforge.model.roles.REGEN_T_MAX``, which a test ties to this: the window a request may name is held to the same bound)
+REGEN_VALUE_MINUTES = "regen.value_minutes"
+REGEN_RESOURCES = ("HP", "MANA", "END")
+REGEN_WINDOW_CEILING = 60
+#: the terms of its value, and the highest an expansion number or a level may be (a level of the rules file is a whole number from 1 to 99)
+_SPELL_EXPANSION_TERMS = ("in_game", "from_level")
+_SPELL_EXPANSION_CEILING = 99
+
 #: the rule that says the highest tier an item reaches in the world of a document (see :func:`top_tier`), and the rule of the slot that tier opens (see :func:`amplification`)
 TOP_TIER = "tier.top"
 AMPLIFICATION = "tier.amplification"
+
+#: the rules of the arrow and the quiver of a bow shot (see :mod:`trioforge.model.archery`), and the one tier an arrow's damage may be counted at
+ARROW = "archery.arrow"
+QUIVER = "archery.quiver"
+ARROW_TIER = "untiered"
+_ARROW_TERMS = ("item", "name", "dmg", "tier")
+_QUIVER_TERMS = ("item", "name", "weight_reduction_pct", "delay_cut_per_pct")
+#: the weight reduction of a quiver in percent, from the least to the most there can be
+QUIVER_WEIGHT_REDUCTION = (1, 100)
+_DELAY_CUT_TEXT = re.compile(r"[1-9][0-9]*/[1-9][0-9]*")
 #: the highest tier a document may hold as its top: the game's tier table and its slot test reach 11 (the formats of the browser's side take the same ceiling)
 TOP_TIER_CEILING = 11
 #: the top tier of a document that is not strict and holds no ``tier.top``: the tier the game had before the rule (the item model's ``MAX_TIER``, which a test ties to this)
 DEFAULT_TOP_TIER = 10
-#: the stats the amplification may name: the six attributes that have a heroic form in the item model (``trioforge.model.items.HEROIC_KEYS``, which a test ties to this). The client's own getter adds a fifth of every field
-#: of the donor to the same field of the host, but the model counts only the heroic stats, so a rule that named another stat (armor class, hit points, mana, endurance, attack) would be one the model does not implement:
-#: the loader refuses it and no reader has to
+#: the stats the amplification may name in its ``stats`` term: the six attributes that have a heroic form in the item model (``trioforge.model.items.HEROIC_KEYS``, which a test ties to this). A rule that named another stat
+#: there (armor class, hit points, mana, endurance, attack) would be one the model does not implement: the loader refuses it and no reader has to. The plain values that also gain a fifth are the ``plain`` term's (below)
 AMPLIFICATION_STAT_KEYS = ("STR", "STA", "AGI", "DEX", "WIS", "INT")
-#: the five terms of the value of ``tier.amplification``, in the order the live document writes them
+#: the stats and resists the amplification may name in its ``plain`` term: those that the item model adds a fifth of to the same plain value (``trioforge.model.items.PLAIN_KEYS``, which a test ties to this), armor class,
+#: hit points, mana, endurance, charisma and every resist. Attack, the regenerations and the worn haste are not here: nobody has read a fifth of them, so a rule that named one would be one the model does not implement
+AMPLIFICATION_PLAIN_KEYS = ("AC", "HP", "MANA", "END", "CHA", "FIRE", "COLD", "MAGIC", "POISON", "DISEASE", "CORRUPTION")
+#: the five terms of the value of ``tier.amplification``, in the order the live document writes them, and the sixth that a document may lack (the documents of the releases before it was read hold five)
 _AMPLIFICATION_TERMS = ("tier", "divisor", "stats", "haste", "damage")
+_AMPLIFICATION_OPTIONAL_TERMS = ("plain",)
 
 #: what the earlier rule of reading takes for a read that names no level, and the highest level a document read by that rule may be for
 DEFAULT_LEVEL = 50
@@ -401,6 +430,33 @@ def learn_limit(rules: "Rules", level: int | None = None) -> int:
     return min(rules.get("level.spell_knowledge"), level)
 
 
+@dataclass(frozen=True)
+class SpellExpansions:
+    """The rule ``level.spell_expansions`` as the readers of the spell text ask it: the expansions the game has (``in_game``: the numbers the client's text gives, 1 for the original game, 2 for Rulers of Kunark) and the level
+    from which a spell is asked for one of them (``from_level``; a class that learns a spell below it counts it whatever its expansion)."""
+
+    in_game: frozenset[int]
+    from_level: int
+
+    def counts(self, expansion: int, level: int) -> bool:
+        """Whether a spell of ``expansion`` that a class learns at ``level`` counts: any spell learned below ``from_level``, and from it only a spell of an expansion in the game (0, which the text gives a spell it names no expansion for, and -1 are none)."""
+        return level < self.from_level or expansion in self.in_game
+
+    def value(self) -> dict[str, Any]:
+        """The rule's own value (sorted lists, so that a file records it as the rules write it)."""
+        return {"in_game": sorted(self.in_game), "from_level": self.from_level}
+
+
+def spell_expansions(rules: "Rules") -> SpellExpansions | None:
+    """The expansions whose spells a class counts from a level under ``rules``: the rule ``level.spell_expansions`` of a strict document (the loader refuses one that does not hold it, and a read of it that finds it superseded
+    raises), and None for a document that is not strict and holds none (the frozen level-50 world, which counts every spell its learn limit allows). This is the one question; :func:`trioforge.sources.client_spells.known_spells`
+    and the derivation of the effects layer's spell file ask it."""
+    if not rules.strict and not rules.has("level.spell_expansions"):
+        return None
+    value = rules.get("level.spell_expansions")
+    return SpellExpansions(frozenset(value["in_game"]), value["from_level"])
+
+
 def top_tier(rules: "Rules") -> int:
     """The highest tier an item reaches in the world of ``rules``: the rule ``tier.top`` of a strict document (the loader refuses one that does not hold it, and one whose value is not a whole number from 10 to
     :data:`TOP_TIER_CEILING`), and 10 for a document that is not strict and holds none (the tier the game had before the rule, which the frozen level-50 world keeps). A strict document never falls back: a read of the
@@ -411,10 +467,11 @@ def top_tier(rules: "Rules") -> int:
 
 
 def amplification(rules: "Rules") -> dict[str, Any] | None:
-    """The slot that the top tier of ``rules`` opens, or None when the document has no such rule (the frozen level-50 world has none, and a retired rule is no slot). A dict of five terms, a copy the caller may change:
+    """The slot that the top tier of ``rules`` opens, or None when the document has no such rule (the frozen level-50 world has none, and a retired rule is no slot). A dict of five terms and, where the document holds it, a sixth, a copy the caller may change:
     ``tier`` (the tier that opens the slot: the document's top tier), ``divisor`` (the item's own exaltation adds the untiered value of each of its ``stats`` divided by this, as heroic stats), ``stats`` (a list of the six
-    attributes that have a heroic form, never charisma), ``haste`` (an **amount** of worn haste the slot adds to an item with haste) and ``damage`` (a **divisor**, not an amount: the untiered damage of a weapon over it, rounded half up,
-    is added to the weapon's damage; the client's term for an item that is its own donor is the damage over 5), the last two held at 0 (nothing added) until they are read in the game. The loader refuses a value of another shape."""
+    attributes that have a heroic form in the model: it has none for charisma, whose fifth is the ``plain`` term's), ``haste`` (an **amount** of worn haste the slot adds to an item with haste) and ``damage`` (a **divisor**, not an amount: the untiered damage of a weapon over it, rounded half up,
+    is added to the weapon's damage: 5 in the live rules, the client's term for an item that is its own donor, which players have read), and ``haste`` held at 0 (nothing added) until it is read in the game; the sixth term, ``plain``
+    (a list of the stats and resists of :data:`AMPLIFICATION_PLAIN_KEYS`, in any order), says which plain values of the item also gain the untiered value over ``divisor``; a document without it adds none. The loader refuses a value of another shape."""
     if not rules.has("tier.amplification"):
         return None
     return rules.get("tier.amplification")
@@ -460,6 +517,9 @@ def _problems(data: Any, table: Mapping[str, str] | None = None) -> list[str]:
     problems.extend(_curve_problems(data))
     problems.extend(_level_problems(data, load_classes() if table is None else table))
     problems.extend(_tier_problems(data))
+    problems.extend(_spell_expansion_problems(data))
+    problems.extend(_regen_window_problems(data))
+    problems.extend(_archery_problems(data))
     # A malformed date breaks both the 'pattern' and the 'format' keyword of the schema.
     return list(dict.fromkeys(problems))
 
@@ -547,8 +607,8 @@ def _is_whole(value: Any) -> bool:
 
 def _tier_problems(data: Any) -> list[str]:
     """What the two rules of the top tier ask of a document, strict or not: ``tier.top`` is a whole number from :data:`DEFAULT_TOP_TIER` to :data:`TOP_TIER_CEILING`; ``tier.amplification`` is an object of exactly the five
-    terms of :data:`_AMPLIFICATION_TERMS`, its ``tier`` equal to the top tier of the document (the value of ``tier.top``, or 10 in a document that is not strict and holds none), its ``divisor`` a positive whole number, its
-    ``stats`` a list of distinct stats of :data:`AMPLIFICATION_STAT_KEYS` (the six heroic attributes: no charisma, no plain stat), its ``haste`` (an amount) and ``damage`` (a divisor) whole numbers from 0; and neither rule has ``levels`` in a document that is not strict (a read with no level takes the entry for
+    terms of :data:`_AMPLIFICATION_TERMS` (and the optional ``plain``), its ``tier`` equal to the top tier of the document (the value of ``tier.top``, or 10 in a document that is not strict and holds none), its ``divisor`` a positive whole number, its
+    ``stats`` a list of distinct stats of :data:`AMPLIFICATION_STAT_KEYS` (the six heroic attributes: charisma is a plain stat here), its ``haste`` (an amount) and ``damage`` (a divisor) whole numbers from 0, its ``plain``, where it is there, a list of distinct stats and resists of :data:`AMPLIFICATION_PLAIN_KEYS`; and neither rule has ``levels`` in a document that is not strict (a read with no level takes the entry for
     level 50, which none of these checks would have seen; a strict document refuses ``levels`` on a rule that is not per-level already). A rule that is superseded is history and is not held to any of it. Malformed shapes are skipped here; the schema reports them."""
     rules = data.get("rules") if isinstance(data, dict) else None
     if not isinstance(rules, list):
@@ -576,13 +636,79 @@ def _tier_problems(data: Any) -> list[str]:
     return problems
 
 
+def _archery_problems(data: Any) -> list[str]:
+    """What the two rules of a bow shot ask of a document, strict or not: ``archery.arrow`` is an object of exactly an ``item`` (the catalog key, text), a ``name`` (text), a ``dmg`` (a whole number from 0) and a ``tier`` that says ``untiered``;
+    ``archery.quiver`` an object of exactly an ``item`` and a ``name`` (text), a ``weight_reduction_pct`` (a whole number from 1 to 100) and a ``delay_cut_per_pct`` (a text ``p/q``, positive, whose denominator has no prime factor but 2 and 5, and whose product with the weight reduction is under 1: a quiver never cuts the whole delay); and neither has ``levels`` in a document that is not strict (a read with no level takes the entry for level
+    50, which no check of the value would see). A rule that is superseded is history and is not held to it. Malformed shapes are skipped here; the schema reports them."""
+    rules = data.get("rules") if isinstance(data, dict) else None
+    if not isinstance(rules, list):
+        return []
+    strict = data.get("strict_levels") is True
+    problems: list[str] = []
+    for index, rule in enumerate(rules):
+        if not isinstance(rule, dict) or rule.get("id") not in (ARROW, QUIVER) or rule.get("status") == "superseded":
+            continue
+        head = f"{_label(data, ('rules', index))}"
+        if not strict and "levels" in rule:
+            problems.append(f"{head}: has levels, but an arrow and a quiver are the same at any level (a read with no level takes the entry for level {DEFAULT_LEVEL}, which no check of the value sees)")
+        value = rule.get("value")
+        terms = _ARROW_TERMS if rule["id"] == ARROW else _QUIVER_TERMS
+        if not isinstance(value, dict):
+            problems.append(f"{head}: the value is {value!r}, an object of the terms {', '.join(terms)}")
+            continue
+        problems.extend(f"{head}: lacks the term {term!r}" for term in terms if term not in value)
+        problems.extend(f"{head}: has the term {str(term)!r}, which is not one of {', '.join(terms)}" for term in value if term not in terms)
+        for term in ("item", "name"):
+            if term in value and (not isinstance(value[term], str) or not value[term].strip()):
+                problems.append(f"{head}: {term} is {value[term]!r}, a text that names the item of the catalog (not blank)")
+        if rule["id"] == ARROW:
+            if "dmg" in value and not (_is_whole(value["dmg"]) and value["dmg"] >= 0):
+                problems.append(f"{head}: dmg is {value['dmg']!r}, a whole number from 0 (the damage of the arrow at +0)")
+            if "tier" in value and value["tier"] != ARROW_TIER:
+                problems.append(f"{head}: tier is {value['tier']!r}, but the damage of the arrow is counted at +0 and the value says {ARROW_TIER!r} (whether an arrow can be upgraded has not been read in the game)")
+        else:
+            low, high = QUIVER_WEIGHT_REDUCTION
+            reduction, cut = value.get("weight_reduction_pct"), value.get("delay_cut_per_pct")
+            whole = _is_whole(reduction) and low <= reduction <= high
+            if "weight_reduction_pct" in value and not whole:
+                problems.append(f"{head}: weight_reduction_pct is {reduction!r}, a whole number from {low} to {high} (the weight reduction of the quiver in percent)")
+            if "delay_cut_per_pct" in value:
+                fraction = _fraction_of(cut)
+                if fraction is None or fraction <= 0 or any(prime not in (2, 5) for prime in _prime_factors(fraction.denominator)):
+                    problems.append(f"{head}: delay_cut_per_pct is {cut!r}, a fraction p/q written as a text (such as '1/400') whose denominator has no prime factor but 2 and 5: the part of the delay that the client cuts for each percent of weight reduction")
+                elif f"{fraction.numerator}/{fraction.denominator}" != cut:
+                    problems.append(f"{head}: delay_cut_per_pct is {cut!r}, which is not in lowest terms (write {fraction.numerator}/{fraction.denominator}): the bundle carries the text as it is, and the browser reads a reduced fraction only")
+                elif whole and reduction * fraction >= 1:
+                    problems.append(f"{head}: a weight reduction of {reduction} percent at {cut} of the delay for each percent cuts the whole delay or more (it must cut less)")
+                elif whole and Fraction(str(float(reduction * fraction))) != reduction * fraction:
+                    problems.append(f"{head}: a weight reduction of {reduction} percent at {cut} of the delay for each percent cuts {reduction * fraction} of it, which is not a decimal number that a profile can carry exactly")
+    return problems
+
+
+def _fraction_of(text: Any) -> Fraction | None:
+    """The fraction of a text ``p/q`` of the rules (no sign, no point), or None for anything else."""
+    return Fraction(text) if isinstance(text, str) and _DELAY_CUT_TEXT.fullmatch(text) else None
+
+
+def _prime_factors(number: int) -> set[int]:
+    factors, divisor = set(), 2
+    while number > 1:
+        while number % divisor == 0:
+            factors.add(divisor)
+            number //= divisor
+        divisor += 1
+    return factors
+
+
 def _amplification_problems(value: Any, top: int | None) -> list[str]:
     """What is wrong with the value of ``tier.amplification``; ``top`` is the top tier of the document, or None where it cannot be told (then the tier is held to be a whole number and no more)."""
     head = AMPLIFICATION
     if not isinstance(value, dict):
         return [f"{head} is {value!r}: it is an object of the terms {', '.join(_AMPLIFICATION_TERMS)}"]
     problems = [f"{head} lacks the term {term!r}" for term in _AMPLIFICATION_TERMS if term not in value]
-    problems.extend(f"{head} has the term {str(term)!r}, which is not one of {', '.join(_AMPLIFICATION_TERMS)}" for term in value if term not in _AMPLIFICATION_TERMS)
+    problems.extend(
+        f"{head} has the term {str(term)!r}, which is not one of {', '.join((*_AMPLIFICATION_TERMS, *_AMPLIFICATION_OPTIONAL_TERMS))}" for term in value if term not in _AMPLIFICATION_TERMS and term not in _AMPLIFICATION_OPTIONAL_TERMS
+    )
     tier = value.get("tier")
     if "tier" in value:
         if not _is_whole(tier):
@@ -599,15 +725,97 @@ def _amplification_problems(value: Any, top: int | None) -> list[str]:
         else:
             for key in stats:
                 if not isinstance(key, str) or key not in AMPLIFICATION_STAT_KEYS:
-                    note = "no heroic stat is charisma" if key == "CHA" else f"a stat with a heroic form: {', '.join(AMPLIFICATION_STAT_KEYS)}"
+                    note = "the model has no heroic form for charisma: name it in plain" if key == "CHA" else f"a stat with a heroic form: {', '.join(AMPLIFICATION_STAT_KEYS)}"
                     problems.append(f"{head}: stats names {key!r}, which is not allowed ({note})")
             repeated = sorted({key for key in stats if isinstance(key, str) and stats.count(key) > 1})
             if repeated:
                 problems.append(f"{head}: stats names {', '.join(repeated)} more than once")
+    if "plain" in value:
+        plain = value["plain"]
+        if not isinstance(plain, list):
+            problems.append(f"{head}: plain is {plain!r}, a list of the stats and resists that gain a fifth as plain values")
+        else:
+            for key in plain:
+                if not isinstance(key, str) or key not in AMPLIFICATION_PLAIN_KEYS:
+                    problems.append(f"{head}: plain names {key!r}, which is not allowed (a stat or resist that gains a fifth as a plain value: {', '.join(AMPLIFICATION_PLAIN_KEYS)})")
+            repeated = sorted({key for key in plain if isinstance(key, str) and plain.count(key) > 1})
+            if repeated:
+                problems.append(f"{head}: plain names {', '.join(repeated)} more than once")
     for term, meaning in (("haste", "the amount of worn haste the slot adds"), ("damage", "the divisor of the weapon damage term: the untiered damage over it is added")):
         number = value.get(term)
         if term in value and not (_is_whole(number) and number >= 0):
             problems.append(f"{head}: {term} is {number!r}, a whole number from 0 ({meaning}; 0 until it is read in the game)")
+    return problems
+
+
+def _spell_expansion_problems(data: Any) -> list[str]:
+    """What ``level.spell_expansions`` asks of a document: its value is an object of exactly the terms ``in_game`` (a list, not empty, of distinct whole numbers from 1 to 99: the expansions of the client's text that the game has) and
+    ``from_level`` (a whole number from 1 to 99), and a document that is not strict does not hold it (the frozen world counts every spell its learn limit allows, and a rule that would drop some is a rule of a strict document).
+    A rule that is superseded is history and is not held to the shape. Malformed shapes of the rule's other fields are skipped here; the schema reports them."""
+    rules = data.get("rules") if isinstance(data, dict) else None
+    if not isinstance(rules, list):
+        return []
+    strict = data.get("strict_levels") is True
+    problems: list[str] = []
+    for rule in rules:
+        if not isinstance(rule, dict) or rule.get("id") != SPELL_EXPANSIONS or rule.get("status") == "superseded":
+            continue
+        if not strict:
+            problems.append(f"{SPELL_EXPANSIONS} is a rule of a strict document: a document that is not strict counts every spell its learn limit allows and holds no rule that says otherwise")
+        value = rule.get("value")
+        head = f"{SPELL_EXPANSIONS} is {value!r}"
+        if not isinstance(value, dict):
+            problems.append(f"{head}: it is an object of the terms {', '.join(_SPELL_EXPANSION_TERMS)}")
+            continue
+        problems.extend(f"{SPELL_EXPANSIONS} lacks the term {term!r}" for term in _SPELL_EXPANSION_TERMS if term not in value)
+        problems.extend(f"{SPELL_EXPANSIONS} has the term {str(term)!r}, which is not one of {', '.join(_SPELL_EXPANSION_TERMS)}" for term in value if term not in _SPELL_EXPANSION_TERMS)
+        if "in_game" in value:
+            listed = value["in_game"]
+            if not isinstance(listed, list) or not listed:
+                problems.append(f"{SPELL_EXPANSIONS}: in_game is {listed!r}, a list of the expansion numbers the game has (not empty)")
+            else:
+                bad = [number for number in listed if not (_is_whole(number) and 1 <= number <= _SPELL_EXPANSION_CEILING)]
+                problems.extend(f"{SPELL_EXPANSIONS}: in_game names {number!r}, which is not a whole number from 1 to {_SPELL_EXPANSION_CEILING}" for number in bad)
+                if not bad and len(set(listed)) != len(listed):
+                    problems.append(f"{SPELL_EXPANSIONS}: in_game names an expansion more than once")
+        if "from_level" in value:
+            level = value["from_level"]
+            if not (_is_whole(level) and 1 <= level <= _SPELL_EXPANSION_CEILING):
+                problems.append(f"{SPELL_EXPANSIONS}: from_level is {level!r}, a whole number from 1 to {_SPELL_EXPANSION_CEILING} (the level from which a spell is asked for its expansion)")
+    return problems
+
+
+def _regen_window_problems(data: Any) -> list[str]:
+    """What ``regen.value_minutes`` asks of a document: its value is one number of minutes from 0 to :data:`REGEN_WINDOW_CEILING` (the window of all three resources, which the frozen level-50 world holds) or an object of exactly the
+    three resources of :data:`REGEN_RESOURCES`, each a number of minutes in the same range (a truth value is no number, and nor is a number that is not finite). A rule that is superseded is history and is not held to it.
+    Malformed shapes of the rule's other fields are skipped here; the schema reports them."""
+    rules = data.get("rules") if isinstance(data, dict) else None
+    if not isinstance(rules, list):
+        return []
+    problems: list[str] = []
+
+    def window(number: Any) -> bool:
+        if isinstance(number, bool) or not isinstance(number, (int, float)):
+            return False
+        return (isinstance(number, int) or math.isfinite(number)) and 0 <= number <= REGEN_WINDOW_CEILING  # (a whole number too large for a float is out of range, and is no error of arithmetic)
+
+    strict = isinstance(data, dict) and data.get("strict_levels") is True
+    for index, rule in enumerate(rules):
+        if not isinstance(rule, dict) or rule.get("id") != REGEN_VALUE_MINUTES or rule.get("status") == "superseded":
+            continue
+        if not strict and "levels" in rule:
+            problems.append(f"{_label(data, ('rules', index))}: has levels, but the window of the regeneration is the same at any level (a read with no level takes the entry for level {DEFAULT_LEVEL}, which no check of the value sees)")
+        value = rule.get("value")
+        head = f"{REGEN_VALUE_MINUTES} is {value!r}"
+        if not isinstance(value, dict):
+            if not window(value):
+                problems.append(f"{head}: the window is a number of minutes from 0 to {REGEN_WINDOW_CEILING}, or an object that gives one for each of {', '.join(REGEN_RESOURCES)}")
+            continue
+        problems.extend(f"{REGEN_VALUE_MINUTES} lacks the window of {resource}" for resource in REGEN_RESOURCES if resource not in value)
+        problems.extend(f"{REGEN_VALUE_MINUTES} has a window for {str(key)!r}, which is none of {', '.join(REGEN_RESOURCES)}" for key in value if key not in REGEN_RESOURCES)
+        problems.extend(
+            f"{REGEN_VALUE_MINUTES}: the window of {resource} is {value[resource]!r}, a number of minutes from 0 to {REGEN_WINDOW_CEILING}" for resource in REGEN_RESOURCES if resource in value and not window(value[resource])
+        )
     return problems
 
 

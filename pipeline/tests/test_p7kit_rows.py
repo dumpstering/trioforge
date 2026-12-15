@@ -195,6 +195,12 @@ def test_the_rules_behind_the_stats_of_a_trio_page_name_the_amplification_when_a
     plain = frozen.trio_page(world.results, live, world.caps, world.pages, world.vecs)
     assert [rule.id for rule in plain.stat_rules] == list(view.STAT_RULES)  # (a live rulebook alone changes nothing: the rows have to carry the stats)
 
+    def with_plain_fifth(key, tier):
+        return dataclasses.replace(world.vecs(key, tier), amplified=True)  # (a number that is no heroic stat, the fifth of a resist, say, was changed by the Amplification)
+
+    fifth = frozen.trio_page(world.results, live, world.caps, world.pages, with_plain_fifth)
+    assert [rule.id for rule in fifth.stat_rules] == ["tier.stat_rule", "tier.amplification", *view.STAT_RULES[1:]]
+
 
 def test_the_next_best_item_is_the_runner_up_for_the_slot(world):
     d = world.results.defaults

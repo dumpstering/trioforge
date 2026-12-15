@@ -1,5 +1,5 @@
 {
-  "version": "2026-10-14",
+  "version": "2026-12-15",
   "notes": [
     "Hand-kept lists that no automatic rule can catch. Pages are matched by exact wiki page title after normalization, never by substring.",
     "removed: a patch note says the item no longer drops. The Kedge Backbone note removes one dropper; the design hides the item anyway.",
@@ -13,7 +13,12 @@
     "in_era_tags, 2026-12-11: Kunark Era, Chardok Era, Chardok Revamp Era and the two tags of the class epics (Epics Era and EpicQuests Era) moved from out_of_era_tags to in_era_tags: every item of Rulers of Kunark counts, and rules/held.json no longer holds a zone or an era tag. An item with one of these tags is read by its sources alone. The tags are written as the page parser writes them and compared in any case.",
     "shields and not_shields (added 2026-10-14): judgments about the item type, matched by catalog key. The name is for the reader: the build summary counts an entry whose name is not the item's as stale. The catalog builder types an item as a shield (item_type Shield) when the page states it, else when the item fits the off-hand slot, alone or with the back slot and no other, has no weapon numbers, has an armor class above zero and has shield, buckler, aegis, bulwark or targe in its name, else when it is in shields. An item in not_shields is never typed as a shield, whatever the page or its name says.",
     "shields: off-hand armor pieces that are shields although neither the page nor the name says so. The note gives the evidence, the icon (lucy_img_id) that the item shares with items named shield. not_shields: held items, crystals and the like, whose names have the word shield (the Shield of the Devout was added after the two webshields: the same icon and size, a weight of 0.5 stone). Both lists are the maintainer's judgment (seal model, source TrioForge judgment, as for the judgment constants of rules.json), not facts that a file states.",
-    "exists_unflagged_zones, Nektropos Castle (client zone 28), added 2026-10-25 and removed 2026-11-24: the client did not flag the zone then, and the maintainers decided that the zone page of EQ Legends Tools (46 items drop there) is the source of truth for the items it lists, so the zone was taken to exist in EQL (seal player). The client flagged the zone with the zone names of 2026-11-09, so the entry was removed on 2026-11-24: the items of the zone are live by the client's flag, and the zone page of EQ Legends Tools stays the source of their stats and drops (the catalog builder reads it with --eqlegendstools)."
+    "exists_unflagged_zones, Nektropos Castle (client zone 28), added 2026-10-25 and removed 2026-11-24: the client did not flag the zone then, and the maintainers decided that the zone page of EQ Legends Tools (46 items drop there) is the source of truth for the items it lists, so the zone was taken to exist in EQL (seal player). The client flagged the zone with the zone names of 2026-11-09, so the entry was removed on 2026-11-24: the items of the zone are live by the client's flag, and the zone page of EQ Legends Tools stays the source of their stats and drops (the catalog builder reads it with --eqlegendstools).",
+    "kept_quest_items: an item that a quest of the table takes on hand-in, which is kept and worn in the game all the same. The ladder does not mark it not-for-bis for the quest (a temporary item, or one open to no class, is still marked).",
+    "in_era_items: an item whose only reason to be disputed is an out-of-era wiki tag, and which is in the game. The tag is no reason to dispute or hide it; the other reasons stay. The tag list itself is not changed, so the other items of the tag stay as they are.",
+    "source_overrides: the sources of an item that the wiki has wrong, replaced by the entry's sources (drops with zone and creatures, and quests; a drop whose creature is not settled names none). The entry's source says who saw it, as in the other lists.",
+    "no_upgrade: an item that cannot be upgraded with motes although no page says so (the notes of the wiki and of EQ Legends Tools say it of the others). None yet.",
+    "duplicate_rows: a row of the catalog that is the same item as another row under another spelling of its name (the wiki page has a typo that EQ Legends Tools does not have: the Hammered Golden Loop and the Thurible of Efficacy). The row named is left out of kits and the row it repeats (of) is kept, so that a kit cannot wear the Lore item once under each name."
   ],
   "removed": [
     {
@@ -152,6 +157,7 @@
     "Temple Era"
   ],
   "out_of_era_tags": ["Fearhaterevamp Era", "Luclin Era", "Velious Era"],
+  "no_upgrade": [],
   "shields": [
     {
       "key": "w52912",
@@ -250,6 +256,57 @@
       "seal": "model",
       "source": [{"kind": "public-text", "ref": "TrioForge judgment"}],
       "date": "2026-10-14"
+    }
+  ],
+  "kept_quest_items": [
+    {
+      "key": "w16557",
+      "name": "Will of Innoruuk",
+      "note": "The quest table says a quest takes this item on hand-in. In the game the item is kept and worn, so it counts for best-in-slot.",
+      "seal": "player",
+      "source": [{"kind": "private-player", "ref": "maintainer's private observation"}],
+      "date": "2026-12-14"
+    }
+  ],
+  "in_era_items": [
+    {
+      "key": "w32826",
+      "name": "Greenmist Boots",
+      "note": "The wiki tags the item with an out-of-era period, but it is in the game and worn, and it drops in Plane of Fear. Only the out-of-era tag is overridden: the item has a live drop and no other reason to be disputed.",
+      "seal": "player",
+      "source": [{"kind": "private-player", "ref": "maintainer's private observation"}],
+      "date": "2026-12-14"
+    }
+  ],
+  "source_overrides": [
+    {
+      "key": "w17295",
+      "name": "Spirit Wracked Cord",
+      "note": "The wiki gives quests as the source. Players report that the quest is not in the game: the item drops in Chardok, from the creature that the page of EQ Legends Tools names. The entry keeps that drop, creature and all, and no quest.",
+      "seal": "player",
+      "source": [{"kind": "private-player", "ref": "maintainer's private observation"}],
+      "date": "2026-12-15",
+      "sources": {"drops": [{"zone": "Chardok", "npcs": ["Grand Lorekeeper Kino Shai`din"]}], "sold_by": [], "quests": [], "crafted": []}
+    }
+  ],
+  "duplicate_rows": [
+    {
+      "key": "w35503",
+      "name": "Hammered Golden Loop",
+      "note": "The same earring as the row of EQ Legends Tools named Hammered Golden Hoop (w52528): the wiki page has a typo in the name, the stats, slots and classes are those of the other row, and the other row says Lore. Both rows were live, so a kit could wear the earring once from each.",
+      "seal": "model",
+      "source": [{"kind": "url", "ref": "https://eqlegendstools.com/items/hammered-golden-hoop/"}],
+      "date": "2026-12-15",
+      "of": "w52528"
+    },
+    {
+      "key": "w73769",
+      "name": "Thurible of Efficacy",
+      "note": "The same ring as the row of EQ Legends Tools named Thurnible of Efficacy (rlt-thurnible-of-efficacy): the wiki page has a typo in the name, and the slot, classes and weight are those of the other row, which says Lore. A kit has two Any places that take any item, so it could wear the ring once from each row.",
+      "seal": "model",
+      "source": [{"kind": "url", "ref": "https://eqlegendstools.com/items/thurnible-of-efficacy/"}],
+      "date": "2026-12-15",
+      "of": "rlt-thurnible-of-efficacy"
     }
   ]
 }

@@ -68,7 +68,7 @@ __all__ = [
 
 MAX_JOBS = 256  # the most jobs one matrix makes on GitHub
 PROCESSES = 4  # the processes of one batch: the 4 vCPUs of a standard runner
-JOB_TIMEOUT_MINUTES = 30  # the longest a job may run (the workflow's ``timeout-minutes``, and the most the hardening test of the repository allows)
+JOB_TIMEOUT_MINUTES = 150  # the longest a job may run (the workflow's ``timeout-minutes``, and the most the hardening test of the repository allows)
 SETUP_SECONDS = 300  # what a job spends before the batch (checkout, Python, the hashed install of the lock) and after it (the upload), with room to spare
 JOB_BUDGET_SECONDS = JOB_TIMEOUT_MINUTES * 60 - SETUP_SECONDS - 180  # the seconds the batch of a job may use: a trio is not started when they are used up, and one that runs past them is stopped
 #: The least a trio can take on a runner, in seconds: the phases of the batch that do not divide over the processes (the inputs, the seals, the flip check, the files) alone are about this long, so a job

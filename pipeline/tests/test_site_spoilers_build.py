@@ -98,6 +98,60 @@ def test_a_new_item_that_the_item_table_lacks_is_not_in_the_file(tmp_path):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
+def test_the_source_overrides_are_read_from_the_folder_of_the_zone_table_that_the_build_is_given_and_not_from_the_checkout(tmp_path, monkeypatch):
+    """A build made against another rules folder (its zone table, beside which its hand lists are) takes its hand lists, as the catalog was made with them."""
+    from trioforge.site import newitems
+
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    shutil.copy(build.DEFAULT_ZONE_ALIASES, rules / "zone-aliases.json")
+    lists = json.loads(build.DEFAULT_HAND_LISTS.read_text(encoding="utf-8"))
+    assert lists["source_overrides"]  # (the checkout's lists override a source: the folder's own do not)
+    lists["source_overrides"] = []
+    (rules / "hand-lists.json").write_text(json.dumps(lists), encoding="utf-8")
+    asked = []
+
+    def spy(*args, overridden, **kwargs):
+        asked.append(overridden)
+        return []
+
+    monkeypatch.setattr(newitems, "new_items", spy)
+    build.new_item_keys({}, {"items": []}, rules / "zone-aliases.json", build.REPO_ROOT / "derived" / "quests.json")
+    build.new_item_keys({}, {"items": []}, build.DEFAULT_ZONE_ALIASES, build.REPO_ROOT / "derived" / "quests.json")
+    assert asked[0] == frozenset()
+    assert asked[1] == frozenset(entry["key"] if isinstance(entry, dict) else entry for entry in json.loads(build.DEFAULT_HAND_LISTS.read_text(encoding="utf-8"))["source_overrides"])
+
+
+def test_a_build_given_another_rules_file_reads_the_zone_table_and_the_hand_lists_beside_it_and_falls_back_to_the_checkouts(tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "rules.json").write_text("{}", encoding="utf-8")
+    assert build.rule_files(other / "rules.json", None) == (build.DEFAULT_ZONE_ALIASES, build.DEFAULT_HAND_LISTS)  # (the folder has neither file: the checkout's)
+    (other / "zone-aliases.json").write_text("{}", encoding="utf-8")
+    (other / "hand-lists.json").write_text("{}", encoding="utf-8")
+    assert build.rule_files(other / "rules.json", None) == (other / "zone-aliases.json", other / "hand-lists.json")  # (--rules: both come from its folder)
+    assert build.rule_files(None, None) == (build.DEFAULT_ZONE_ALIASES, build.DEFAULT_HAND_LISTS)
+    alone = tmp_path / "alone"
+    alone.mkdir()
+    (alone / "custom-aliases.json").write_text("{}", encoding="utf-8")
+    assert build.rule_files(None, alone / "custom-aliases.json") == (alone / "custom-aliases.json", build.DEFAULT_HAND_LISTS)  # (a zone table by itself: no hand lists beside it, the checkout's)
+    (alone / "hand-lists.json").write_text("{}", encoding="utf-8")
+    assert build.rule_files(None, alone / "custom-aliases.json") == (alone / "custom-aliases.json", alone / "hand-lists.json")
+    assert build.rule_files(other / "rules.json", alone / "custom-aliases.json") == (alone / "custom-aliases.json", other / "hand-lists.json")  # (a zone table that is asked for, and the hand lists of the rules)
+
+
+def test_a_zone_table_by_itself_with_no_hand_lists_beside_it_still_works_for_the_spoiler_filter(tmp_path, monkeypatch):
+    from trioforge.site import newitems
+
+    alone = tmp_path / "alone"
+    alone.mkdir()
+    shutil.copy(build.DEFAULT_ZONE_ALIASES, alone / "custom-aliases.json")
+    asked = []
+    monkeypatch.setattr(newitems, "new_items", lambda *args, overridden, **kwargs: asked.append(overridden) or [])
+    build.new_item_keys({}, {"items": []}, alone / "custom-aliases.json", build.REPO_ROOT / "derived" / "quests.json")
+    assert asked[0] == frozenset(entry["key"] for entry in json.loads(build.DEFAULT_HAND_LISTS.read_text(encoding="utf-8"))["source_overrides"])  # (the checkout's lists, as before)
+
+
 def test_the_file_is_one_of_the_files_of_a_site_and_inside_its_budget(world):
     out, _, _ = world
     text = read(out, "data/spoilers.json")

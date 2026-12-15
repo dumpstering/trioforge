@@ -1,6 +1,6 @@
 # Effects plan fixtures
 
-`plan-parity.json` holds the plans of the effects layer that the browser's matcher is held to: for each case a kit, the plan Python makes for it and the effects that find no room. It is made by
+`plan-parity.json` holds the plans of the effects layer that the browser's matcher is held to: for each case a kit and the weapon setup it is worn under, the plan Python makes for it and the effects that find no room, and a table of where the kit evaluator counts a weapon proc (a weapon, a place and a setup). It is made by
 
 ```
 PYTHONPATH=pipeline python -m trioforge.effects.fixtures --root fixtures/frozen-level-50 --catalog fixtures/frozen-level-50/derived/catalog.json

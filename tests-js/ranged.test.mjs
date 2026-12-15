@@ -151,13 +151,13 @@ describe("the builder, the pruning and the solve", () => {
     expect(worn(answer, "FEET")).toEqual(["it-boots"]);
   });
 
-  it("keeps the range place to bows in the grouping and the pruning, and drops a bow that another beats", () => {
+  it("keeps the range place to bows in the grouping and the pruning, and keeps every bow", () => {
     expect([...fitGroups(bow("it-a", 30, 40), "ranged", "explicit")]).toEqual(["RANGE"]);
     expect([...fitGroups(gear("it-c", ["RANGE"], { stats: { HP: 3 } }), "ranged", "explicit")]).toEqual([]);
     expect([...fitGroups(gear("it-c", ["RANGE"], { stats: { HP: 3 } }), "stick", "explicit")]).toEqual(["RANGE"]);
     const items = [bow("it-a", 30, 40, { classes: ["WAR"] }), bow("it-b", 30, 40, { stats: { HP: 4 }, classes: ["WAR"] }), bow("it-c", 20, 40, { stats: { HP: 9 }, classes: ["WAR"] }), bow("it-d", 10, 40, { classes: ["WAR"] })];
     const kept = prune(items, profile(), 0, "ranged", null, { any_rule: "explicit", haste_assumed: 0 }).map((item) => item.key);
-    expect(kept).not.toContain("it-d");
     expect(kept).toContain("it-b");
+    expect(kept).toContain("it-d"); // (the browser's engine holds no build to one haste, and the order of two bows depends on the haste once the floor binds: no bow replaces another, as Python's pruning does for a build that is not held)
   });
 });

@@ -122,8 +122,13 @@ function compile(bundle) {
   const regenTMax = rational(rules.regen_t_max, "bundle.weight_groups.regen_t_max", { min: ZERO });
   const maxMinutes = rational(regen.max_minutes, "bundle.regen_ratios.max_minutes", { min: ZERO });
   if (!maxMinutes.equals(regenTMax)) throw new BundleError("bundle.regen_ratios.max_minutes and bundle.weight_groups.regen_t_max must be the same");
-  const defaultMinutes = rational(regen.default_minutes, "bundle.regen_ratios.default_minutes", { min: ZERO });
-  if (defaultMinutes.compare(regenTMax) > 0) throw new BundleError("bundle.regen_ratios.default_minutes must not be above the longest window");
+  // the default window: one ratio for the three resources, or a ratio for each of them (the rule of the world says which); no answer depends on it, so each is only held to be a ratio within the longest window
+  const where = "bundle.regen_ratios.default_minutes";
+  const given = regen.default_minutes;
+  if (typeof given !== "string" && Object.keys(plainObject(given, where)).sort().join() !== "END,HP,MANA") throw new BundleError(`${where} must give HP, MANA and END`);
+  for (const text of typeof given === "string" ? [given] : Object.values(plainObject(given, where))) {
+    if (rational(text, where, { min: ZERO }).compare(regenTMax) > 0) throw new BundleError(`${where} must not be above the longest window`);
+  }
 
   return Object.freeze({
     weightKeys,

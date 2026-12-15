@@ -84,7 +84,7 @@ const WORKING = "Working out the kit for these settings…";
  * For a count of reincarnations, or a backstab requirement, the table holds the kit of a player who has none (the shard's: no shard has another) until the answer comes, or for good if it does not: the line says so, in the
  * words of what it lacks ("for no reincarnations", "with no requirement", or both).
  */
-const standsIn = (settings) => [...(settings.reinc > 0 ? ["for no reincarnations"] : []), ...(settings.stab !== "" ? ["with no requirement"] : [])].join(" and ");
+const standsIn = (settings) => [...(settings.reinc > 0 || settings.reinc55 > 0 ? ["for no reincarnations"] : []), ...(settings.stab !== "" ? ["with no requirement"] : [])].join(" and ");
 const untilThen = (settings) => ` Until then the table shows the kit ${standsIn(settings)}.`;
 const kitForNone = (settings) => ` The table shows the kit ${standsIn(settings)}.`;
 /** What the line says of an answer that has no kit because none meets the settings (a proof of it, not a time that ran out). */
@@ -210,7 +210,7 @@ export function initWeights(app, words) {
 
   /** The button of a solved answer: the settings that have a precomputed answer, the nearest to the visitor's (every slider at x1, no reincarnation, no backstab requirement; the common group buffs for the raid and for the Enchanter's). */
   function back() {
-    const desired = { ...app.desired(app.wantedSetup), weights: own, priorities: app.ownP, reinc: 0, stab: "" };
+    const desired = { ...app.desired(app.wantedSetup), weights: own, priorities: app.ownP, reinc: 0, reinc55: 0, stab: "" };
     desired.buffs = desired.buffs.replace(/\+haste$/, "") === "own" ? "own" : "group"; // (the haste of a spell is not in a shard: the own buffs with it go back to the own buffs, as the page's own shard choice does)
     app.track(app.apply(desired, { url: true, announce: "back" }));
     wearing?.focus(); // (the button goes with the answer)
@@ -304,14 +304,14 @@ export function initWeights(app, words) {
   let manifestPromise = null;
   let recordsPromise = null;
 
-  const keyOf = (settings) => [settings.race, settings.role, settings.tier, settings.setup, settings.ev, settings.buffs, settings.weights, settings.priorities, settings.reinc, settings.stab].join("|");
-  const nearest = (settings) => app.nearest(settings.buffs, settings.reinc, settings.stab);
+  const keyOf = (settings) => [settings.race, settings.role, settings.tier, settings.setup, settings.ev, settings.buffs, settings.weights, settings.priorities, settings.reinc, settings.reinc55, settings.stab].join("|");
+  const nearest = (settings) => app.nearest(settings.buffs, settings.reinc, settings.stab, settings.reinc55);
   /** What the line says while a request works (the stand-in kit is said to be the one for no reincarnations and with no requirement, for a view that has them). */
   const working = (one) => (standsIn(one.settings) === "" ? WORKING : WORKING + untilThen(one.settings));
   /** What the chunk works the answer out for, from the view of the page: the view shown, whether a shard answers it, and the sliders. */
   const settingsOf = (view) => {
     const s = view.scenario;
-    return { race: s.race, role: s.role, tier: s.tier, setup: s.setup, ev: view.state.ev, buffs: view.state.buffs, weights: view.state.weights, priorities: view.state.priorities, reinc: view.state.reinc, stab: view.state.stab, exact: view.exact };
+    return { race: s.race, role: s.role, tier: s.tier, setup: s.setup, ev: view.state.ev, buffs: view.state.buffs, weights: view.state.weights, priorities: view.state.priorities, reinc: view.state.reinc, reinc55: view.state.reinc55, stab: view.state.stab, exact: view.exact };
   };
 
   function settle(view, kind) {
@@ -495,7 +495,7 @@ export function initWeights(app, words) {
       source: sourceText(record),
       evidence: typeof record.evidence?.level === "string" ? record.evidence.level : "unknown",
       deity,
-      haste: wornHaste(base, tier, step),
+      haste: wornHaste(base, rule === "never" ? 0 : tier, step), // (an item that cannot be upgraded has its +0 haste in a kit of any tier)
       icon: typeof record.icon === "string" ? record.icon : null,
       pierce: record.pierce === true,
     };
@@ -509,7 +509,7 @@ export function initWeights(app, words) {
       trio,
       level,
       mode: BEST_KIT,
-      scenario: { race: settings.race, role: settings.role, buffs: settings.buffs, evidence: settings.ev, setup: settings.setup, ...(settings.reinc === 0 ? {} : { reincarnations: settings.reinc }), ...(settings.stab === "" ? {} : { backstab: settings.stab }) },
+      scenario: { race: settings.race, role: settings.role, buffs: settings.buffs, evidence: settings.ev, setup: settings.setup, ...(settings.reinc === 0 ? {} : { reincarnations: settings.reinc }), ...(settings.reinc55 > 0 ? { reincarnations_55: settings.reinc55 } : {}), ...(settings.stab === "" ? {} : { backstab: settings.stab }) },
       tier: settings.tier,
       budgetMs: BUDGET_MS,
     };

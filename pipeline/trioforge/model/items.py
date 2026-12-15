@@ -33,13 +33,22 @@ model sees when the item is worn at tier ``tier`` (0 to the top tier of the worl
   ``item_type`` is ``Shield`` in any case. Nothing else makes one (see :func:`_is_shield`).
 * **The Amplification** (the rule ``tier.amplification``, :func:`trioforge.rules.amplification`): at the tier the rule names (the world's top tier, 11 in the live rules) the item's tenth content slot holds an
   exaltation made from the item itself, which adds a fifth of each of its **untiered** stats as **heroic** stats (:attr:`ItemVec.heroic`): the donor's untiered value divided by the divisor of the rule, for each stat
-  of the rule (``STR STA AGI DEX WIS INT``, never charisma), in whole numbers as the game client divides (``int / 5``, which truncates toward zero): 9 gives 1, 24 gives 4, 3 gives none, and a negative base gives a
-  negative point (-9 gives -1, -4 none). Below the tier, or in a document with no such rule (the frozen level-50 world), an item has no heroic stat. What is counted is the six heroic stats and only them: the client's
-  getter adds a fifth of **every** field of the donor to the same field of the host, so if the donor the server makes holds AC, HP, mana, endurance, resists, charisma or the backstab damage too, the host gains a
-  fifth of those as plain stats, which nobody has read in the game and this model does not count. The rule also holds two terms the client adds that nobody has read in the game yet, both 0 today: ``haste`` (an
-  amount of worn haste, added to an item whose base haste is above zero) and ``damage`` (a **divisor**, not an amount: the untiered damage over it, rounded half up, is added to the weapon's damage; 0 adds none;
-  the client's own term for an item that is its own donor is the damage over 5). A rule whose ``stats`` name a stat that has no heroic form in the model (anything but :data:`HEROIC_KEYS`; the loader of the rules allows exactly those six) is refused, at the tier it opens and above. What a heroic
-  point is worth is the module :mod:`trioforge.model.formulas`'s to say, with what that model still leaves out.
+  of the rule (``STR STA AGI DEX WIS INT``: the model has no heroic charisma, see below), in whole numbers as the game client divides (``int / 5``, which truncates toward zero): 9 gives 1, 24 gives 4, 3 gives none, and a negative base gives a
+  negative point (-9 gives -1, -4 none). Below the tier, or in a document with no such rule (the frozen level-50 world), an item has no heroic stat. The client's getter adds a fifth of **every** field of the donor to
+  the same field of the host. Players have read the same fifth on the damage of a weapon, on resists, on charisma and on mana; armor class, hit points and endurance follow the same calculation and have no reading yet.
+  The rule's ``plain`` lists the stats and resists (``AC HP MANA END CHA`` and the resists, :data:`PLAIN_KEYS`) that gain the donor's untiered value over the divisor, in the same whole numbers toward zero, **after** the
+  tier scaling and in the same place of ``stats`` or ``sv`` (15 resist is 31 at +11 by the tier rule and 34 with the fifth; a base under 5 gains none; -500 mana, which the tiers have shrunk to nothing, gains -100).
+  The game shows the fifth of charisma as a heroic stat of the item (15 charisma reads 31 with 3 heroic beside it at +11); this model has no heroic form for charisma and counts those points as plain charisma (34), so an item
+  page shows the sum where the game shows the two apart. The client rounds the weapon term half up and truncates the others, and the readings so far do not tell that from truncating all of them. Attack, the regenerations and the worn haste get no fifth (nobody has read
+  one), and a rule without ``plain`` (a document of an earlier release) adds none. The rule also holds two terms of the client's: ``damage`` (a **divisor**, not an amount: the untiered damage over it, rounded half up,
+  is added to the weapon's damage after the tier rule; 5 in the live rules, which players have read: 11 gives 25 at +11, 22 gives 50; 0 adds none) and ``haste`` (an amount of worn haste, added to an item whose base
+  haste is above zero; 0 in the live rules, nobody has read it). A rule whose ``stats`` name a stat that has no heroic form in the model (anything but :data:`HEROIC_KEYS`; the loader of the rules allows exactly those six), or whose ``plain`` names
+  anything but :data:`PLAIN_KEYS`, is refused, at the tier it opens and above. The backstab damage of a weapon is no part of the model (the catalog keeps it, and no vector, value or page reads it at a tier), so it gets no
+  fifth either. What a heroic point is worth is the module :mod:`trioforge.model.formulas`'s to say, with what that model still leaves out.
+
+**An item that cannot be upgraded** (the catalog's tier rule ``never``: EQ Legends Tools and the wiki say so of a few items) stays at +0 in a kit of any tier: its stats, resists, haste, regeneration, weapon damage and weight are those of +0, and the
+Amplification gives it nothing at the top tier (no heroic stat, no fifth of a plain value, no weapon term). Its vector still says the tier of the kit it is worn in (``tier``), so that a pool is one tier as every pool is, and says ``no_upgrade``;
+nothing raises it, so no mote is ever spent on it (:mod:`trioforge.motes`) and an Upgrade step never brings it up.
 
 Zero stats are dropped. ``ItemVec`` is a frozen dataclass; it compares by value and hashes by
 ``(key, tier)``. The catalog item is never changed.
@@ -65,6 +74,8 @@ __all__ = [
     "HEROIC_AVOIDANCE_LIMIT",
     "HEROIC_KEYS",
     "HEROIC_POOL_POINTS",
+    "PLAIN_KEYS",
+    "PLAIN_STAT_KEYS",
     "REGEN_KEYS",
     "SLOT_GROUPS",
     "SLOT_INSTANCES",
@@ -89,7 +100,7 @@ SLOT_INSTANCES: tuple[str, ...] = tuple(name for name, count in SLOT_GROUPS for 
 STAT_KEYS: tuple[str, ...] = ("AC", "STR", "STA", "AGI", "DEX", "WIS", "INT", "CHA", "HP", "MANA", "END", "ATK")
 #: stats that add a flat amount a tier.
 REGEN_KEYS: tuple[str, ...] = ("HPREG", "MANAREG", "ENDREG")
-#: the stats an item at the top tier can carry as heroic stats, in the order ``ItemVec.heroic`` lists them: the six attributes of the game client's heroic fields but charisma (no heroic stat is charisma)
+#: the stats an item at the top tier can carry as heroic stats, in the order ``ItemVec.heroic`` lists them: the six attributes of the game client's heroic fields but charisma (the game shows the fifth of charisma as a heroic stat too; this model has no heroic form for it and counts those points as plain charisma, see the module docstring)
 HEROIC_KEYS: tuple[str, ...] = ("STR", "STA", "AGI", "DEX", "WIS", "INT")
 #: the flat points a heroic point adds in the pools, the game client's own number (:mod:`trioforge.model.formulas` says where): 10 hit points a point of heroic STA, 10 mana a point of heroic WIS or INT for each mana class of the
 #: trio and 10 endurance a point of the mean of the four heroic stats for each class. It is kept here, with the keys it applies to, and not among the constants of ``formulas``, which the browser's bundle exports one for one: the
@@ -102,6 +113,9 @@ HEROIC_AGI_AVOIDANCE = Fraction(3, 10)
 HEROIC_AVOIDANCE_LIMIT = 1000  # the client's line reads at most 1000 heroic points, and none below 0; the avoidance is a whole number of the 300 / 1000 of them (formulas.heroic_avoidance)
 #: the schools the catalog knows; the model scores the first five.
 SV_KEYS: tuple[str, ...] = ("FIRE", "COLD", "MAGIC", "POISON", "DISEASE", "CORRUPTION")
+#: the stats that the Amplification can add a fifth of as plain values (the rule's ``plain`` term; attack is not one of them, nobody has read a fifth of it), and with the resists the keys that term may name
+PLAIN_STAT_KEYS: tuple[str, ...] = ("AC", "HP", "MANA", "END", "CHA")
+PLAIN_KEYS: tuple[str, ...] = (*PLAIN_STAT_KEYS, *SV_KEYS)
 
 MAX_TIER = 10  # the top tier of a document that does not say (the frozen level-50 world): :func:`at_tier` takes the world's own, ``trioforge.rules.top_tier(rules)``
 STAT_RULE_TEXT = "base + max(n, floor(base*n/10))"
@@ -127,7 +141,9 @@ class WeaponVec:
 @dataclass(frozen=True)
 class ItemVec:
     """One catalog item at one tier. See the module docstring for how each number is made. ``heroic`` holds the heroic stats the Amplification gives the item at the top tier (by attribute, :data:`HEROIC_KEYS`; no
-    zero is kept), and is empty for an item at any other tier and in a world with no such rule."""
+    zero is kept), and is empty for an item at any other tier and in a world with no such rule. ``amplified`` says that the Amplification changed a number of the stats of this vector (a heroic stat, the fifth of a stat or a resist, the worn haste
+    term) and ``amplified_damage`` that its weapon term changed the damage of the weapon; they are information for the pages, which name the rule under the table the number is in, and no part of what makes two vectors equal.
+    ``no_upgrade`` says that the item cannot be upgraded (tier rule ``never``): its numbers are those of +0 whatever ``tier`` is, which is the tier of the kit it is worn in; it is information too."""
 
     key: str
     name: str
@@ -145,6 +161,9 @@ class ItemVec:
     weight_known: bool = True
     races: frozenset[str] | None = None
     heroic: dict[str, int] = field(default_factory=dict)
+    amplified: bool = field(default=False, compare=False)
+    amplified_damage: bool = field(default=False, compare=False)
+    no_upgrade: bool = field(default=False, compare=False)
 
     def __hash__(self) -> int:
         # The dict fields cannot be hashed; an item at a tier is identified by its key and tier.
@@ -220,7 +239,8 @@ def _check_tier(tier: Any, top: int) -> int:
 @dataclass(frozen=True)
 class _Amplification:
     """The rule ``tier.amplification`` as :func:`at_tier` reads it: the ``tier`` that opens the slot, the ``divisor`` of the heroic stats, the ``stats`` (of :data:`HEROIC_KEYS`, in their order), the worn ``haste`` the slot adds
-    to an item that has haste and the ``damage`` divisor of the weapon term (0: none). ``problem`` says what is wrong with a rule this module cannot implement (None for one it can): it is raised where the rule
+    to an item that has haste, the ``damage`` divisor of the weapon term (0: none) and the ``plain`` stats and resists (of :data:`PLAIN_KEYS`, in their order) that gain the same fifth as plain values (none: a rule without
+    that term). ``problem`` says what is wrong with a rule this module cannot implement (None for one it can): it is raised where the rule
     applies, at the tier it opens and above, and never at a tier below it, where the Amplification does nothing."""
 
     tier: int
@@ -228,6 +248,7 @@ class _Amplification:
     stats: tuple[str, ...]
     haste: int
     damage: int
+    plain: tuple[str, ...] = ()
     problem: str | None = None
 
 
@@ -246,6 +267,13 @@ def _amplification(rules: Any) -> _Amplification | None:
         odd = next((stat for stat in stats if stat not in HEROIC_KEYS), None)
         if odd is not None:
             problem = f"tier.amplification names {odd!r}, but trioforge.model.items has a heroic form only for {', '.join(HEROIC_KEYS)}"
+    plain = rule.get("plain", [])  # (a document of an earlier release has no such term: it adds no plain fifth)
+    if not isinstance(plain, list):
+        problem = problem or f"tier.amplification plain must be a list of stats and resists, not {plain!r}"
+    else:
+        odd = next((key for key in plain if key not in PLAIN_KEYS), None)
+        if odd is not None:
+            problem = problem or f"tier.amplification plain names {odd!r}, but trioforge.model.items adds a fifth of plain values only for {', '.join(PLAIN_KEYS)}"
     numbers = {}
     for name, minimum in (("tier", 0), ("divisor", 1), ("haste", 0), ("damage", 0)):
         try:
@@ -254,7 +282,8 @@ def _amplification(rules: Any) -> _Amplification | None:
             problem = problem or str(error)
             numbers[name] = minimum
     return _Amplification(
-        tier=numbers["tier"], divisor=numbers["divisor"], stats=tuple(stat for stat in HEROIC_KEYS if isinstance(stats, list) and stat in stats), haste=numbers["haste"], damage=numbers["damage"], problem=problem,
+        tier=numbers["tier"], divisor=numbers["divisor"], stats=tuple(stat for stat in HEROIC_KEYS if isinstance(stats, list) and stat in stats), haste=numbers["haste"], damage=numbers["damage"],
+        plain=tuple(key for key in PLAIN_KEYS if isinstance(plain, list) and key in plain), problem=problem,
     )
 
 
@@ -336,14 +365,16 @@ def at_tier(item: dict[str, Any], tier: int, rules: Any, *, weapon_pct: int | No
     """The catalog ``item`` at upgrade ``tier`` (0 to the top tier of the world of ``rules``, :func:`trioforge.rules.top_tier`: 10, or 11 where the rules say so) under ``rules`` (a :class:`trioforge.rules.Rules`).
 
     ``weapon_pct`` replaces the rule ``tier.weapon_damage_pct`` (5 or 10), for the robustness runs that try the
-    other damage rule. At the tier of the rule ``tier.amplification`` the item also carries its heroic stats (and the worn haste and the weapon term of the rule, which are 0 today): see the module docstring. Raises
+    other damage rule. At the tier of the rule ``tier.amplification`` the item also carries its heroic stats, the fifth of the plain values the rule names, the weapon term and the worn haste term (0 today): see the module docstring. Raises
     ``TypeError`` / ``ValueError`` for a tier that is not a whole number from 0 to the top of the world, a stat or school the model does not know, a ``races`` that is not a list of strings, or a rules file that
     this module does not implement.
     """
     rule = _tier_rules(rules)
-    n = _check_tier(tier, rule.top)
+    asked = _check_tier(tier, rule.top)
+    fixed = item.get("tier_rule") == "never"  # (an item that cannot be upgraded has its +0 numbers in a kit of any tier, and no Amplification: ``n`` is the tier its numbers are made at, ``asked`` the tier of the kit)
+    n = 0 if fixed else asked
     amplified = _amplification(rules)
-    if amplified is not None and n < amplified.tier:
+    if amplified is not None and (n < amplified.tier or fixed):
         amplified = None  # (the slot of the item's own exaltation is not open yet: a rule that cannot be implemented is not asked about below its tier either)
     if amplified is not None and amplified.problem is not None:
         raise ValueError(amplified.problem)
@@ -353,11 +384,17 @@ def at_tier(item: dict[str, Any], tier: int, rules: Any, *, weapon_pct: int | No
     unknown = sorted(set(raw) - set(STAT_KEYS) - set(REGEN_KEYS) - {"HASTE"})
     if unknown:
         raise ValueError(f"item {item['key']}: unknown stat {unknown[0]!r}")
+    touched = False  # (whether the Amplification changed a stat, a resist, the haste or a heroic stat of the vector)
+    touched_damage = False  # (whether its weapon term changed the damage)
     stats: dict[str, int] = {}
     for key in STAT_KEYS:
         if raw.get(key):
             value = raw[key] if key in rule.unscaled else _scaled(raw[key], n)
-            if value:  # (a negative stat that the tiers have shrunk to nothing is gone, like any zero)
+            if amplified is not None and key in amplified.plain:
+                fifth = _divided(raw[key], amplified.divisor)  # (the plain fifth: of the untiered base, after the tier rule)
+                value += fifth
+                touched = touched or fifth != 0
+            if value:  # (a negative stat that the tiers have shrunk to nothing is gone, like any zero; a fifth may bring it back)
                 stats[key] = value
     for key in REGEN_KEYS:
         if raw.get(key):
@@ -371,12 +408,23 @@ def at_tier(item: dict[str, Any], tier: int, rules: Any, *, weapon_pct: int | No
                 heroic[key] = point
         if amplified.haste and raw.get("HASTE", 0) > 0:
             haste += amplified.haste
+            touched = True
+        touched = touched or bool(heroic)
 
     raw_sv = item["sv"]
     unknown = sorted(set(raw_sv) - set(SV_KEYS))
     if unknown:
         raise ValueError(f"item {item['key']}: unknown resist {unknown[0]!r}")
-    sv = {key: value for key in SV_KEYS if raw_sv.get(key) and (value := _scaled(raw_sv[key], n))}
+    sv: dict[str, int] = {}
+    for key in SV_KEYS:
+        if raw_sv.get(key):
+            value = _scaled(raw_sv[key], n)
+            if amplified is not None and key in amplified.plain:
+                fifth = _divided(raw_sv[key], amplified.divisor)
+                value += fifth
+                touched = touched or fifth != 0
+            if value:
+                sv[key] = value
 
     slots = frozenset(item["slots"])
     is_shield = _is_shield(item, slots)
@@ -387,7 +435,9 @@ def at_tier(item: dict[str, Any], tier: int, rules: Any, *, weapon_pct: int | No
         if dmg > 0:
             dmg += dmg * n * pct // 100
             if amplified is not None and amplified.damage:
-                dmg += (2 * raw_weapon["dmg"] + amplified.damage) // (2 * amplified.damage)  # (the untiered damage over the divisor, rounded half up: the client's int(x * 0.2 + 0.5) for 5)
+                term = (2 * raw_weapon["dmg"] + amplified.damage) // (2 * amplified.damage)  # (the untiered damage over the divisor, rounded half up: the client's int(x * 0.2 + 0.5) for 5)
+                dmg += term
+                touched_damage = term != 0
         skill = raw_weapon["skill"]
         weapon = WeaponVec(skill, dmg, raw_weapon["delay"], counted_bonus(raw_weapon["bonus"], rules), _two_handed(skill))
 
@@ -410,8 +460,11 @@ def at_tier(item: dict[str, Any], tier: int, rules: Any, *, weapon_pct: int | No
         weight10=weight10,
         weapon=weapon,
         is_shield=is_shield,
-        tier=n,
+        tier=asked,
         weight_known=weight_known,
         races=races,
         heroic=heroic,
+        amplified=touched,
+        amplified_damage=touched_damage,
+        no_upgrade=fixed,
     )

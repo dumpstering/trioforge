@@ -20,7 +20,7 @@ What a statsblock line may hold, case-insensitively and with any spacing:
 
 * flags: ``Lore Equipped, No Trade``, ``MAGIC ITEM  LORE ITEM  NO DROP`` and the others in
   :data:`FLAGS`; an unknown flag word is a warning. ``NODROP``, ``NORENT`` and ``Attuneable`` are
-  flags too. The flags that begin ``wiki_banner_`` and ``removed_note`` come from the page, not from
+  flags too. The flags that begin ``wiki_banner_``, ``removed_note`` and ``unconfirmed_note`` come from the page, not from
   the statsblock (``ParsedPage.page_flags``);
 * ``Slot:`` (plural and variant spellings are mapped; ``AUG`` is not wearable, warning) and, on a
   line of its own, slot words with no ``Slot:`` (``Wrist``); ``Type:``; ``Class:`` / ``Race:``
@@ -49,7 +49,7 @@ What a statsblock line may hold, case-insensitively and with any spacing:
   wherever the line stands, even between the lines of an effect (it does not end the effect's block). An
   effect has ``charges`` only when its own line says so (``Effect: [[X]] (Any Slot) Charges: 5``); no
   neighbouring line gives it any;
-* ``Effect:`` / ``Focus Effect:`` lines (also ``Click Effect:``, ``Worn Effect:``, ``Proc Effect:``,
+* ``Effect:`` / ``Focus Effect:`` lines (also ``Click Effect:``, ``Clicky Effect:``, ``Worn Effect:``, ``Proc Effect:``,
   ``Combat Effect:``, ``Consumable Effect:`` and a line that starts with a link and a bracket,
   ``[[X]] (Worn)``). The name is the link target (no ``#fragment``, no parenthetical; the link label
   when the target is a generic page such as ``Pet Guide``); ``(Worn)`` makes a worn effect,
@@ -63,7 +63,7 @@ weight, size, weapon, effects, required_level, recommended_level, sources, era_t
 parse_warnings) and a few more that the real pages need: ``item_type`` (``Type: Shield``, or
 ``Skill: Shield``) with ``item_type_source``, ``container_capacity`` (a bag's ``Capacity``),
 ``instrument_mods`` (``Wind Resonance: 12`` and ``Wind Instrument: 12`` give ``{"Wind": 12}``), ``categories``, ``lucy_img_id``,
-``charges`` (only when the page states them) and ``parse_warnings_overflow``. ``sources.sold_by`` entries are
+``charges`` (only when the page states them), ``parse_warnings_overflow`` and ``no_upgrade_source`` (only on an item whose tier rule is ``never``: where the sentence that it cannot be upgraded was read, ``wiki`` for the notes of the wiki page). ``sources.sold_by`` entries are
 ``{"zone", "npc"}``, because the evidence ladder needs the vendor's zone; a drop entry may have ``notes``.
 ``sources.quests`` are the targets of the quest links (what a quest is looked up by) and ``sources.quest_labels``,
 present only when some link has a label of its own, are ``{"title", "label"}`` for display; ``sources.foraged``
@@ -118,6 +118,7 @@ __all__ = [
     "SPELL_SCHOOLS",
     "STAT_KEYS",
     "SV_KEYS",
+    "NO_UPGRADE_SOURCES",
     "TIER_RULES",
     "WARNING_CODES",
     "normalize",
@@ -147,12 +148,13 @@ ELEMENTS = "Fire Cold Magic Poison Disease Corruption".split()  # for "Fire DMG:
 SPELL_SCHOOLS = frozenset({"abjuration", "alteration", "conjuration", "divination", "evocation"})  # a scroll's skill
 FLAGS = (
     "lore no_trade no_drop magic temporary attunable heirloom placeable no_rent expendable quest "
-    "ornament summoned removed_note wiki_banner_delete wiki_banner_does_not_exist wiki_banner_dne "
+    "ornament summoned removed_note unconfirmed_note wiki_banner_delete wiki_banner_does_not_exist wiki_banner_dne "
     "wiki_banner_revamped"
 ).split()
 SIZES = "TINY SMALL MEDIUM LARGE GIANT".split()
 EFFECT_KINDS = "focus click worn proc spell other".split()
-TIER_RULES = "drop fixed0 spell".split()
+TIER_RULES = "drop fixed0 spell never".split()
+NO_UPGRADE_SOURCES = ("wiki", "eqlegendstools", "hand-list")  # where the sentence that an item cannot be upgraded was read (the tier rule ``never``); the order is that of the schema
 ITEM_TYPE_SOURCES = ("statsblock", "name", "hand-list")  # where item_type came from; see the module docstring
 HAND_SLOTS = ("PRIMARY", "SECONDARY")  # where a weapon is held
 DEITIES = (
@@ -392,7 +394,7 @@ _BOUNDARY = re.compile(
 )
 
 _EFFECT_LINE = re.compile(
-    r"\s*(focus effect|click effect|worn effect|proc effect|combat effect|consumable effect|effect|spell)\s*:\s*(.*)",
+    r"\s*(focus effect|click effect|clicky effect|worn effect|proc effect|combat effect|consumable effect|effect|spell)\s*:\s*(.*)",
     _ASCII,
 )
 # "[[Grim Aura]] (Worn)": an effect with no "Effect:" label
@@ -422,6 +424,12 @@ _BONUS_LEVEL = re.compile(r"\s*@\s*lvl?\.?\s*[0-9]+\s*$", _ASCII)  # "34 @ lvl 5
 _LEVEL_SENTENCE = re.compile(r"(required|recommended) level(?: of)?\s*:?\s*([0-9]+)\s*\.?", _ASCII)
 _DEITY_WORD = re.compile(r"\b(?:deity|diety|deities|dieties)\b", _ASCII)
 _DEITY_NO_COLON = re.compile(r"(?:deity|diety|deities|dieties)\b\s*(.+)", _ASCII)
+def _attributes_not_in(text: str, other: str) -> str:
+    """The attributes of an effect line (the comma-separated parts of its parentheses: the slot, the casting time, the charges, the level) that ``text`` says and ``other`` does not, in the order of ``text``."""
+    said = {_lower(part.strip()) for group in re.findall(r"\(([^()]*)\)", other) for part in group.split(",")}
+    return ", ".join(dict.fromkeys(part.strip() for group in re.findall(r"\(([^()]*)\)", text) for part in group.split(",") if part.strip() and _lower(part.strip()) not in said))
+
+
 _EFFECT_PREFIX = re.compile(r"effect\s*:\s*", _ASCII)
 
 _MINUS = str.maketrans({"−": "-", "–": "-", "‒": "-"})  # unicode minus and dashes
@@ -1005,7 +1013,7 @@ class _Block:
             kind = "focus"
         elif label == "spell":
             kind = "spell"
-        elif label in ("click effect", "consumable effect"):
+        elif label in ("click effect", "clicky effect", "consumable effect"):  # ("Clicky Effect:" is the label that EQ Legends Tools writes)
             kind = "click"
         elif label == "worn effect":
             kind = "worn"
@@ -1027,6 +1035,22 @@ class _Block:
         required = _required_level(text)
         if required is not None:
             entry["required_level"] = required
+        same = next(
+            (
+                earlier for earlier in self.effects
+                if earlier["kind"] == "click" and earlier["name"] == name and _lower(earlier["raw"].partition(":")[0]) != label and "clicky effect" in (label, _lower(earlier["raw"].partition(":")[0]))
+            ),
+            None,
+        )
+        if same is not None:  # (EQ Legends Tools writes the click of some items under both labels, or under the wiki's `Effect:` and its own: it is the item's once, with what either line says, and a line that follows belongs to it)
+            extra = _attributes_not_in(entry["raw"], same["raw"])
+            if extra:
+                same["raw"] += f" ({extra})"
+            for field in ("charges", "required_level"):
+                if field not in same and field in entry:
+                    same[field] = entry[field]
+            self.last_effect = same
+            return
         if len(self.effects) < MAX_EFFECTS:
             self.effects.append(entry)
             self.last_effect = entry
@@ -1140,7 +1164,10 @@ def _sources(page: ParsedPage, w: _Warnings) -> dict:
     return sources
 
 
-def _tier_rule(name: str, flags: set[str], sources: dict) -> str:
+def _tier_rule(name: str, flags: set[str], sources: dict, no_upgrade: bool = False) -> str:
+    """The tier rule of an item: ``never`` when a source says it cannot be upgraded (``no_upgrade``), else ``spell`` for a summoned item with no source, ``drop`` for an item that drops and ``fixed0`` for the rest."""
+    if no_upgrade:
+        return "never"
     has_drops = bool(sources["drops"])
     has_other = bool(sources["quests"] or sources["sold_by"] or sources["crafted"] or sources.get("foraged"))
     lowered = {_lower(flag) for flag in flags}
@@ -1283,10 +1310,12 @@ def normalize(page: ParsedPage) -> dict:
         "categories": categories,
         "era_tags": era_tags,
         "lucy_img_id": page.lucy_img_id,
-        "tier_rule": _tier_rule(name, flags, sources),
+        "tier_rule": _tier_rule(name, flags, sources, page.no_upgrade),
         "parse_warnings": w.items,
         "parse_warnings_overflow": w.overflow,
     }
+    if page.no_upgrade:
+        item["no_upgrade_source"] = "wiki"  # (the page read here is a wiki page's, or a page of EQ Legends Tools put in a ParsedPage: the merge of that site's items says its own)
     if block.charges is not None:
         item["charges"] = block.charges
     return item
@@ -1338,3 +1367,10 @@ def _validator() -> Draft202012Validator:
 def validate_item(item: dict) -> None:
     """Raise ``jsonschema.ValidationError`` if ``item`` is not a valid catalog item."""
     _validator().validate(item)
+
+
+def validate_sources(sources: dict) -> None:
+    """Raise ``jsonschema.ValidationError`` if ``sources`` is not the ``sources`` of a valid catalog item (the hand lists give whole sources, which the schema holds as it holds a page's)."""
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    part = {"$schema": schema["$schema"], "$defs": schema["$defs"], **schema["properties"]["sources"]}
+    Draft202012Validator(part).validate(sources)

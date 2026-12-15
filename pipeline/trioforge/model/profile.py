@@ -56,7 +56,13 @@ setups         the weapon setups of the role (:func:`~trioforge.model.weapons.se
                no pool there is none)
 deity          None: items locked to a deity are left out. A name admits that deity's items
 reincarnations how many times the player has reincarnated a full trio at level 50 (0, a whole number): it raises the stat cap (:mod:`trioforge.model.reincarnation`). The field comes last,
-               after ``stance``, with a default of 0, and it is left out of :meth:`Profile.to_dict` while it is 0, so that the text and the hash of every profile that has none are what they were
+               after ``quiver_cut``, with a default of 0, and it is left out of :meth:`Profile.to_dict` while it is 0, so that the text and the hash of every profile that has none are what they were
+arrow_dmg      the damage of the one assumed arrow, which the shot of a bow in the range place of the ``ranged`` setup adds to the bow's own damage at its tier (``archery.arrow``, counted at +0); the field comes
+               after ``stance``, with a default of 0, and is left out of :meth:`Profile.to_dict` while it is 0, as is ``quiver_cut``: a profile made under rules that hold neither rule (the frozen level-50 world)
+               has neither key, and its text and its hash are what they were
+quiver_cut     the part of the bow's delay that the quiver cuts (``archery.quiver``, the client's calculation: the weight reduction in percent times a 400th, 0.15 for the Fleeting Quiver), which makes the shot of a bow worth
+               ``1 / (1 - quiver_cut)`` times as much (20/17), after the haste cap; the field comes after ``arrow_dmg``, with a default of 0, and is held under 1 (a quiver that cut the whole delay would be an infinite shot). It is written as the decimal it is
+               (the loader holds the rule's cut to a terminating decimal), which every reader takes for the same fraction
 =============  =========================================================================================================
 
 Numbers are kept in one canonical form (a whole number is an ``int``, anything else a ``float``) and mappings are
@@ -109,7 +115,7 @@ from fractions import Fraction
 from types import MappingProxyType
 from typing import Any
 
-from trioforge.model import formulas, weapons
+from trioforge.model import archery, formulas, weapons
 from trioforge.model import reincarnation as reincarnation_module
 from trioforge.model.buffs import BuffSet
 from trioforge.model.formulas import (
@@ -144,6 +150,8 @@ __all__ = [
 ]
 
 FORMAT = 1  # the version of the JSON shape
+#: the fields that :meth:`Profile.to_dict` leaves out while they are 0, and that :meth:`Profile.from_dict` may find missing (so that the text of a profile that has none is what it always was)
+OPTIONAL_FIELDS = ("reincarnations", "arrow_dmg", "quiver_cut", "reincarnations_55")
 EVIDENCE_LEVELS = ("strict", "wiki")
 AA_CHOICES = ("combat_stability", "natural_durability", "physical_enhancement")
 FAMILIES = ("HP", "MANA", "END")
@@ -381,7 +389,10 @@ class Profile:
     nd_pct: Any = 0
     ranged_factor: Any = 1
     stance: Mapping[str, Any] | None = None
+    arrow_dmg: Any = 0
+    quiver_cut: Any = 0
     reincarnations: int = 0
+    reincarnations_55: int = 0
 
     def __post_init__(self) -> None:
         def put(name: str, value: Any) -> None:
@@ -412,15 +423,19 @@ class Profile:
             raise ValueError(
                 f"spell_haste must be at least 0 and at least the haste of the always-on buffs, not {self.spell_haste!r}"
             )
-        for name in ("haste_cap", "cs_pct", "pe_pct", "defense_cap", "iksar_ac", "dw_factor", "haste_bonus", "nd_pct", "ranged_factor"):
+        for name in ("haste_cap", "cs_pct", "pe_pct", "defense_cap", "iksar_ac", "dw_factor", "haste_bonus", "nd_pct", "ranged_factor", "arrow_dmg", "quiver_cut"):
             put(name, _num(getattr(self, name), name))
         if self.haste_bonus < 0:
             raise ValueError(f"haste_bonus must be at least 0, not {self.haste_bonus!r}")
         if self.nd_pct < 0:
             raise ValueError(f"nd_pct must be at least 0, not {self.nd_pct!r}")
-        if self.ranged_factor < 0:
-            raise ValueError(f"ranged_factor must be at least 0, not {self.ranged_factor!r}")
-        put("reincarnations", reincarnation_module.check_count(self.reincarnations))
+        for name in ("ranged_factor", "arrow_dmg", "quiver_cut"):
+            if getattr(self, name) < 0:
+                raise ValueError(f"{name} must be at least 0, not {getattr(self, name)!r}")
+        if self.quiver_cut >= 1:
+            raise ValueError(f"quiver_cut must be under 1, the whole delay of the bow, not {self.quiver_cut!r}")
+        put("reincarnations", reincarnation_module.check_plain_count(self.reincarnations))
+        put("reincarnations_55", reincarnation_module.check_plain_count(self.reincarnations_55))
         if self.stance is not None:
             stance = _mapping("stance", self.stance, ("agi_share", "swing_factor"))
             put("stance", _canon(stance, "stance"))
@@ -496,12 +511,12 @@ class Profile:
     # -- JSON, equality, hash -------------------------------------------------------------------------------
 
     def to_dict(self) -> dict[str, Any]:
-        """Plain JSON data: a ``format`` number, then every field in field order (pools as objects). ``reincarnations`` is there only when it is not 0: the precomputed answers and the bundle are for a
-        player who has not reincarnated, and the text and the hash of their profiles are what they were."""
+        """Plain JSON data: a ``format`` number, then every field in field order (pools as objects). ``reincarnations``, ``arrow_dmg`` and ``quiver_cut`` (:data:`OPTIONAL_FIELDS`) are there only when they are not 0: the
+        precomputed answers and the bundle are for a player who has not reincarnated, and a profile made under rules that hold no arrow and no quiver says nothing of them, so the text and the hash of such profiles are what they were."""
         data: dict[str, Any] = {"format": FORMAT}
         for item in fields(self):
             value = getattr(self, item.name)
-            if item.name == "reincarnations" and value == 0:
+            if item.name in OPTIONAL_FIELDS and value == 0:
                 continue
             if item.name == "pools":
                 data["pools"] = {family: [_spec_json(spec) for spec in value[family]] for family in value}
@@ -521,11 +536,11 @@ class Profile:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Profile:
-        """The profile of :meth:`to_dict` data. Strict: a missing or unknown key or another format is refused (``reincarnations`` may be missing: it is 0 then)."""
+        """The profile of :meth:`to_dict` data. Strict: a missing or unknown key or another format is refused (``reincarnations``, ``arrow_dmg`` and ``quiver_cut`` may be missing: they are 0 then)."""
         if not isinstance(data, Mapping):
             raise ValueError(f"a profile is a JSON object, not {type(data).__name__}")
         names = [item.name for item in fields(cls)]
-        missing, unknown = sorted({"format", *names} - {"reincarnations"} - set(data)), sorted(set(data) - {"format", *names})
+        missing, unknown = sorted({"format", *names} - set(OPTIONAL_FIELDS) - set(data)), sorted(set(data) - {"format", *names})
         if missing or unknown:
             raise ValueError(
                 f"a profile has exactly the keys format, {', '.join(names)} (missing {missing}, unexpected {unknown})"
@@ -641,6 +656,15 @@ def _aa(aa: Any, melee: bool, rules: Any, level: int) -> tuple[dict[str, Any], i
     return {"combat_stability": rank, "natural_durability": nd_rank, "physical_enhancement": enhancement}, cs_pct, pe_pct, nd_pct
 
 
+def _decimal(cut: Fraction, rule_id: str) -> int | float:
+    """A part of a delay as the decimal number a profile carries it as: a whole number when it is one, else the float whose text is the decimal of the fraction (3/20 is 0.15). A fraction that is no terminating decimal is refused: the
+    readers take the decimal text for a fraction, and it would not be this one. (The loader holds the rule's cut to a denominator of 2 and 5 alone, so a rule that loads never reaches this.)"""
+    number = float(cut)
+    if Fraction(str(number)) != cut:
+        raise ValueError(f"{rule_id} cuts {cut} of the delay, which is no terminating decimal: a profile cannot carry it exactly")
+    return int(number) if number == int(number) else number
+
+
 def make_profile(
     race: str,
     trio: Sequence[str],
@@ -655,6 +679,7 @@ def make_profile(
     deity: str | None = None,
     items: Iterable[Any] | None = None,
     reincarnations: int = 0,
+    reincarnations_55: int = 0,
 ) -> Profile:
     """The :class:`Profile` of a scenario.
 
@@ -739,6 +764,9 @@ def make_profile(
         ranged_factor=rules.get("weapons.ranged_factor", level),
         stance=_stance(rules, level, codes, role),
         reincarnations=reincarnations,
+        reincarnations_55=reincarnations_55,
+        arrow_dmg=archery.arrow_damage(rules),
+        quiver_cut=_decimal(archery.quiver_cut(rules), "archery.quiver"),
     )
 
 

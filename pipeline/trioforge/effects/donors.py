@@ -19,8 +19,10 @@ from trioforge.effects.derive import ALIASES
 from trioforge.effects.judgment import Judgment
 from trioforge.precompute.grid import WEARABLE_SLOTS  # (the constant that decides which items the item table of the release has)
 
-__all__ = ["access_cost", "build_effects", "click_mode", "kind_of", "parse_raw", "usable_by"]
+__all__ = ["NEVER", "access_cost", "build_effects", "click_mode", "kind_of", "movable", "parse_raw", "usable_by"]
 
+#: the tier rule of an item that cannot be upgraded at all (compared as text: the catalog's own rules are ``drop``, ``fixed0``, ``spell`` and this one)
+NEVER = "never"
 OFFENSIVE = frozenset({"damage", "lifetap", "dot", "crowd_control", "debuff", "slow", "snare"})
 WEAPON_SLOTS = frozenset({"PRIMARY", "SECONDARY", "RANGE"})
 
@@ -80,6 +82,13 @@ def usable_by(item: dict[str, Any], classes: Any) -> list[str]:
     return [c for c in classes if "ALL" in allowed or c in allowed]
 
 
+def movable(item: Any) -> bool:
+    """Whether an item (a donor record, or a host's record of the item table) can take part in an exaltation: an item that cannot be upgraded (the tier rule ``never``) can be neither a host nor
+    a donor, since an effect leaves its donor only when the donor reaches the tier of the socket and a host has to be at it. Its own effect still works where it is worn (the kit's value counts it);
+    only the moving is out."""
+    return item.get("tier_rule") != NEVER
+
+
 def kind_of(effect: dict[str, Any]) -> str:
     """The kind an effect is listed under: its own, an inferred ``proc`` for an unlabeled offensive spell on a weapon, ``click`` for ``other``."""
     return effect.get("kind_inferred") or ("click" if effect["kind"] == "other" else effect["kind"])
@@ -93,7 +102,7 @@ def _donor(item: dict[str, Any], raw: str, j: Judgment, flagged: bool = False) -
     slots = list(item.get("slots") or [])  # (an item with no slot list is an item with no slot)
     return {
         "key": item["key"], "name": item["name"], "classes": item["classes"], "slots": slots, "two_hand": skill.startswith("2H"),
-        "access": access_cost(item, j), "eligible": bool(WEARABLE_SLOTS & set(slots)), "tier_rule": rule, "arrival": 4 if rule == "drop" else (0 if rule == "fixed0" else None),
+        "access": access_cost(item, j), "eligible": bool(WEARABLE_SLOTS & set(slots)), "tier_rule": rule, "arrival": 4 if rule == "drop" else (0 if rule in ("fixed0", "never") else None),
         "req_level": info["req_level"], "cooldown_s": info["cooldown_s"], "cast_time_s": info["cast_time_s"],
         "instant": info["cast_time_s"] == 0, "mode_flag": flagged,
     }  # fmt: skip

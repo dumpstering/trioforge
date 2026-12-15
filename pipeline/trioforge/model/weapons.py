@@ -7,8 +7,8 @@ A *setup* is a rule for the two hand slots, and the solver picks the weapons ins
 * ``dw``: a one-handed weapon in each hand; the off hand swings only part of the time (the dual-wield factor);
 * ``stick``: anything in either hand, chosen for its stats; no damage is scored (a two-hander in the primary hand
   still leaves the secondary hand empty, which the builder's rows see to);
-* ``ranged`` ("Bow"): the **range place** holds a bow and the bow's damage is scored; the two hands are the stick's, anything
-  chosen for its stats, with no damage scored. Arrows are not counted (a kit has no ammunition place).
+* ``ranged`` ("Bow"): the **range place** holds a bow and the bow's shot is scored; the two hands are the stick's, anything
+  chosen for its stats, with no damage scored. A kit has no ammunition place, so the shot counts one assumed arrow and a quiver (:mod:`trioforge.model.archery`).
 
 In every setup a **two-hander never stands in the secondary hand**: it needs both hands, whatever its page lists as slots.
 
@@ -41,9 +41,14 @@ auto-attack damage per delay unit at the item's tier and the scenario's haste::
   under the live rules (``weapons.listed_bonus`` false) it carries none, and every main hand takes the formula, which is none below level 28, and from there ``(level / 100) x max(damage, level) x f x min(delay, 50) / 40``
   with ``f`` 0.8 for a one-hander and 1.1 for a two-hander (at level 50 half the delay for a one-hander whose damage is no more than
   the level, and 0.6875 x min(delay, 50) for a two-hander);
-* a bow in the range place of ``ranged`` scores ``damage / delay x (1 + haste / 100)`` times the rule ``weapons.ranged_factor``, and nothing else
+* a bow in the range place of ``ranged`` scores ``(damage + arrow) / max(delay x (1 - cut) / ((1 + haste / 100) x swing), 7)`` times the rule ``weapons.ranged_factor``, and nothing else
   scores there: no bonus (the damage bonus is a main hand's: the bonus of its vector, else the formula of the level, which is what the melee weapons follow,
-  and no rule or shipped data says archery gets it; no bow of the catalog lists one, and one that did would not be counted either), and no arrow damage;
+  and no rule or shipped data says archery gets it; no bow of the catalog lists one, and one that did would not be counted either). ``damage`` is the bow's damage at its tier,
+  ``arrow`` the damage of the one assumed arrow (the rule ``archery.arrow``, counted at +0) and ``cut`` the part of the bow's delay that the quiver cuts (the rule ``archery.quiver``, the client's calculation: 3/20 for
+  the Fleeting Quiver, which makes the shot worth 20/17 times as much unless the floor holds it), a part of the delay that comes after the haste cap in the client's swing timer, so the cap does not hold it and the haste the kit counts does not
+  change it; ``swing`` is the factor of the stance (the Berserker stance, ``stance.berserker``: 1 outside it), which the client's timer applies to a bow as to every weapon, before the quiver's cut and the floor; and the timer, in the tenths of a second
+  that a delay is in, is never under ``SWING_FLOOR`` (7: the 0.7 seconds that the client never goes under), so a bow that the haste, the stance and the quiver make faster than that scores as one of that delay; a call that is given no rules and no arrow or quiver, and a rules
+  document that holds neither rule (the frozen level-50 one), score the bow with neither (the floor and the stance's factor hold in every world, the frozen one included: its Berserker Bow rows moved with the correction of the formula, which no rule gates);
 * the off hand in ``dw`` has no bonus and is multiplied by the dual-wield factor: the damage bonus belongs to
   the primary hand, and the factor is the chance that an off-hand swing comes. The rule
   ``weapons.dual_wield_factor`` gives it for each kind of trio, 0.83 with a Monk and 0.69 without
@@ -68,6 +73,7 @@ from fractions import Fraction
 from typing import Any
 
 from trioforge.classes import CLASS_CODES
+from trioforge.model import archery
 from trioforge.rules import DEFAULT_LEVEL
 
 __all__ = [
@@ -87,12 +93,14 @@ __all__ = [
     "RANGE_HAND",
     "ROLES",
     "SETUPS",
+    "NOT_DEFAULT_SETUPS",
     "TWO_HANDER_MAIN_SETUPS",
     "allowed_in_hand",
     "archers",
     "backstab_groups",
     "damage_index",
     "damage_index_exact",
+    "default_setups",
     "dual_wield_factor_for",
     "bow_available",
     "haste_assumed",
@@ -110,6 +118,7 @@ ROLES = ("tank", "shield", "melee", "ranged", "castertank", "caster")
 HANDS = ("primary", "secondary")
 #: the place a bow stands in, scored under the ``ranged`` setup; the places the weapon index is asked about are the two hands and this one
 RANGE_HAND = "range"
+SWING_FLOOR = Fraction(7)  # the client never lets the timer of a swing fall under 0.7 seconds, 7 tenths: the delays of the catalog are in tenths of a second
 PLACES = (*HANDS, RANGE_HAND)
 #: the skill of a bow in the catalog (the weapon's ``skill``, read without regard to case); a thrown weapon has another
 BOW_SKILL = "Archery"
@@ -143,6 +152,9 @@ _ROLE_SETUPS = {
 _LISTED_FIRST = {"caster": "stick"}
 #: the builds that may also play the Bow setup, when the pool has a bow the trio can shoot
 _BOW_ROLES = frozenset({"tank", "melee"})
+#: the setups that are never the best setup of a build (the one a page opens on and the files call the build's own), though the build plays them: the Bow setup of Tank and Melee damage. It is one of their setups, computed,
+#: published and selectable; the Archer is the build of the bow, and it has no other setup
+NOT_DEFAULT_SETUPS = {role: ("ranged",) for role in sorted(_BOW_ROLES)}
 
 
 def setup_order(role: str) -> tuple[str, ...]:
@@ -150,6 +162,15 @@ def setup_order(role: str) -> tuple[str, ...]:
     of two setups of equal value wins the tie, in the precompute, the checker and the site's reader alike."""
     first = _LISTED_FIRST.get(role)
     return SETUPS if first is None else (first, *(setup for setup in SETUPS if setup != first))
+
+
+def default_setups(role: str, setups: Iterable[str]) -> tuple[str, ...]:
+    """The setups among which the best setup of ``role`` is chosen (the highest value, the earlier setup of :func:`setup_order` on a tie): ``setups`` but for the ones :data:`NOT_DEFAULT_SETUPS` leaves out. Tank and Melee damage
+    play the Bow setup as their last setup when the pool has a bow a class of the trio can shoot, and it never opens their page and is never what the files call their best, however much it is worth: it counts an arrow and a
+    quiver, and a build of the bow is the Archer. A list with nothing else in it is given as it is (a build always has a default)."""
+    setups = tuple(setups)
+    left = tuple(setup for setup in setups if setup not in NOT_DEFAULT_SETUPS.get(role, ()))
+    return left or setups
 
 
 # ---- which setups ---------------------------------------------------------------------------------------------
@@ -392,21 +413,35 @@ def _ranged_factor(rules: Any, given: Any) -> Fraction:
     return _frac(value)
 
 
+def _arrow_damage(rules: Any, given: Any) -> Fraction:
+    """The damage the assumed arrow adds to a bow's shot: ``given`` when it is, else the rule ``archery.arrow`` of ``rules``, else 0 (no rules, or a document that holds no such rule)."""
+    return _frac(archery.arrow_damage(rules)) if given is None else _frac(given)
+
+
+def _quiver_cut(rules: Any, given: Any) -> Fraction:
+    """The part of a bow's delay that the quiver cuts: ``given`` when it is, else the rule ``archery.quiver`` of ``rules``, else none (0). Under 1, as :func:`trioforge.model.archery.quiver_factor` holds it."""
+    cut = archery.quiver_cut(rules) if given is None else _frac(given)
+    archery.quiver_factor(cut)  # (refuses a cut of the whole delay or more)
+    return cut
+
+
 def swing_factor_of(profile: Any) -> Fraction:
-    """The factor of the swing speed that a profile's stance gives (the Berserker stance: ``stance.berserker``), 1 for a profile with none: ``damage_index_exact(..., swing_factor=)`` multiplies the hands by it."""
+    """The factor of the swing speed that a profile's stance gives (the Berserker stance: ``stance.berserker``), 1 for a profile with none: ``damage_index_exact(..., swing_factor=)`` multiplies the hands by it and divides the timer of a bow by it."""
     stance = getattr(profile, "stance", None)
     return Fraction(1) if stance is None else _frac(stance["swing_factor"])
 
 
 def damage_index_exact(
-    item: Any, hand: str, setup: str, haste_pct: Any, rules: Any = None, *, dw_factor: Any = None, ranged_factor: Any = None, swing_factor: Any = None, level: int | None = None
+    item: Any, hand: str, setup: str, haste_pct: Any, rules: Any = None, *, dw_factor: Any = None, ranged_factor: Any = None, swing_factor: Any = None, level: int | None = None,
+    arrow_dmg: Any = None, quiver_cut: Any = None,
 ) -> Fraction:
     """What ``item`` adds in ``hand`` under ``setup`` at ``haste_pct`` percent haste, exactly (see above).
 
     ``level`` is the character level that the fallback bonus of the main hand reads (:func:`fallback_bonus`) and the dual-wield rule is read at (None: the default level, 50).
 
-    ``ranged_factor`` is the multiplier of a bow in the range place of ``ranged`` (None: the rule ``weapons.ranged_factor``, else 1). ``swing_factor`` (None: 1) is the factor of the swing speed of a
-    stance (:func:`swing_factor_of`): it multiplies a hand that swings, after the haste, and not the range place."""
+    ``ranged_factor`` is the multiplier of a bow in the range place of ``ranged`` (None: the rule ``weapons.ranged_factor``, else 1). ``arrow_dmg`` is the damage of the assumed arrow that the shot adds to the bow's
+    and ``quiver_cut`` the part of the bow's delay that the quiver cuts, a factor of its own, ``1 / (1 - cut)`` (None: the rules ``archery.arrow`` and ``archery.quiver``, else 0: a call with no rules, and a document that holds
+    neither rule, score a bow with neither). ``swing_factor`` (None: 1) is the factor of the swing speed of a stance (:func:`swing_factor_of`): it multiplies a hand that swings, after the haste, and divides the timer of a bow's shot, which the quiver's cut and the floor of 7 tenths of a second follow."""
     _check(hand, setup)
     if setup == "stick" or not allowed_in_hand(item, hand, setup) or not _is_weapon(item):
         return Fraction(0)
@@ -418,19 +453,25 @@ def damage_index_exact(
     haste = 1 + _frac(haste_pct) / 100
     damage, delay = _frac(weapon.dmg), _frac(weapon.delay)
     level = DEFAULT_LEVEL if level is None else level
-    if hand == RANGE_HAND:  # a bow's own damage per delay: the damage bonus is a main hand's, and nothing says that archery gets it
-        return damage / delay * haste * _ranged_factor(rules, ranged_factor)
     swing = Fraction(1) if swing_factor is None else _frac(swing_factor)
+    if hand == RANGE_HAND:  # a bow's shot, as the client's timer makes it: the delay over the haste and the stance's factor, the quiver's cut of it, never under the floor; the damage bonus is a main hand's, and nothing says that archery gets it
+        timer = delay * (1 - _quiver_cut(rules, quiver_cut)) / (haste * swing)
+        return (damage + _arrow_damage(rules, arrow_dmg)) / max(timer, SWING_FLOOR) * _ranged_factor(rules, ranged_factor)
     if hand == "secondary":
         return damage / delay * haste * _dual_wield_factor(rules, dw_factor, level) * swing
     return (damage + _bonus(weapon, level)) / delay * haste * swing
 
 
 def damage_index(
-    item: Any, hand: str, setup: str, haste_pct: Any, rules: Any = None, *, dw_factor: Any = None, ranged_factor: Any = None, swing_factor: Any = None, level: int | None = None
+    item: Any, hand: str, setup: str, haste_pct: Any, rules: Any = None, *, dw_factor: Any = None, ranged_factor: Any = None, swing_factor: Any = None, level: int | None = None,
+    arrow_dmg: Any = None, quiver_cut: Any = None,
 ) -> float:
     """:func:`damage_index_exact` as a float, the coefficient the model uses."""
-    return float(damage_index_exact(item, hand, setup, haste_pct, rules, dw_factor=dw_factor, ranged_factor=ranged_factor, swing_factor=swing_factor, level=level))
+    return float(
+        damage_index_exact(
+            item, hand, setup, haste_pct, rules, dw_factor=dw_factor, ranged_factor=ranged_factor, swing_factor=swing_factor, level=level, arrow_dmg=arrow_dmg, quiver_cut=quiver_cut
+        )
+    )
 
 
 def haste_assumed(profile: Any, items: Iterable[Any]) -> int:

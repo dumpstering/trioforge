@@ -18,6 +18,8 @@
 //   * Weapon damage: `dmg + dmg * n * pct // 100`, with no minimum of a point a tier; delay and the listed bonus never change. An item has a weapon only
 //     when the page gives both a damage and a delay, and a shield has none.
 //   * A shield is an item that fits the off hand (the SECONDARY slot) and whose `item_type` is Shield in any case. Nothing else makes one.
+//   * An item that cannot be upgraded (`tier_rule` "never": EQ Legends Tools and the wiki say so of a few items) has its +0 numbers at every tier: the rules above are worked out for tier 0, and `tier` says the tier
+//     it was asked for, the tier of the kit it is worn in, as Python's `at_tier` does (this port has no Amplification, and an item has none of it at +0 either).
 //   * Races: null for any race (ALL in any case, or no field), else the sorted codes; an empty list is a page that says Race: NONE.
 //
 // The result has the fields of ItemVec, named as Python names them (is_shield, weight_known, two_handed), and the sets of Python are sorted lists
@@ -209,7 +211,7 @@ function twoHanded(skill) {
  */
 export function atTier(item, tier, rules, options) {
   const rule = tierRules(rules);
-  const n = checkTier(tier);
+  const asked = checkTier(tier);
   if (options !== undefined && options !== null && (typeof options !== "object" || Array.isArray(options))) {
     throw new ItemError("the options are an object, such as {weaponPct: 10}");
   }
@@ -222,6 +224,7 @@ export function atTier(item, tier, rules, options) {
   const pct = given === undefined || given === null ? rule.weaponPct : checkPct(given);
 
   if (!isPlain(item)) throw new ItemError("an item is a record of the item table, an object");
+  const n = item.tier_rule === "never" ? 0 : asked; // (an item that cannot be upgraded has its +0 numbers in a kit of any tier)
   const { id, key: written, name, slots, classes, races, deity, lore, stats, sv, weight10, weapon, item_type: type } = item;
   const key = recordKey(id, written);
   if (typeof name !== "string") throw new ItemError(`item ${safe(key)}: name must be text`);
@@ -316,9 +319,10 @@ export function atTier(item, tier, rules, options) {
     weight10: weight,
     weapon: outWeapon,
     is_shield: isShield,
-    tier: n,
+    tier: asked,
     weight_known: known,
     races: raceList === null ? null : Object.freeze(raceList),
+    ...(item.tier_rule === "never" && { no_upgrade: true }), // (the field of ItemVec that only such an item has here: the mote order reads it)
   });
 }
 
@@ -346,7 +350,7 @@ const SLOT_NAMES = new Set([
   "HEAD", "FACE", "EAR", "NECK", "SHOULDERS", "ARMS", "BACK", "WRIST", "HANDS", "FINGER", "CHEST", "LEGS", "FEET", "WAIST", "RANGE", "PRIMARY", "SECONDARY", "AMMO", "CHARM", "POWERSOURCE",
 ]); // fmt: skip
 const LEVELS = new Set(["strict", "wiki", "disputed", "hidden"]);
-const TIER_RULE_NAMES = new Set(["drop", "fixed0", "spell"]);
+const TIER_RULE_NAMES = new Set(["drop", "fixed0", "spell", "never"]);
 /** The longest key an item has: "r", a letter or digit, and up to 99 more letters, digits and hyphens (the catalog's schema, site/data.py, and the matcher of a dump, input/match.js, read keys by this length). */
 export const MAX_ITEM_KEY_LENGTH = 101;
 // a page id has no zero in front: w07 is not another way of writing w7 (and not a second record of page 7)

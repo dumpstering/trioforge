@@ -19,7 +19,8 @@ every other item keeps its source. The pages we read are the ones of :data:`ZONE
   the normal pipeline fetch picks it up.
 * :func:`parse_item_page` reads the tooltip block of an item page: the same tooltip text the wiki's statsblock holds
   (``Slot: EAR | AC: 6 MANA: +5 | ...``), then ``Drops From: <zone> : <creature>`` (one drop for each zone link of the line) and
-  ``Item stats shown at upgrade level 0``.
+  ``Item stats shown at upgrade level 0``, and the restriction note of an item that cannot be upgraded (``This item cannot be upgraded beyond base rank 0.``, which some pages carry after that line), read as the boolean
+  ``no_upgrade``: only the note the site sets apart (a paragraph of the class ``item-restriction-note`` in the tooltip) counts, whatever else the page says.
   Its lines go to the statsblock parser of :mod:`trioforge.data.normalize` (through :class:`ParsedPage`, as a wiki page's do), so
   an item has the same shape as a wiki item (slots, stats, classes, races, effects, weapon fields, drops).
   A field the page leaves out stays unknown: the parser never makes up a zero.
@@ -150,6 +151,7 @@ _BACKSTAB = re.compile(r"\bBackstab\s+dmg\s*:", re.IGNORECASE)  # this site writ
 _PROC_RATE = re.compile(r"proc rate\s*:\s*([+-]?\d{1,4})\s*%", re.IGNORECASE)  # this site writes a proc's rate on a line of its own
 _EFFECT_LINE = re.compile(r"[a-z ]*effect\s*:", re.IGNORECASE)
 _STAT_LEVEL_NOTE = re.compile(r"item stats shown at upgrade level\s+(\d+)", re.IGNORECASE)
+_NO_UPGRADE_NOTE = re.compile(r"cannot\s+be\s+upgraded\b(?!\s+(?:beyond|past|above|over|higher\s+than|more\s+than|up\s+to|to)\s+(?!(?:(?:base\s+)?rank\s+0|\+0|level\s+0)\b))", re.IGNORECASE)  # the restriction note: "This item cannot be upgraded beyond base rank 0." (some add "or turned into an exaltation")
 _LINK_TAG = re.compile(r"<link\b[^>]*>", re.IGNORECASE)
 _REL_CANONICAL = re.compile(r"""\brel=["']canonical["']""", re.IGNORECASE)
 _HREF = re.compile(r"""\bhref=["']([^"']*)["']""", re.IGNORECASE)
@@ -234,7 +236,7 @@ class EqltItem:
     ``lines`` are the tooltip lines the statsblock parser reads (flags first, as the wiki's statsblock has them, then
     ``Slot: ...`` and the rest); the drop source is kept apart, because the wiki's statsblock does not hold it.
     ``upgrade_level`` is the level the stats are shown at (0 is the base item). ``categories`` are the page's own labels
-    (``Focus Effect Item, BiS Gear Item``).
+    (``Focus Effect Item, BiS Gear Item``). ``no_upgrade`` says that the restriction note of the page says the item cannot be upgraded.
     """
 
     slug: str
@@ -244,6 +246,7 @@ class EqltItem:
     drops: list[dict] = field(default_factory=list)  # {"zone": str, "npcs": [str]}
     upgrade_level: int | None = None
     categories: list[str] = field(default_factory=list)
+    no_upgrade: bool = False  # the restriction note of the page says the item cannot be upgraded (it stays at base rank 0)
 
 
 def _classes(attrs: list[tuple[str, str | None]]) -> set[str]:
@@ -270,6 +273,7 @@ class _ItemReader(HTMLParser):
         self.title: list[str] = []
         self.flags: list[str] = []
         self.note: list[str] = []
+        self.restriction: list[str] = []
         self.lines: list[list[str]] = []
         self.zone_links: list[list[list[str]]] = []  # per line, one entry for each of its source-zone-links: the text of that link
         self.eyebrow: list[str] = []
@@ -308,6 +312,8 @@ class _ItemReader(HTMLParser):
             self._target, self._target_tag = self.flags, "p"
         elif tag == "p" and _attr(attrs, "id") == "itemUpgradeNote":
             self._target, self._target_tag = self.note, "p"
+        elif tag == "p" and "item-restriction-note" in classes:
+            self._target, self._target_tag = self.restriction, "p"
         elif tag == "li":
             self.lines.append([])
             self.zone_links.append([])
@@ -445,6 +451,7 @@ def parse_item_page(page: str, slug: str) -> EqltItem:
         drops=drops,
         upgrade_level=upgrade_level,
         categories=categories,
+        no_upgrade=_NO_UPGRADE_NOTE.search(_text(reader.restriction)) is not None,
     )
 
 
@@ -469,6 +476,7 @@ def to_parsed_page(item: EqltItem) -> ParsedPage:
         categories=[],
         era_tags=[],
         lucy_img_id=None,
+        no_upgrade=item.no_upgrade,
     )
 
 

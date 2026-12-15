@@ -548,7 +548,7 @@ export const BACKSTAB_MODES = ["any", "main"];
 /** How the sentence of a refusal for want of a piercer begins (the worker says it, the page knows it by this and says what to change after it). */
 export const NO_PIERCER_WORDS = "No piercing weapon that a Rogue can use fits";
 /** The choices of a scenario, in the order they are copied, and the three that are optional: the deity, the number of reincarnations (a player who has none leaves it out) and the backstab requirement (the best kit's alone). */
-const SCENARIO_FIELDS = ["race", "role", "buffs", "evidence", "setup", "deity", "reincarnations", "backstab"];
+const SCENARIO_FIELDS = ["race", "role", "buffs", "evidence", "setup", "deity", "reincarnations", "reincarnations_55", "backstab"];
 /** A short name: race codes, role names, the buff sets (with a plus sign), evidence levels, the weapon setups (with a hyphen), deities (with a space). */
 const SHORT_NAME = /^[A-Za-z0-9][A-Za-z0-9 +._-]*$/;
 /** The key of an item of the table (the pattern of the catalog's schema and of site/data.py), and an ident: the key, @, and a tier from 0 to 10. */
@@ -603,12 +603,12 @@ function checkScenario(raw) {
   const scenario = {};
   for (const field of SCENARIO_FIELDS) {
     if (!given.has(field)) {
-      if (field === "deity" || field === "reincarnations" || field === "backstab") continue;
+      if (field === "deity" || field === "reincarnations" || field === "reincarnations_55" || field === "backstab") continue;
       throw badRequest(`the scenario has no ${field}`);
     }
     const value = given.get(field);
-    if (field === "reincarnations") {
-      if (!isWholeNumber(value, 0, MOST_REINCARNATIONS)) throw badRequest(`the scenario's reincarnations is a whole number from 0 to ${MOST_REINCARNATIONS}`);
+    if (field === "reincarnations" || field === "reincarnations_55") {
+      if (!isWholeNumber(value, 0, MOST_REINCARNATIONS)) throw badRequest(`the scenario's ${field} is a whole number from 0 to ${MOST_REINCARNATIONS}`);
       scenario[field] = value;
       continue;
     }
@@ -956,12 +956,20 @@ const READY_TIER = 4;
 
 /**
  * Whether the tier mode of the request gives an item `tier` (tiers.js `tierForMode`): `ready4` scores every item at +4, `fixed` at +N, and `arrives` at +D for an item that
- * drops and +0 for any other. The page does not know which an item is, so under `arrives` the tier is one of the two.
+ * drops and +0 for any other. The page does not know which an item is, so under `arrives` the tier is one of the two. An item that cannot be upgraded (the tier rule `never`) is scored at +0 in every mode:
+ * the caller that knows which items they are says so (`fixed`, a Set of their keys, from `expect.fixed`), and such an item fits +0 and no other tier, whatever the mode is.
  */
-function tierFits(tierMode, tier) {
+function tierFits(tierMode, tier, fixed, key) {
+  if (fixed !== undefined && fixed.has(key)) return tier === 0;
   if (tierMode.mode === "ready4") return tier === READY_TIER;
   if (tierMode.mode === "fixed") return tier === tierMode.N;
   return tier === 0 || tier === tierMode.D;
+}
+
+/** The keys of the items that cannot be upgraded, from the expectation (a Set or a list of keys); undefined when the expectation names none. */
+function fixedOf(expect) {
+  if (expect.fixed instanceof Set) return expect.fixed;
+  return Array.isArray(expect.fixed) ? new Set(expect.fixed.filter((key) => typeof key === "string")) : undefined;
 }
 
 /** The idents the request owned, with their counts, from the expectation (a list of pairs, or a Map); undefined when the expectation says nothing. */
@@ -1136,11 +1144,11 @@ function readCost(raw, tier, kind, sourceTier, top) {
  * What is acquired: an ident, its kind, the tier an upgrade is made from (null for the others) and what reaching the tier costs. When the tier mode of the request is known
  * (`tierMode`) the item is at the tier that mode gives: a candidate is read at that tier, and so is what is acquired.
  */
-function readAcquisition(ident, kind, sourceTier, cost, tierMode, top) {
+function readAcquisition(ident, kind, sourceTier, cost, tierMode, top, fixed) {
   if (!isItemIdent(ident, top)) throw badReply("an acquisition does not name an item by an ident of the form key@tier");
   if (!KINDS.includes(kind)) throw badReply("an acquisition is a new item, a copy or an upgrade");
-  const { tier } = splitIdent(ident);
-  if (tierMode !== undefined && !tierFits(tierMode, tier)) throw badReply("an acquisition is at a tier that the tier mode of the request does not give");
+  const { key, tier } = splitIdent(ident);
+  if (tierMode !== undefined && !tierFits(tierMode, tier, fixed, key)) throw badReply("an acquisition is at a tier that the tier mode of the request does not give");
   if (kind === "upgrade" ? !isWholeNumber(sourceTier, 0, tier - 1) : sourceTier !== null) throw badReply("an upgrade is made from a tier below its own, and nothing else is");
   return { ident, kind, sourceTier, cost: readCost(cost, tier, kind, sourceTier, top) };
 }
@@ -1229,7 +1237,7 @@ function checkStep(given, expect, idOf) {
     const answer = readAnswer(given, undefined, "", topOfExpect(expect));
     if (found) {
       if (answer.kit === null) throw badReply("a step that was found has a kit");
-      const acquisition = readAcquisition(given.get("ident"), given.get("kind"), given.get("sourceTier"), given.get("cost"), expect.tierMode, topOfExpect(expect));
+      const acquisition = readAcquisition(given.get("ident"), given.get("kind"), given.get("sourceTier"), given.get("cost"), expect.tierMode, topOfExpect(expect), fixedOf(expect));
       if (!answer.worn.has(acquisition.ident)) throw badReply("the kit does not wear the item that the step acquired");
       const gain = readExact(given.get("gain"), given.get("gainValue"), "the gain"); // (of any sign: the kit of a build that swings a weapon wears the best haste it can, whatever it costs)
       message = { v: PROTOCOL_VERSION, type: "step", id, index, found, ...acquisition, ...answerFields(answer), gain: gain.text, gainValue: gain.number };
@@ -1341,7 +1349,7 @@ function checkBestSetsReply(given, expect, idOf) {
   if (!BEST_SET_SIZES.includes(k) || (expect.k !== undefined && k !== expect.k)) throw badReply("the result is for another size of set than was asked for");
   const acquired = denseList(given.get("acquired"), "the additions", k).map((raw) => {
     const entry = exactFields(raw, ["ident", "kind", "sourceTier", "cost"], "an addition");
-    return readAcquisition(entry.get("ident"), entry.get("kind"), entry.get("sourceTier"), entry.get("cost"), expect.tierMode, topOfExpect(expect));
+    return readAcquisition(entry.get("ident"), entry.get("kind"), entry.get("sourceTier"), entry.get("cost"), expect.tierMode, topOfExpect(expect), fixedOf(expect));
   });
   const owned = ownedOf(expect.owned);
   const available = owned === undefined ? undefined : afterAcquiring(owned, acquired);
@@ -1416,7 +1424,7 @@ function readRow(raw, at, limit, held) {
     const ident = swap.get("ident");
     if (!isItemIdent(ident, held.top)) throw badReply("a swap does not name an item by an ident of the form key@tier");
     if (ident === current || seen.has(ident)) throw badReply("a place offers an item once, and not the one worn in it");
-    if (held.owned !== undefined && held.tierMode !== undefined && !tierFits(held.tierMode, splitIdent(ident).tier)) {
+    if (held.owned !== undefined && held.tierMode !== undefined && !tierFits(held.tierMode, splitIdent(ident).tier, held.fixed, splitIdent(ident).key)) {
       if (!held.owned.has(ident)) throw badReply("a swap offers an item that the visitor does not own, at a tier that the tier mode of the request does not give");
       // an owned item that the mode cannot give is no candidate: there must be a copy that the kit does not wear in another place
       if (held.worn !== undefined && held.owned.get(ident) <= (held.worn.get(ident) ?? 0)) {
@@ -1442,7 +1450,7 @@ function checkEverySlotReply(given, expect, idOf) {
   const raw = denseList(given.get("rows"), "the rows", KIT_PLACES);
   if (raw.length !== KIT_PLACES) throw badReply(`Every slot has ${KIT_PLACES} rows`);
   const limit = expect.limit === undefined ? LIMITS.maxSwaps : expect.limit;
-  const held = { kit: expect.kit, worn: Array.isArray(expect.kit) ? wornOf(expect.kit) : undefined, owned: ownedOf(expect.owned), tierMode: expect.tierMode, top: topOfExpect(expect) };
+  const held = { kit: expect.kit, worn: Array.isArray(expect.kit) ? wornOf(expect.kit) : undefined, owned: ownedOf(expect.owned), tierMode: expect.tierMode, fixed: fixedOf(expect), top: topOfExpect(expect) };
   const rows = raw.map((entry, at) => readRow(entry, at, limit, held));
   return { v: PROTOCOL_VERSION, type: "result", id, kind: "scenario", mode: EVERY_SLOT, rows, elapsedMs: readElapsed(given) };
 }

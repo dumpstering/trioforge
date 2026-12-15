@@ -214,8 +214,32 @@ def test_the_four_badges_are_the_same_kind_of_thing_and_the_notepad_badge_is_a_l
 # ---- the budget of the page ------------------------------------------------------------------------------------------------------------------
 
 
-def test_the_largest_page_of_a_trio_is_within_the_budget_and_the_budget_is_what_the_decisions_say():
+#: a line of the decision log that sets the limit of the page says "A trio page may be NN KB of HTML" and names ``LIMITS["trio_html"]``; the figure of the newest such line is the limit
+STATED_LIMIT = re.compile(r"\bmay be (\d+) KB\b")
+
+
+def limit_the_newest_decision_states(decisions: str) -> int:
+    """The limit of the trio page, in bytes, that the newest line of the decision log naming ``LIMITS["trio_html"]`` states (the lines are in the order of the dates). A failure when no line names it or the newest does not state a figure."""
+    named = [line for line in decisions.splitlines() if 'LIMITS["trio_html"]' in line]
+    assert named, 'no line of DECISIONS.md names LIMITS["trio_html"]: a limit of the trio page is one line of the log, with its figure'
+    found = STATED_LIMIT.search(named[-1])
+    assert found, f'the newest line of DECISIONS.md that names LIMITS["trio_html"] does not say "may be NN KB": {named[-1][:100]}'
+    return int(found.group(1)) * 1024
+
+
+def test_the_limit_of_the_trio_page_is_the_figure_the_newest_decision_states():
     decisions = (REPO / "docs" / "DECISIONS.md").read_text(encoding="utf-8")
-    raised = [line for line in decisions.splitlines() if "layout-polish" in line and "trio_html" in line]
     limit = build.LIMITS["trio_html"]
-    assert limit == 67584 or (67584 < limit <= 67584 + 2048 and raised), (limit, "a raise of the page's limit is one line of DECISIONS.md, old and new and why, and at most 2,048 bytes")
+    stated = limit_the_newest_decision_states(decisions)
+    assert limit == stated, (limit, stated, 'a change of the limit of the page is one line of DECISIONS.md that names LIMITS["trio_html"] and says what the page may be, in KB')
+
+
+def test_the_check_of_the_limit_of_the_trio_page_can_fail():
+    older = '- 2026-11-01 A trio page may be 66 KB of HTML (`site/build.py` `LIMITS["trio_html"]`, 60 KB before).'
+    newer = '- 2026-12-14 A trio page may be 76 KB of HTML (`site/build.py` `LIMITS["trio_html"]`, 72 KB before).'
+    assert limit_the_newest_decision_states(f"{older}\n{newer}\n- 2026-12-15 Something else.\n") == 76 * 1024  # (the newest line that names it, in the order of the file)
+    assert limit_the_newest_decision_states(f"{newer}\n{older}\n") == 66 * 1024
+    with pytest.raises(AssertionError, match="no line"):
+        limit_the_newest_decision_states("- 2026-12-15 Something else.\n")
+    with pytest.raises(AssertionError, match="does not say"):
+        limit_the_newest_decision_states(f'{older}\n- 2026-12-15 The page is as it was (`LIMITS["trio_html"]`, 66 KB).\n')
