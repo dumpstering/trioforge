@@ -1240,7 +1240,7 @@ def _browser() -> Any:
 _RATIONAL_LIKE = re.compile(r"[0-9+./-]+(?![\s\S])")
 RECORD_FIELDS = (
     "id", "key", "name", "match_name", "aliases", "slots", "classes", "races", "deity", "lore", "stats", "sv", "weight10", "weapon",
-    "item_type", "item_type_source", "tier_rule", "evidence", "owned_only", "source",
+    "item_type", "item_type_source", "tier_rule", "negatives", "evidence", "owned_only", "source",
 )  # fmt: skip
 LEVELS = ("strict", "wiki", "disputed", "hidden")  # the evidence levels of the catalog
 MAX_AMOUNT = 1_000_000_000  # a stat, a resist, a weight or a damage in a record is a whole number within this size
@@ -1547,6 +1547,8 @@ def _record(file: _File, raw: Any, where: str) -> str:
     elif "item_type_source" in record:
         file.fail(f"{where}.item_type_source", "is there only with an item type")
     file.choice(file.field(record, "tier_rule", where), f"{where}.tier_rule", TIER_RULES)
+    if "negatives" in record:
+        file.choice(record["negatives"], f"{where}.negatives", ("grow",))  # (the field is there only on an item whose negative stats grow with its tier)
     evidence = file.mapping(file.field(record, "evidence", where), f"{where}.evidence")
     level = file.choice(file.field(evidence, "level", f"{where}.evidence"), f"{where}.evidence.level", LEVELS)
     for name in evidence:

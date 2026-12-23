@@ -158,7 +158,7 @@ test("sorts the rows of another tier, another race and another build by the list
   for (const row of await page.locator("#kit-body tr").evaluateAll((trs) => trs.map((tr) => [tr.getAttribute("data-item-row"), tr.hasAttribute("data-new-row")]))) if (row[0]) expect(row[1], row[0]).toBe(list.has(row[0]));
 });
 
-test("hides the weapons, the other setups, the runner-ups, the robust core and Get these first as well", async ({ page }) => {
+test("hides the weapons, the other setups, the runner-ups, the robust core and Shared by the builds as well", async ({ page }) => {
   await onTrio(page, { on: true });
   for (const id of ["runnerups", "robust", "common"]) {
     await page.locator(`#${id} > summary`).click();

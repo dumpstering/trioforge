@@ -228,7 +228,7 @@ export const costOf = (from, to, arrival = from) => ({ exp: 2 ** to - 2 ** from,
  * optimizer. `view` is the view of the page, which a test may change with `setView` (the page code tells the section that it changed). The answer speaks through `spoken`, the gear
  * input through `said`. `pauseMs` is the answer's pause before it sends (the default is the section's own).
  */
-export function mountAnswer({ items = table(), engine = fakeEngine(), pauseMs, onUpdated = vi.fn(), reload = vi.fn(), level = 50, announce = true, onGear, top, spoil } = {}) {
+export function mountAnswer({ items = table(), engine = fakeEngine(), pauseMs, onUpdated = vi.fn(), reload = vi.fn(), level = 50, announce = true, onGear, top, spoil, shareQuery } = {}) {
   const root = mountPage('<p id="announce" class="sr-only" role="status" aria-live="polite"></p>');
   wake(root);
   root.dataset.level = String(level);
@@ -252,6 +252,7 @@ export function mountAnswer({ items = table(), engine = fakeEngine(), pauseMs, o
     loadEngine: engine.loadEngine,
     ...(announce ? { announce: (text) => spoken.push(text) } : {}),
     ...(onGear === undefined ? {} : { onGear }),
+    ...(shareQuery === undefined ? {} : { shareQuery }), // (the switches of the view the page shows, which the link of Share carries: the page gives it)
     ...(top === undefined ? {} : { top }), // (the highest tier of the world: the manifest's `topTier`, which the section gives; none is 10)
     onUpdated,
     reload,

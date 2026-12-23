@@ -169,7 +169,7 @@ describe("the rows of Wear this say which item each names, whatever view is draw
   });
 });
 
-describe("the weapons, the runner-ups, the robust core and Get these first", () => {
+describe("the weapons, the runner-ups, the robust core and Shared by the builds", () => {
   it("marks the hands and the other setups", async () => {
     const { app } = mount({ on: false });
     change($("#sw-tier"), "10");
@@ -216,7 +216,7 @@ describe("the weapons, the runner-ups, the robust core and Get these first", () 
     expect(readable()).not.toContain(firstItem[1]);
   });
 
-  it("marks the line of Get these first with the item and the place, and hides it with the rest", async () => {
+  it("marks the line of Shared by the builds with the item and the place, and hides it with the rest", async () => {
     const { app } = mount({ on: false });
     $("#common").open = true;
     $("#common").dispatchEvent(new Event("toggle"));

@@ -63,7 +63,7 @@ weight, size, weapon, effects, required_level, recommended_level, sources, era_t
 parse_warnings) and a few more that the real pages need: ``item_type`` (``Type: Shield``, or
 ``Skill: Shield``) with ``item_type_source``, ``container_capacity`` (a bag's ``Capacity``),
 ``instrument_mods`` (``Wind Resonance: 12`` and ``Wind Instrument: 12`` give ``{"Wind": 12}``), ``categories``, ``lucy_img_id``,
-``charges`` (only when the page states them), ``parse_warnings_overflow`` and ``no_upgrade_source`` (only on an item whose tier rule is ``never``: where the sentence that it cannot be upgraded was read, ``wiki`` for the notes of the wiki page). ``sources.sold_by`` entries are
+``charges`` (only when the page states them), ``parse_warnings_overflow``, ``negatives`` and ``negatives_source`` (only on an item whose negative stats grow with its tier, ``"grow"`` and where that was read, ``wiki`` for the ``Neg`` parameter of the wiki page) and ``no_upgrade_source`` (only on an item whose tier rule is ``never``: where the sentence that it cannot be upgraded was read, ``wiki`` for the notes of the wiki page). ``sources.sold_by`` entries are
 ``{"zone", "npc"}``, because the evidence ladder needs the vendor's zone; a drop entry may have ``notes``.
 ``sources.quests`` are the targets of the quest links (what a quest is looked up by) and ``sources.quest_labels``,
 present only when some link has a label of its own, are ``{"title", "label"}`` for display; ``sources.foraged``
@@ -118,6 +118,7 @@ __all__ = [
     "SPELL_SCHOOLS",
     "STAT_KEYS",
     "SV_KEYS",
+    "NEGATIVES_SOURCES",
     "NO_UPGRADE_SOURCES",
     "TIER_RULES",
     "WARNING_CODES",
@@ -154,6 +155,7 @@ FLAGS = (
 SIZES = "TINY SMALL MEDIUM LARGE GIANT".split()
 EFFECT_KINDS = "focus click worn proc spell other".split()
 TIER_RULES = "drop fixed0 spell never".split()
+NEGATIVES_SOURCES = ("wiki", "hand-list")  # where the marker that an item's negative stats grow with its tier was read (the catalog field ``negatives``); the order is that of the schema
 NO_UPGRADE_SOURCES = ("wiki", "eqlegendstools", "hand-list")  # where the sentence that an item cannot be upgraded was read (the tier rule ``never``); the order is that of the schema
 ITEM_TYPE_SOURCES = ("statsblock", "name", "hand-list")  # where item_type came from; see the module docstring
 HAND_SLOTS = ("PRIMARY", "SECONDARY")  # where a weapon is held
@@ -181,7 +183,7 @@ GENERIC_EFFECT_TARGETS = frozenset({"pet guide", "pets", "spell guide", "spells"
 
 WARNING_CODES = (
     # from the page parser
-    "multiple-itempage duplicate-param nested-template bad-lucy-id "
+    "multiple-itempage duplicate-param nested-template bad-lucy-id neg-unknown "
     # from the statsblock
     "unparsed-line bad-value non-integer out-of-range duplicate-key unknown-slot augment-slot "
     "unknown-code unknown-deity unknown-flag unknown-sv empty-value list-truncated line-limit "
@@ -1314,6 +1316,8 @@ def normalize(page: ParsedPage) -> dict:
         "parse_warnings": w.items,
         "parse_warnings_overflow": w.overflow,
     }
+    if page.negatives_grow:
+        item["negatives"], item["negatives_source"] = "grow", "wiki"  # (the template parameter Neg of the wiki page; the hand list ``negatives_grow`` marks the items whose pages do not, :func:`trioforge.data.catalog.assign_negatives_grow`)
     if page.no_upgrade:
         item["no_upgrade_source"] = "wiki"  # (the page read here is a wiki page's, or a page of EQ Legends Tools put in a ParsedPage: the merge of that site's items says its own)
     if block.charges is not None:

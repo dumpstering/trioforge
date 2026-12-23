@@ -1,0 +1,13 @@
+{% extends "base.html.j2" %}
+{#- The page of the search: where the form in the header of every page goes (a GET with the words in the address). With the page script it shows every answer to them, grouped as the list under the box is (static/ui/search.js); without it, the page says that search
+    needs scripts and offers the two lists a visitor can read instead. The page is no page to find, so it is not in the sitemap and says noindex. -#}
+{% block main %}
+<main id="main" tabindex="-1" class="wrap prose" data-page="search">
+<h1>Search</h1>
+{{ ogres() -}}
+<p class="lead">Look for a trio, an item, a zone or a creature by its name, in the box at the top of the page.</p>
+<noscript><p class="note" id="search-scripts">Search needs scripts, and they are off in this browser. The two lists below work without them.</p></noscript>
+<p id="search-lists">Or read a list: <a href="/#live-h">every trio</a>, or <a href="/items/">every item that has a page, A to Z</a>.</p>
+<div id="search-results"><p id="search-loading" class="note" hidden>Finding matches...</p></div>
+</main>
+{% endblock %}

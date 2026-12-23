@@ -1385,7 +1385,7 @@ describe("what the answer puts in the page", () => {
 
   it("puts the line with Stop and the progress before Equip now, so that no row of the answer pushes it down while the steps arrive", async () => {
     const { run } = await started();
-    expect([...$("#upgrade-results").children].map((node) => node.id || node.className)).toEqual(["engine-slot", "path-bar", "upgrade-fault", "upgrade-equip", "upgrade-next", "upgrade-then", "upgrade-more"]);
+    expect([...$("#upgrade-results").children].map((node) => node.id || node.className)).toEqual(["engine-slot", "path-bar", "upgrade-fault", "upgrade-equip", "upgrade-negatives", "upgrade-arrow", "upgrade-next", "upgrade-then", "upgrade-more"]); // (the two notes of the answer, hidden until it has something to say, sit between Equip now and the next step)
     run.onStep(equipStep({ kit: kitOf({ 11: "w80301@4" }) }));
     expect($("#upgrade-stop").compareDocumentPosition($("#upgrade-equip")) & Node.DOCUMENT_POSITION_FOLLOWING, "Equip now is below Stop").toBeTruthy();
     expect($("#upgrade-progress").compareDocumentPosition($("#upgrade-then")) & Node.DOCUMENT_POSITION_FOLLOWING, "and so is Then, where the steps are added").toBeTruthy();

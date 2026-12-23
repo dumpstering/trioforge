@@ -244,6 +244,46 @@ test("the Stats button does not move and never meets a word when the source of a
   expect(tried).toBeGreaterThan(9);
 });
 
+// ---- the header ---------------------------------------------------------------------------------------------------------------------------------------
+
+test("the header is as tall before the page script has run as after it on a phone, with the menu of four links: the theme button keeps its room while it is hidden @once", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  const height = () => page.locator(".site-header").evaluate((node) => node.getBoundingClientRect().height);
+  await page.route("**/assets/app-*.js", (route) => route.abort());
+  await page.goto("/about/");
+  await expect(page.locator("#theme-toggle")).toBeHidden();
+  const without = await height();
+  await page.unroute("**/assets/app-*.js");
+  await open(page, "/about/");
+  await expect(page.locator("#theme-toggle")).toBeVisible();
+  const links = await page.locator(".site-header nav a").count();
+  expect(links, "the menu has Zones in it besides the three it had").toBeGreaterThanOrEqual(4);
+  expect(Math.abs((await height()) - without), `the header is ${without} px tall without the script and ${await height()} px with it`).toBeLessThan(0.5);
+  // every control of the header is a target of 44 px (the menu, the theme button and the box of the search), and the menu and the button are on one line
+  for (const control of await page.locator(".site-header nav a, .site-header #theme-toggle, .site-header #site-q").all()) {
+    expect((await control.boundingBox()).height, "a control of the header is 44 px high at least").toBeGreaterThanOrEqual(43.5);
+  }
+  const tops = await page.evaluate(() => ["#theme-toggle", ".site-header nav"].map((selector) => Math.round(document.querySelector(selector).getBoundingClientRect().top)));
+  expect(tops[0], "the theme button is on the line of the menu").toBe(tops[1]);
+  // in the weeks the festival's buttons are a row of the header too: each is a target of 44 px, and no control of the header lies over another or reaches past the window (the test runs in both looks)
+  for (const button of await page.locator(".site-header .season-toggle, .site-header .effects-toggle, .site-header .motion-toggle").all()) {
+    if (await button.isVisible()) expect((await button.boundingBox()).height, "a festive button is 44 px high at least").toBeGreaterThanOrEqual(43.5);
+  }
+  const boxes = await page.evaluate(() =>
+    [...document.querySelectorAll(".site-header nav a, .site-header #theme-toggle, .site-header #site-q, .site-header .brand, .site-header .season-toggle, .site-header .effects-toggle, .site-header .motion-toggle")]
+      .filter((node) => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden")
+      .map((node) => ({ name: node.id || node.className || node.textContent, ...node.getBoundingClientRect().toJSON() })),
+  );
+  for (const [at, one] of boxes.entries()) {
+    expect(one.right, `${one.name} stays inside the window`).toBeLessThanOrEqual(360.5);
+    for (const other of boxes.slice(at + 1)) {
+      const across = Math.min(one.right, other.right) - Math.max(one.left, other.left) > 1 && Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top) > 1;
+      expect(across, `${one.name} and ${other.name} do not cover each other`).toBe(false);
+    }
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "no sideways scroll").toBeLessThanOrEqual(0);
+});
+
 // ---- the settings block ------------------------------------------------------------------------------------------------------------------------
 
 test("Race, Role and Tier are one row at desktop width and wrap on a phone @once", async ({ page }) => {
@@ -295,13 +335,20 @@ test("the assumptions are one folded line that says the choices, opens from the 
   expect(changed).toMatch(/changed/i);
 });
 
-test("the assumptions line is the next stop after the three choices, the link that explains the roles and the eight priorities @once", async ({ page }) => {
+test("the row of presets and the expander of the weights are the next stops after the three choices and the link that explains the roles, then the priorities, then the assumptions line @once", async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   await open(page, TRIO);
+  await expect(page.locator("#preset-set")).toBeVisible({ timeout: 20_000 }); // (the row is drawn when the page has shown)
   await page.locator("#sw-tier").focus();
   await page.keyboard.press("Tab");
   await expect(page.locator(".controls .hint a")).toBeFocused();
-  // the priorities (a select for each stat, drawn after the choices they sit beside) come next, in the order of their address, then the button for the rates; Reset is switched off while every step is Normal, so it is no stop
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#preset-balanced"), "the row of presets is one stop: the preset that stands").toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#adjust > summary")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#adjust")).toHaveJSProperty("open", true);
+  // the priorities (a select for each stat, in the expander) come next, in the order of their address, then the button for the rates; Reset is switched off while every step is Normal, so it is no stop
   for (const id of ["hp", "ac", "mana", "atk", "dex", "haste", "resists", "end"]) {
     await page.keyboard.press("Tab");
     await expect(page.locator(`#prio-${id}`)).toBeFocused();
@@ -409,8 +456,13 @@ test("the class picker starts on the first screen at 1280 x 800, and within one 
   await page.setViewportSize(DESKTOP);
   await open(page, "/");
   const wide = await box(page, "#picker");
-  expect(wide.top, "the picker starts on the first screen").toBeLessThan(DESKTOP.height);
-  expect((await box(page, ".chips")).bottom, "and its chips are all on it").toBeLessThanOrEqual(DESKTOP.height);
+  if (await page.evaluate(() => document.documentElement.hasAttribute("data-season"))) {
+    // the home page of the weeks of the festival has the title banner and the festive picture, centred, above the first words (docs/DECISIONS.md, 2026-12-14): the picker starts lower, within one and a half screens
+    expect(wide.top, "in the weeks the picker starts within one and a half screens").toBeLessThanOrEqual(DESKTOP.height * 1.5);
+  } else {
+    expect(wide.top, "the picker starts on the first screen").toBeLessThan(DESKTOP.height);
+    expect((await box(page, ".chips")).bottom, "and its chips are all on it").toBeLessThanOrEqual(DESKTOP.height);
+  }
   await page.setViewportSize(PHONE);
   await open(page, "/");
   expect((await box(page, "#picker")).top, "the picker starts within one and a half screens of a phone").toBeLessThanOrEqual(PHONE.height * 1.5);
@@ -419,18 +471,30 @@ test("the class picker starts on the first screen at 1280 x 800, and within one 
 test("the home page has one picture, the archway, beside the first words at desktop width and above or below them on a phone @once", async ({ page }) => {
   await page.setViewportSize(DESKTOP);
   await open(page, "/");
-  await expect(page.locator("main figure.shot")).toHaveCount(1);
+  await expect(page.locator("main figure.shot:not(.shot-yule-hero)")).toHaveCount(1);
   await expect(page.locator("main figure.shot-hero-trio")).toHaveCount(1);
-  const [lead, picture] = [await box(page, "main .lead"), await box(page, "main figure.shot")];
-  expect(picture.left, "beside the words, on their right").toBeGreaterThanOrEqual(lead.right - 1);
-  expect(picture.top < lead.bottom && picture.bottom > lead.top, "on the same lines as the words").toBe(true);
-  expect(picture.height, "smaller than the 2x picture it was (297 px with its frame)").toBeLessThan(220);
+  if (await page.evaluate(() => document.documentElement.hasAttribute("data-season"))) {
+    // in the weeks the festive picture takes the archway's place: directly under the title banner, centred, and the first words follow it (docs/DECISIONS.md, 2026-12-14)
+    await expect(page.locator("main figure.shot-hero-trio")).toBeHidden();
+    const [banner, hero, words] = [await box(page, "main .yule-banner"), await box(page, "main figure.shot-yule-hero"), await box(page, "main .lead")];
+    expect(hero.top, "directly under the banner").toBeGreaterThanOrEqual(banner.bottom - 1);
+    expect(Math.abs((hero.left + hero.right) / 2 - (banner.left + banner.right) / 2), "centred under it").toBeLessThanOrEqual(2);
+    expect(words.top, "and the first words follow it").toBeGreaterThanOrEqual(hero.bottom - 1);
+  } else {
+    const [lead, picture] = [await box(page, "main .lead"), await box(page, "main figure.shot-hero-trio")];
+    expect(picture.left, "beside the words, on their right").toBeGreaterThanOrEqual(lead.right - 1);
+    expect(picture.top < lead.bottom && picture.bottom > lead.top, "on the same lines as the words").toBe(true);
+    expect(picture.height, "smaller than the 2x picture it was (297 px with its frame)").toBeLessThan(220);
+  }
   await page.setViewportSize(PHONE);
   await open(page, "/");
-  await expect(page.locator("main figure.shot-hero-trio")).toBeVisible();
-  const [phoneLead, phonePicture] = [await box(page, "main .lead"), await box(page, "main figure.shot")];
+  // (in the weeks the sleigh takes the archway's place on a phone too, as a whole picture as wide as the column allows: 308 x 154 px and its frame, 328 x 174, at 360 px, where the archway's small picture is 78 px high with its frame)
+  const season = await page.evaluate(() => document.documentElement.hasAttribute("data-season"));
+  const picture = season ? "main figure.shot-yule-hero" : "main figure.shot-hero-trio";
+  await expect(page.locator(picture)).toBeVisible();
+  const [phoneLead, phonePicture] = [await box(page, "main .lead"), await box(page, picture)];
   expect(phonePicture.top >= phoneLead.bottom - 1 || phonePicture.bottom <= phoneLead.top + 1, "stacked, not beside").toBe(true);
-  expect(phonePicture.height, "capped in height").toBeLessThanOrEqual(170);
+  expect(phonePicture.height, "capped in height").toBeLessThanOrEqual(season ? 176 : 170);
   expect(phonePicture.right, "inside the window").toBeLessThanOrEqual(PHONE.width);
 });
 
@@ -484,8 +548,8 @@ test("the footer has one row of links that wraps cleanly with no separator at it
         overflow: document.documentElement.scrollWidth - window.innerWidth,
       };
     });
-    expect(row.count, `three links at ${width} px`).toBe(3);
-    expect(row.texts.slice(1), "About and Changelog").toEqual(["About", "Changelog"]);
+    expect(row.count, `four links at ${width} px`).toBe(4);
+    expect(row.texts.slice(1), "About, Changelog and Glossary").toEqual(["About", "Changelog", "Glossary"]);
     for (const text of row.texts) expect(text, `no separator at the start or the end of "${text}"`).not.toMatch(/^[\s·|/•-]|[\s·|/•-]$/);
     expect(row.all, "no separator anywhere in the row").not.toMatch(/[·|•]/);
     expect(row.overflow, "the page is not wider than the window").toBeLessThanOrEqual(0);

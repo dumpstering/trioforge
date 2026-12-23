@@ -100,6 +100,7 @@ EXPECTED_IDS = (
     "tier.negatives_scale",
     "tier.top",
     "tier.amplification",
+    "tier.negatives_grow",
     "monk.weight_curve",
     "monk.bonus_placement",
     "packrat.pct_per_rank",
@@ -222,6 +223,7 @@ EXPECTED_SOURCES = {
     "tier.negatives_scale": [GAME_CLIENT, PRIVATE_MEASURED],
     "tier.top": [("public-text", "patch notes 2026-12-08 (+11 gear)"), GAME_CLIENT],
     "tier.amplification": [GAME_CLIENT],
+    "tier.negatives_grow": [GAME_CLIENT, ("url", "https://eqlwiki.com/Template:Itempage"), ("url", "https://eqlwiki.com/Bracer_of_the_Feeble")],
     "monk.weight_curve": [TOOLS_COMBAT],
     "monk.bonus_placement": [GAME_CLIENT, EQEMU],
     "packrat.pct_per_rank": [("client-file", "dbstr_us.txt")],
@@ -229,7 +231,7 @@ EXPECTED_SOURCES = {
     "race.iksar_ac_placement": [GAME_CLIENT, PRIVATE_MEASURED],
     "stance.berserker": [GAME_CLIENT, ("public-text", "patch notes 2026-10-22, Berserker stance")],
     "buffs.min_duration_minutes": [JUDGMENT],
-    "buffs.max_slots": [JUDGMENT],
+    "buffs.max_slots": [PRIVATE_PLAYER, GAME_CLIENT],
     "roles.templates": [JUDGMENT],
     "roles.ranged_template": [JUDGMENT],
     "roles.weapon_factor": [JUDGMENT],
@@ -238,7 +240,11 @@ EXPECTED_SOURCES = {
     "weapons.damage_weight": [JUDGMENT],
     "weapons.dual_wield_factor": [("url", "https://eqlwiki.com/Skill_Dual_Wield")],
     "weapons.ranged_factor": [JUDGMENT],
-    "archery.arrow": [("url", "https://eqlwiki.com/Shardwing_Arrow")],
+    "archery.arrow": [
+        ("url", "https://eqlwiki.com/Shardwing_Arrow"),
+        ("url", "https://eqlwiki.com/Steel_Guardian_Arrows"),
+        ("private-player", "maintainer's private observation"),
+    ],
     "archery.quiver": [GAME_CLIENT],
     "defaults.race_close_pct": [JUDGMENT],
     "effects.focus_value": [JUDGMENT],
@@ -396,7 +402,7 @@ def raw():
 def test_real_rules_file_loads_and_validates():
     rules = load(RULES_PATH)
     assert isinstance(rules, Rules)
-    assert rules.version == "2026-12-14"  # (the label of the rules that count the fifth of plain values and of weapon damage at +11, after the Kunark release's, which held the top tier and the heroic stats of the Amplification under 2026-12-12: results made under the rules before them are told from these by it)
+    assert rules.version == "2026-12-19"  # (the label of the rules that count the 5 worn haste of the Amplification at +11, after the ones of 2026-12-14 that counted the fifth of plain values and of weapon damage, and the Kunark release's, which held the top tier and the heroic stats of the Amplification under 2026-12-12: results made under the rules before them are told from these by it)
     assert rules.get("level.current") == 55 and rules.strict
 
 
@@ -1225,7 +1231,7 @@ def test_the_void_mote_rule_says_a_mote_raises_one_item_one_whole_tier_at_any_ti
         assert words in notes, words
     # a mote stops at plus ten (the motes' own top: motes.MOTE_TOP, in words, since a note has no digit), and the note must not say it goes to the top tier of the world, which is +11 where the rules say so and is a Void Fragment's
     assert "up to plus ten" in notes and "up to the top tier" not in notes and "Void Fragment of the Beyond" in notes
-    assert raw["version"] == "2026-12-14"  # the rules file's version label was given a new value when the level moved to 55, again when the spells of levels 51 to 55 were counted, again for the top tier of +11 and again for the fifth of plain values and of weapon damage that the Amplification adds there: results of the earlier rules are told by it
+    assert raw["version"] == "2026-12-19"  # the rules file's version label was given a new value when the level moved to 55, again when the spells of levels 51 to 55 were counted, again for the top tier of +11, again for the fifth of plain values and of weapon damage that the Amplification adds there, and again for the 5 worn haste that it adds: results of the earlier rules are told by it
     assert load().seal("tier.void_mote") == "measured"  # and the loader takes the file as it is
     ids = [r["id"] for r in raw["rules"]]
     assert ids.index("tier.void_mote") == ids.index("tier.exp_needed") + 1  # in the tier group, after the experience a tier needs
@@ -1244,27 +1250,30 @@ def test_the_top_tier_rule_says_11_with_its_sources_and_what_the_step_to_the_top
     assert load().get("tier.top") == 11 and rules_module.top_tier(load()) == 11
 
 
-def test_the_amplification_rule_holds_the_terms_of_the_client_and_the_readings_of_players_and_says_that_haste_stays_at_zero(raw):
+def test_the_amplification_rule_holds_the_terms_of_the_client_and_the_readings_of_players_and_says_that_haste_is_5_as_read(raw):
     rule = rules_by_id(raw)["tier.amplification"]
     assert rule["value"] == {
-        "tier": 11, "divisor": 5, "stats": ["STR", "STA", "AGI", "DEX", "WIS", "INT"], "haste": 0, "damage": 5,
+        "tier": 11, "divisor": 5, "stats": ["STR", "STA", "AGI", "DEX", "WIS", "INT"], "haste": 5, "damage": 5,
         "plain": ["AC", "HP", "MANA", "END", "CHA", "FIRE", "COLD", "MAGIC", "POISON", "DISEASE", "CORRUPTION"],
     }  # fmt: skip
     assert (rule["seal"], rule["status"], rule["unit"]) == ("measured", "active", "slot tier, divisor, heroic stats, worn haste, weapon damage divisor, plain stats and resists")  # (a game-client source rests on the seal 'measured', as the other rules of the client's calculation do: the readings of players agree with it)
-    assert rule["date"] == "2026-12-14"  # (the day its value last changed)
+    assert rule["date"] == "2026-12-19"  # (the day its value last changed)
     assert [(x["kind"], x["ref"]) for x in rule["source"]] == [GAME_CLIENT]
     for words in (
         "tenth content slot", "a fifth of each of its untiered stats", "heroic stats", "the six attributes", "plain term of the value", "damage term of the value",
-        "5 worn haste", "that term stays 0 here until it has been read in the game",
+        "5 worn haste", "a flat amount and not a fifth of its haste, and players have read it in game",
     ):
         assert words in rule["notes"], words
-    # what is known, and no more: the readings are of the damage of a weapon, resists, mana and charisma; armor class, hit points and endurance only follow the client's calculation
-    assert "Players have read it in game, on several items, for the damage of a weapon, for resists, for mana and for charisma" in rule["notes"]
+    # what is known, and no more: the readings are of the damage of a weapon, resists, mana, charisma, hit points and worn haste; armor class and endurance only follow the client's calculation
+    assert "Players have read it in game, on several items, for the damage of a weapon, for resists, for mana, for charisma" in rule["notes"]
+    assert "for hit points (a base of 50 gains 10) and for worn haste (an item that has haste gains 5)" in rule["notes"]
     # the game shows the fifth of charisma as a heroic stat; the model has no heroic charisma and counts those points as charisma, so the page shows the sum
     assert "shows the fifth of charisma as a heroic stat" in rule["notes"] and "has no heroic form for charisma and counts those points as charisma" in rule["notes"]
     assert "shows the sum where the game shows the two apart" in rule["notes"] and "never charisma" not in rule["notes"]
-    assert "armor class, hit points and endurance follow the same calculation of the client" in rule["notes"] and "have no reading yet" in rule["notes"]
-    assert "rounds the weapon term half up and cuts the others down toward zero" in rule["notes"] and "do not tell that from" in rule["notes"]
+    assert "armor class and endurance follow the same calculation of the client" in rule["notes"] and "have no reading yet" in rule["notes"]
+    assert "hit points follow the same calculation" not in rule["notes"]
+    assert "rounds the weapon term half up and cuts the others down toward zero" in rule["notes"] and "a damage of 13 reads 30 at +11" in rule["notes"] and "No reading tells the others from rounding them half up as well" in rule["notes"]
+    assert "the readings so far do not tell that from" not in rule["notes"] and "that term stays 0" not in rule["notes"] and "0 until it is read" not in rule["notes"]
     assert "nobody has read that in the game" not in rule["notes"] and "on plain values of several items" not in rule["notes"]
     ids = [r["id"] for r in raw["rules"]]
     assert ids.index("tier.amplification") == ids.index("tier.top") + 1
@@ -1851,8 +1860,8 @@ def test_the_rules_files_cite_no_private_planning_document():
 
 #: the version of the rules file and the SHA-256 of its content (the version field left out; keys sorted and whitespace dropped, so that neither the order of keys nor the layout matters).
 #: A rule edited under a version that was released changes the numbers under the same label: the version moves with the content, or, while nothing was released under it, this hash does
-PINNED_VERSION = "2026-12-14"
-PINNED_HASH = "19c6cbc9be47a4743dae47d2e71714f8100882ce5708f1fb63e6d4139a0ae001"
+PINNED_VERSION = "2026-12-19"
+PINNED_HASH = "76cf45f538cf98577c191f823347d5db2bfeb188d5e25024b95faef23392bbe1"
 
 
 def content_hash(document):
@@ -1898,10 +1907,13 @@ LIVE_RULES_THAT_DIFFER_FROM_THE_FROZEN_ONES = {
     "haste.wear_best": "added: a kit for a build that swings a weapon wears the highest worn haste it can use",
     "tier.top": "added: the highest tier of an item, 11 (the frozen document tops out at 10 and holds no rule)",
     "tier.amplification": "added: the slot the top tier opens, an Amplification that adds heroic stats (the frozen document has none)",
+    "tier.negatives_grow": "added: the negative stats of the items marked for it grow with the tier (the frozen document shrinks every negative)",
     "archery.arrow": "added: the one assumed arrow whose damage a bow's shot adds (the frozen document counts no arrow)",
     "archery.quiver": "added: the cut a quiver makes in the delay of a bow, the client's own calculation (the frozen document counts no quiver)",
     "regen.value_minutes": "a judgment set at level 55: one minute for hit points and endurance and three for mana, where the frozen document has three for all",
     "effects.raid_zones": "the raid zones of Rulers of Kunark are listed as well as the level-50 ones",
+    "effects.proc_reference_dex": "a judgment moved to 255, where players measured the rate of procs to stop rising (the frozen document keeps 200)",
+    "buffs.max_slots": "30 buff places, as players report it and the client's buff window shows (the frozen document keeps the classic 15)",
     "monk.weight_curve": "per-level: the curve of level 55, and its level-50 alternative is not kept",
     "weapons.dual_wield_factor": "per-level: the factor without a Monk at level 55, from the client's skill table",
 }

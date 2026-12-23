@@ -228,6 +228,16 @@ describe("which address may be counted", () => {
     }
   };
 
+  it("never counts the page of the search with words in its address, and counts it with none (the About page promises both)", () => {
+    withElements("main");
+    for (const address of [`${ORIGIN}/search/?q=crown`, `${ORIGIN}/search/?q=crown+of+rile`, `${ORIGIN}/search/?q=`, `${ORIGIN}/items/s/?q=x`]) {
+      expect(counter.mayBeCounted(address, document), address).toBe(false);
+    }
+    expect(counter.mayBeCounted(`${ORIGIN}/search/`, document)).toBe(true);
+    expect(counter.mayBeCounted(`${ORIGIN}/items/s/`, document)).toBe(true);
+    expect(counter.SITE_QUERY_KEYS).not.toContain("q");
+  });
+
   for (const spelling of KIT_SPELLINGS) {
     it(`never counts the address ${JSON.stringify(spelling)}: it holds a kit`, () => {
       withElements("main", "robust");
@@ -496,6 +506,8 @@ describe("which address may be counted", () => {
     }
     // (live on purpose: a fact about the live templates, the page code and the live rules)
     for (const rule of JSON.parse(read("rules/rules.json")).rules) ids.add(rule.id);
+    // (and the terms of the glossary page, whose template writes the id of each from the entries of site/glossary.py)
+    for (const match of read("pipeline/trioforge/site/glossary.py").matchAll(/Term\(\s*"([a-z-]+)"/g)) ids.add(match[1]);
     expect(targets.size).toBeGreaterThan(4);
     expect([...targets].filter((target) => !ids.has(target)).sort()).toEqual([...counter.SITE_ANCHORS].sort());
     expect(counter.SITE_ANCHORS).toEqual(["search"]);

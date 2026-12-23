@@ -96,6 +96,7 @@
         "nd_pct": {"type": "number", "minimum": 0},
         "ranged_factor": {"type": "number", "minimum": 0},
         "arrow_dmg": {"type": "number", "minimum": 0},
+        "arrow_tiers": {"type": "array", "items": {"type": "integer", "minimum": 0}},
         "quiver_cut": {"type": "number", "minimum": 0, "exclusiveMaximum": 1},
         "stance": {
           "oneOf": [

@@ -3,6 +3,7 @@
 {% block main %}
 <main id="main" tabindex="-1" class="wrap prose" data-page="sources">
 <h1>Sources and licences</h1>
+{{ ogres() -}}
 <p class="lead">{% if art.has("scholar") %}<span class="art art-scholar" aria-hidden="true"></span>{% endif %}Data release {{ meta.data_tag }}, read from the game as of patch {{ meta.game_patch }}. Level {{ meta.level }}.</p>
 <h2>Item data</h2>
 <p>{{ attribution }}</p>

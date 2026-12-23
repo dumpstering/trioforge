@@ -413,9 +413,12 @@ def _ranged_factor(rules: Any, given: Any) -> Fraction:
     return _frac(value)
 
 
-def _arrow_damage(rules: Any, given: Any) -> Fraction:
-    """The damage the assumed arrow adds to a bow's shot: ``given`` when it is, else the rule ``archery.arrow`` of ``rules``, else 0 (no rules, or a document that holds no such rule)."""
-    return _frac(archery.arrow_damage(rules)) if given is None else _frac(given)
+def _arrow_damage(rules: Any, given: Any, tiers: Any, tier: int) -> Fraction:
+    """The damage the assumed arrow adds to the shot of a bow at ``tier`` (the bow's own: ``ItemVec.tier``): the entry of ``tiers`` for it where a table is given (a profile's ``arrow_tiers``), else ``given`` (a profile's ``arrow_dmg``: one
+    number at every tier) when it is, else the rule ``archery.arrow`` of ``rules`` at that tier, else 0 (no rules, or a document that holds no such rule)."""
+    if tiers:
+        return _frac(archery.arrow_at_tier(given, tiers, tier))
+    return _frac(archery.arrow_damage_at(rules, tier)) if given is None else _frac(given)
 
 
 def _quiver_cut(rules: Any, given: Any) -> Fraction:
@@ -433,13 +436,13 @@ def swing_factor_of(profile: Any) -> Fraction:
 
 def damage_index_exact(
     item: Any, hand: str, setup: str, haste_pct: Any, rules: Any = None, *, dw_factor: Any = None, ranged_factor: Any = None, swing_factor: Any = None, level: int | None = None,
-    arrow_dmg: Any = None, quiver_cut: Any = None,
+    arrow_dmg: Any = None, quiver_cut: Any = None, arrow_tiers: Any = None,
 ) -> Fraction:
     """What ``item`` adds in ``hand`` under ``setup`` at ``haste_pct`` percent haste, exactly (see above).
 
     ``level`` is the character level that the fallback bonus of the main hand reads (:func:`fallback_bonus`) and the dual-wield rule is read at (None: the default level, 50).
 
-    ``ranged_factor`` is the multiplier of a bow in the range place of ``ranged`` (None: the rule ``weapons.ranged_factor``, else 1). ``arrow_dmg`` is the damage of the assumed arrow that the shot adds to the bow's
+    ``ranged_factor`` is the multiplier of a bow in the range place of ``ranged`` (None: the rule ``weapons.ranged_factor``, else 1). ``arrow_dmg`` is the damage of the assumed arrow at +0 that the shot adds to the bow's, ``arrow_tiers`` its damage at every tier (a profile's table: the entry for the bow's own tier, ``item.tier``, counts, and ``arrow_dmg`` is not read; None: the rule's arrow at that tier)
     and ``quiver_cut`` the part of the bow's delay that the quiver cuts, a factor of its own, ``1 / (1 - cut)`` (None: the rules ``archery.arrow`` and ``archery.quiver``, else 0: a call with no rules, and a document that holds
     neither rule, score a bow with neither). ``swing_factor`` (None: 1) is the factor of the swing speed of a stance (:func:`swing_factor_of`): it multiplies a hand that swings, after the haste, and divides the timer of a bow's shot, which the quiver's cut and the floor of 7 tenths of a second follow."""
     _check(hand, setup)
@@ -456,7 +459,7 @@ def damage_index_exact(
     swing = Fraction(1) if swing_factor is None else _frac(swing_factor)
     if hand == RANGE_HAND:  # a bow's shot, as the client's timer makes it: the delay over the haste and the stance's factor, the quiver's cut of it, never under the floor; the damage bonus is a main hand's, and nothing says that archery gets it
         timer = delay * (1 - _quiver_cut(rules, quiver_cut)) / (haste * swing)
-        return (damage + _arrow_damage(rules, arrow_dmg)) / max(timer, SWING_FLOOR) * _ranged_factor(rules, ranged_factor)
+        return (damage + _arrow_damage(rules, arrow_dmg, arrow_tiers, getattr(item, "tier", 0))) / max(timer, SWING_FLOOR) * _ranged_factor(rules, ranged_factor)
     if hand == "secondary":
         return damage / delay * haste * _dual_wield_factor(rules, dw_factor, level) * swing
     return (damage + _bonus(weapon, level)) / delay * haste * swing
@@ -464,12 +467,12 @@ def damage_index_exact(
 
 def damage_index(
     item: Any, hand: str, setup: str, haste_pct: Any, rules: Any = None, *, dw_factor: Any = None, ranged_factor: Any = None, swing_factor: Any = None, level: int | None = None,
-    arrow_dmg: Any = None, quiver_cut: Any = None,
+    arrow_dmg: Any = None, quiver_cut: Any = None, arrow_tiers: Any = None,
 ) -> float:
     """:func:`damage_index_exact` as a float, the coefficient the model uses."""
     return float(
         damage_index_exact(
-            item, hand, setup, haste_pct, rules, dw_factor=dw_factor, ranged_factor=ranged_factor, swing_factor=swing_factor, level=level, arrow_dmg=arrow_dmg, quiver_cut=quiver_cut
+            item, hand, setup, haste_pct, rules, dw_factor=dw_factor, ranged_factor=ranged_factor, swing_factor=swing_factor, level=level, arrow_dmg=arrow_dmg, quiver_cut=quiver_cut, arrow_tiers=arrow_tiers
         )
     )
 

@@ -1,8 +1,11 @@
-// The function behind "Get these first" (static/ui/common-items.js): given the parsed shard, a race and a tier, which items the best kits of the roles have in common. It is pure, so
+// The function behind "Shared by the builds" (static/ui/common-items.js): given the parsed shard, a race and a tier, which items the best kits of the roles have in common. It is pure, so
 // these tests give it shards made by hand (tests-js/common-items.mjs) and read what it says of them.
 
 import { describe, expect, it } from "vitest";
-import { commonItems } from "../pipeline/trioforge/site/static/ui/common-items.js";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PAIRED_PLACES, commonItems } from "../pipeline/trioforge/site/static/ui/common-items.js";
 import { parseShard } from "../pipeline/trioforge/site/static/shard.js";
 import { shardDocument } from "./common-items.mjs";
 
@@ -118,7 +121,7 @@ describe("commonItems: which items the best kits have in common", () => {
     expect(found.most[0].missing).toEqual(["melee"]);
   });
 
-  it("the same item in different places counts once per role, and takes its place from the first place any role puts it in", () => {
+  it("the same item in different places counts once per role, and with every role in another place takes the earliest of them", () => {
     const shard = shardOf([
       at("balanced", { [FINGER2]: "band" }),
       at("tank", { [ANY1]: "band" }),
@@ -212,5 +215,68 @@ describe("commonItems: which items the best kits have in common", () => {
     const [entry] = commonItems(shard, "HUM", 4).every;
     expect(entry.item).toBe(shard.items[0]);
     expect(entry.item).toMatchObject({ key: "helm", name: "Helm of Testing", arrival: 4, source: "Dropped by helm", deity: [] });
+  });
+  it("takes the place that most of the builds use, and says where each of the others puts it", () => {
+    const WRIST1 = 8;
+    const ARMS = 6;
+    const shard = shardOf(
+      [
+        at("balanced", { [WRIST1]: "cord" }),
+        at("tank", { [WRIST1]: "cord" }),
+        at("melee", { [WRIST1]: "cord" }),
+        at("caster", { [ARMS]: "cord" }),
+      ],
+      { cord: "A Cord" },
+    );
+    const [entry] = commonItems(shard, "HUM", 4).every;
+    expect(entry.place).toBe(WRIST1); // (three builds wear it on the wrist, one on the arms: the item is a wrist item, not an arms item)
+    expect(entry.elsewhere).toEqual([[ARMS, ["caster"]]]);
+  });
+
+  it("counts the places of a pair (the two wrists, ears, fingers, any slots) as one kind before it chooses: two builds on a wrist, one on each wrist place, are a wrist item and not an arms item", () => {
+    const WRIST1 = 8;
+    const WRIST2 = 9;
+    const ARMS = 6;
+    const shard = shardOf(
+      [at("balanced", { [WRIST1]: "sinew" }), at("tank", { [WRIST2]: "sinew" }), at("caster", { [ARMS]: "sinew" })],
+      { sinew: "A Sinew" },
+    );
+    const [entry] = commonItems(shard, "HUM", 4).every;
+    expect(entry.place, "the wrist, and the earlier of its two places on a tie").toBe(WRIST1);
+    expect(entry.elsewhere).toEqual([[ARMS, ["caster"]], [WRIST2, ["tank"]]]);
+  });
+
+  it("takes the place most used within the kind that most of the builds use", () => {
+    const shard = shardOf(
+      [at("balanced", { [FINGER2]: "band" }), at("tank", { [FINGER2]: "band" }), at("melee", { [FINGER1]: "band" }), at("caster", { [NECK]: "band" })],
+      { band: "A Band" },
+    );
+    const [entry] = commonItems(shard, "HUM", 4).every;
+    expect(entry.place).toBe(FINGER2);
+    expect(entry.elsewhere).toEqual([[NECK, ["caster"]], [FINGER1, ["melee"]]]);
+  });
+
+  it("names the pairs as the kit table does: the two places of a pair are the ones the page calls 1 and 2", () => {
+    const page = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../fixtures/site/contract/trio-main.html"), "utf8");
+    const body = /<tbody id="kit-body"[\s\S]*?<\/tbody>/.exec(page)[0];
+    const labels = [...body.matchAll(/<th scope="row" role="rowheader">(?:<span[^>]*><\/span>)?([^<]+)<\/th>/g)].map((found) => found[1].trim());
+    expect(labels).toHaveLength(22);
+    const pairs = labels.flatMap((label, index) => (/ 1$/.test(label) && labels[index + 1] === label.replace(/ 1$/, " 2") ? [[index + 1, index]] : []));
+    expect([...PAIRED_PLACES]).toEqual(pairs);
+    expect(pairs.map(([, first]) => labels[first])).toEqual(["Ear 1", "Wrist 1", "Finger 1", "Any slot 1"]);
+  });
+
+  it("with the builds divided evenly takes the earlier place, and lists the other", () => {
+    const shard = shardOf([at("balanced", { 8: "cord" }), at("tank", { 6: "cord" })], { cord: "A Cord" });
+    const [entry] = commonItems(shard, "HUM", 4).every;
+    expect(entry.place).toBe(6);
+    expect(entry.elsewhere).toEqual([[8, ["balanced"]]]);
+  });
+
+  it("has nothing elsewhere when every build wears the item in one place, and counts a build once whatever places it fills", () => {
+    const shard = shardOf([at("balanced", { [EAR1]: "stud", [EAR2]: "stud" }), at("tank", { [EAR1]: "stud", [EAR2]: "stud" })], { stud: "A Stud" });
+    const [entry] = commonItems(shard, "HUM", 4).every;
+    expect(entry.place).toBe(EAR1);
+    expect(entry.elsewhere).toEqual([]);
   });
 });

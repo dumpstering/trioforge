@@ -223,7 +223,7 @@ def test_the_rows_are_the_stats_the_item_has_in_the_order_of_the_model_then_hast
     assert [row.key for row in page.rows] == ["STR", "ATK", "HEROIC_STR", "FIRE", "WEIGHT"]
     haste = page_of(world, "w90008")  # a hoop of haste
     assert [row.key for row in haste.rows] == ["AGI", "HEROIC_AGI", "HASTE", "WEIGHT"]
-    assert [number(cell) for cell in {r.key: r for r in haste.rows}["HASTE"].cells] == [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]  # a flat step a tier, not a percentage
+    assert [number(cell) for cell in {r.key: r for r in haste.rows}["HASTE"].cells] == [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 31]  # a flat step a tier, not a percentage (+11: 26 and the 5 of the Amplification)
 
 
 def test_the_weight_falls_with_the_tier_to_a_floor_and_an_item_with_no_weight_has_no_row(world):

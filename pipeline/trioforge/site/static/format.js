@@ -52,12 +52,40 @@ export function reachText(arrival, tier) {
 
 export const SPELL_RANK = "spell rank";
 
+/** What a page says under a kit that wears an item whose negative stats grow with its tier (the rule `tier.negatives_grow`; view.py `NEGATIVES_KIT_LINE`, which a test holds this to): `{item}` is its name, `{tier}` the tier of the kit. */
+export const NEGATIVES_KIT_LINE = "{item} costs more the higher it goes: its negative stats are counted at {tier}.";
+
+/** The line under a kit for one such item, at the tier of the kit. */
+export function negativesKitWords(name, tier) {
+  return NEGATIVES_KIT_LINE.replace("{item}", () => name).replace("{tier}", () => tierLabel(tier));
+}
+
 /** What the "Arrives at" cell of an item that cannot be upgraded (the tier rule `never`: it stays at +0 in a kit of any tier) says, with no tier and no "+N" (view.py `NO_UPGRADE_ARRIVAL`; a test holds the two to each other). */
 export const NO_UPGRADE_ARRIVAL = "Cannot be upgraded";
 
 /** The "Arrives at" cell: a tier, or the spell rank of a summoned item. */
 export function arrivalText(arrival) {
   return arrival === null ? SPELL_RANK : tierLabel(arrival);
+}
+
+/**
+ * The "Arrives at" cell of a row of the kit table, which sits beside the tier the row is shown at: the tier the item arrives at, or the spell rank of a summoned item. When the row is shown at a tier below the
+ * one the item arrives at (a drop arrives at +4 at best, and the table may be at +0) the cell says what is true of both, so that it does not read as a contradiction: the tier the item arrives at, first (the cell of a phone is read after the words "Arrives at"), then the difficulty
+ * it comes from and the tier the stats are shown at: "+4 (from difficulty D4; stats shown at +0)". The generator says the same (view.py: `row_arrival`; a test runs this function against it for every arrival and tier). `arrivalText` is the plain tier, for the places that
+ * have no tier beside it.
+ */
+export function arrivalRow(arrival, tier) {
+  if (arrival === null) return SPELL_RANK;
+  if (tier < arrival) return tierLabel(arrival) + " (from difficulty D" + arrival + "; stats shown at " + tierLabel(tier) + ")";
+  return tierLabel(arrival);
+}
+
+/** What the sheet armor class says when it is over its softcap, in words, so that the table does not read as an error (view.py: `OVER_SOFTCAP`). No other total has words of this kind: haste and the resists are counted up to their caps, and the regeneration is the gear's part up to its cap plus the buffs' part, which has no cap. */
+export const OVER_SOFTCAP = "over the softcap: the extra counts at a reduced rate";
+
+/** The words of the armor class over its softcap, or nothing (a cap that is not a number is no cap): past it the extra still counts, at a reduced rate. */
+export function overSoftcapText(value, cap) {
+  return Number.isFinite(cap) && value > cap ? OVER_SOFTCAP : "";
 }
 
 export const EMPTY_NAME = "Leave empty";

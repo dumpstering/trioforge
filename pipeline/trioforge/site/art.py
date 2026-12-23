@@ -11,7 +11,7 @@ import base64
 import json
 import re
 from functools import lru_cache
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,12 @@ ART_DIR = Path(__file__).resolve().parent / "static" / "art"
 #: items (the sheet of icons, and the three pictures drawn again) to 210 KB (DECISIONS.md, the entry of the item icons), and the fourteen pictures of the held things (and the pouch) that were added to the sheet to
 #: 215 KB (DECISIONS.md, the entry of the held icons). What a *phone* is sent on any one page stays under 120 KB, which tests-e2e/art-phone.spec.mjs holds, because a scene that is not shown on a phone is never fetched.
 BUDGET_BYTES = 215 * 1024
+
+#: the most the festive art of the site may weigh on the wire together (the PNGs of the manifest entries that name a season, ``"season": "yule"``): a budget of its own, so that the 215 KB above counts only
+#: what every visitor is sent, and the pictures of a festival, which only a visitor in its weeks is sent (and only while the art is on: the stylesheet draws them under ``:root[data-season]`` alone, so a
+#: browser fetches none of them at any other time), cannot take the room of the plain art. The build holds the site to it (``LIMITS["season_art"]``) and ``scripts/art_process.py`` holds what it made to it.
+#: What a phone is sent in a season, with the art on, is at most 80 KB more than the 120 KB of any other time (tests-e2e/art-phone.spec.mjs holds both).
+SEASON_BUDGET_BYTES = 200 * 1024
 
 #: the places that hold something in a hand, at range or anywhere: what stands in them is whatever fits, so the picture of a row of one is the item's own picture, else the pouch (:data:`HELD_ICON`); no sword
 #: and no bow stands in for an item that has none (:func:`row_icon`). Every other place of a kit is a worn place, which has a picture of its own.
@@ -77,12 +83,19 @@ RACE_PICTURES: dict[str, str] = {
 
 
 @lru_cache(maxsize=1)
-def _assets() -> frozenset[str]:
-    """The assets of the manifest whose file is there."""
+def _listed() -> Mapping[str, Any]:
+    """The assets the manifest lists, by name (none when it cannot be read)."""
     try:
         listed = json.loads((ART_DIR / "manifest.json").read_text(encoding="utf-8"))["assets"]
     except (OSError, ValueError, KeyError):
-        return frozenset()
+        return {}
+    return listed if isinstance(listed, dict) else {}
+
+
+@lru_cache(maxsize=1)
+def _assets() -> frozenset[str]:
+    """The assets of the manifest whose file is there."""
+    listed = _listed()
     found = {name for name in listed if (ART_DIR / f"{name}.png").is_file()}
     for name in tuple(found):  # (a cell of a sheet has no file of its own: it is there when its sheet is)
         cells = listed[name].get("cells") if isinstance(listed[name], dict) else None
@@ -94,6 +107,24 @@ def _assets() -> frozenset[str]:
 def has(name: str) -> bool:
     """Whether the art ``name`` is part of the site."""
     return name in _assets()
+
+
+def marks(*names: str) -> str:
+    """The class names ``has-<name>`` of the festive assets among ``names`` that are part of the site, joined by spaces (empty when none is): the pages put them on the element that holds a slot, so that the stylesheet knows the asset is there (and takes the place it replaces) without markup of its own for it."""
+    return " ".join(f"has-{name}" for name in names if has(name))
+
+
+def season_assets() -> frozenset[str]:
+    """The assets of the manifest that name a season (``"season": "yule"``), whether their files are there or not: the festive art, which the build counts against :data:`SEASON_BUDGET_BYTES` and no other budget."""
+    return frozenset(name for name, entry in _listed().items() if isinstance(entry, dict) and isinstance(entry.get("season"), str))
+
+
+def art_bytes(sizes: Mapping[str, int], seasonal: Collection[str] | None = None) -> tuple[int, int]:
+    """The weight of the art on the wire, as two sums: ``(the plain art, the festive art)``. ``sizes`` has the bytes of each PNG by its asset's name, ``seasonal`` the names that are festive (by default the manifest's:
+    :func:`season_assets`). The plain sum is held to :data:`BUDGET_BYTES` and the festive one to :data:`SEASON_BUDGET_BYTES`, the build and ``scripts/art_process.py`` alike."""
+    festive = season_assets() if seasonal is None else seasonal
+    plain_total = sum(size for name, size in sizes.items() if name not in festive)
+    return plain_total, sum(size for name, size in sizes.items() if name in festive)
 
 
 def slot_icon(group: str) -> str | None:

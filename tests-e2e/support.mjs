@@ -13,6 +13,29 @@ const NOT_DEFAULT_SETUPS = { melee: ["ranged"], tank: ["ranged"] };
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const TRIO = "/trio/pal-mnk-ber/";
 export const DATA = "/data/pal-mnk-ber/";
+/** The day the tests look at the site on, outside the weeks of the festival (static/season.json). */
+export const PLAIN_LOOK = "2026-07-01T12:00:00Z";
+/** A day inside the weeks of the festival: the look that every visitor has from 14 December to 6 January. */
+export const SEASON_LOOK = "2026-12-20T12:00:00Z";
+/** The day every test looks at the site on unless it says another (`test.use({ look: SEASON_LOOK })`): the plain look, or, with TRIOFORGE_LOOK=season in the environment, the look of the weeks, so that any spec can be run in both. */
+export const DEFAULT_LOOK = process.env.TRIOFORGE_LOOK === "season" ? SEASON_LOOK : PLAIN_LOOK;
+
+/** Move the date of a page (every `new Date()` and `Date.now()` of the page is shifted to `day`, and the time still runs; the performance entries, the timers and the workers are left alone: Playwright's own clock would touch them). */
+export async function lookAt(page, day) {
+  await page.addInitScript((when) => {
+    const Native = Date;
+    const shift = Native.parse(when) - Native.now();
+    class Shifted extends Native {
+      constructor(...given) {
+        super(...(given.length === 0 ? [Native.now() + shift] : given));
+      }
+      static now() {
+        return Native.now() + shift;
+      }
+    }
+    globalThis.Date = Shifted;
+  }, day);
+}
 /** Whether the results the preview is built from (scripts/preview.mjs: $TRIOFORGE_RESULTS, else the synthetic fixture) are a narrowed run. */
 export const RESULTS_PARTIAL =
   JSON.parse(readFileSync(resolve(ROOT, process.env.TRIOFORGE_RESULTS ?? "fixtures/site/results", "pal-mnk-ber", "wiki-own.json"), "utf8")).partial === true;
@@ -23,6 +46,7 @@ export const PAGES = {
   sources: "/sources/",
   about: "/about/",
   changelog: "/changelog/",
+  glossary: "/glossary/",
 };
 
 // ---- the watcher ----------------------------------------------------------------------------------------------------------
@@ -55,6 +79,14 @@ export function unknownToTheTestBrowser(text) {
  * if the page navigates straight after it.
  */
 export const test = base.extend({
+  // The look of the site: in the weeks of the festival (14 December to 6 January) the pages wear festive art, with the buttons for it, which changes the layout of the header and of what is under it; the tests of everything
+  // else look at the site on a day outside them, whatever day the tests run (a test of the festival, or a run with TRIOFORGE_LOOK=season, looks on a day inside them). Only the date of the page is moved, and a test
+  // of the festival may set its own clock.
+  look: [DEFAULT_LOOK, { option: true }],
+  page: async ({ page, look }, use) => {
+    if (look) await lookAt(page, look); // (`look: null` leaves the date of the page alone: a spec that sets its own clock says so)
+    await use(page);
+  },
   watch: async ({ page, baseURL }, use, testInfo) => {
     const home = new URL(baseURL);
     const events = [];
@@ -223,9 +255,10 @@ export async function open(page, path, { toggleMs = THEME_TOGGLE_WAIT_MS } = {})
  * a visitor does: with a click, or with the keyboard (Tab to the button, then Enter). Where they are shown already (a wide window),
  * or no button is offered (the page has no script), there is nothing to do there. The assumptions (Buffs, Weapons and Weights, and the
  * AA line) are one folded line under the three choices, whatever the width: they are opened as well, the same way, unless `assumptions`
- * is false (the tests of that line itself). Returns whether the folded panel of a narrow screen was opened.
+ * is false (the tests of that line itself). The expander "Adjust the weights yourself", which the priorities are drawn into, is opened as well with a click, unless `adjust` is false (the tests of the presets, which
+ * look at it closed) or `keyboard` is true (a click would move the focus, and the test is about where the keys take it). Returns whether the folded panel of a narrow screen was opened.
  */
-export async function openSwitches(page, { keyboard = false, assumptions = true } = {}) {
+export async function openSwitches(page, { keyboard = false, assumptions = true, adjust = !keyboard } = {}) {
   const toggle = page.locator("#switches-toggle");
   let opened = false;
   if ((await toggle.isVisible()) && (await toggle.getAttribute("aria-expanded")) !== "true") {
@@ -249,6 +282,11 @@ export async function openSwitches(page, { keyboard = false, assumptions = true 
       await summary.click();
     }
     await expect(folded).toHaveJSProperty("open", true);
+  }
+  const weights = page.locator("details#adjust");
+  if (adjust && (await weights.count()) > 0 && !(await weights.evaluate((node) => node.open))) {
+    await weights.locator("> summary").click();
+    await expect(weights).toHaveJSProperty("open", true);
   }
   return opened;
 }
@@ -314,8 +352,10 @@ export const fmtInt = (number) => (number < 0 ? MINUS : "") + group(number);
 export const fmtSigned = (number) => (number > 0 ? "+" : "") + fmtInt(number);
 const roundHalfUp = (value) => Math.floor(value + 0.5);
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-// a summoned item is made at its spell rank, so the data gives it no arrival tier (null) and the page says so
-const arrivalWord = (arrival) => (arrival === null ? "spell rank" : `+${arrival}`);
+// a summoned item is made at its spell rank, so the data gives it no arrival tier (null) and the page says so; a row shown at a tier below the one its item arrives at says what the stats are shown at and when
+// the item arrives (+N from difficulty DN), which the page words as the generator does (view.py row_arrival)
+const arrivalWord = (arrival, tier) =>
+  arrival === null ? "spell rank" : tier < arrival ? `+${arrival} (from difficulty D${arrival}; stats shown at +${tier})` : `+${arrival}`;
 
 /** The 22 rows of "Wear this" the data says a scenario must show. */
 export function expectedKit(scenario, tier) {
@@ -325,7 +365,7 @@ export function expectedKit(scenario, tier) {
           name: item[1],
           deity: item[6].length > 0 ? `Needs deity: ${item[6].join(" or ")}` : "",
           tier: `+${tier}`,
-          arrival: arrivalWord(item[3]),
+          arrival: arrivalWord(item[3], tier),
           source: item[4],
         }
       : { name: "Leave empty", deity: "", tier: "—", arrival: "—", source: "—" },
@@ -568,3 +608,48 @@ export async function accessibleNames(page, role) {
     await client.detach();
   }
 }
+
+// ---- where the pictures of the festival stand, against the words and the controls of the page ------------------------------------------------------------------------
+
+/** What is on the page that a picture must not cover: the boxes of the lines of text and the controls, in the page's own coordinates, and the boxes of the festive pictures that have a place. */
+export const GEOMETRY = () => {
+  const box = (rect) => ({ left: rect.left, top: rect.top + window.scrollY, right: rect.right, bottom: rect.bottom + window.scrollY, width: rect.width, height: rect.height });
+  const shown = (node) => {
+    const rect = node.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && getComputedStyle(node).visibility !== "hidden";
+  };
+  const pick = (selector) => [...document.querySelectorAll(selector)].filter(shown).map((node) => box(node.getBoundingClientRect()));
+  const texts = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (!node.nodeValue.trim() || !parent || parent.closest("script, style, noscript, [hidden], .sr-only, .skip-link, .art, svg, details:not([open]) > :not(summary)")) continue; // (what a closed expander holds has no place on the page)
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    for (const rect of range.getClientRects()) if (rect.width > 1 && rect.height > 1) texts.push({ ...box(rect), what: node.nodeValue.trim().slice(0, 40) });
+  }
+  const controls = [...document.querySelectorAll('a, button, summary, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+    .filter((node) => shown(node) && !node.closest(".art, .skip-link"))
+    .map((node) => ({ ...box(node.getBoundingClientRect()), what: `${node.tagName.toLowerCase()}${node.id ? "#" + node.id : ""}` }));
+  return {
+    ogreA: pick(":is(main, .page-head) > .art-yule-ogre-a"),
+    ogreB: pick(":is(main, .page-head) > .art-yule-ogre-b"),
+    bustA: pick(":is(main, .page-head) > .art-yule-ogre-a-bust"),
+    bustB: pick(":is(main, .page-head) > .art-yule-ogre-b-bust"),
+    headerBusts: pick(".site-header > .art-in-header"),
+    pair: pick(".foot-ogres img"),
+    mistletoes: pick(".art-yule-mistletoe"),
+    santa: pick(".art-yule-santa"),
+    foot: pick(".art-foot"),
+    main: pick("main")[0],
+    header: pick(".site-header")[0],
+    footer: pick(".site-footer")[0],
+    band: pick(".yule-lights")[0] ?? null,
+    texts,
+    controls,
+    reach: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth,
+  };
+};
+
+export const overlap = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+export const covered = (picture, geometry) => [...geometry.texts, ...geometry.controls].filter((other) => overlap(picture, other)).map((other) => other.what);

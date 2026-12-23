@@ -15,14 +15,15 @@ past ``k = 1``, so the common case costs one evaluation for each item. The kit i
 (:func:`trioforge.model.formulas.evaluate_truthful`: the weapons are paid the haste the kit counts; the profile's role, race and weights, the weapon setup, and the optional buffs the kit was
 made with, all held fixed). A step takes the run with the highest rate; of equal rates the shorter run, then the place that comes first in the kit's order (the order of
 :data:`trioforge.model.items.SLOT_INSTANCES`, the page's own), and applies the whole run: one line of the list, ``k`` motes spent. With a limit of motes a run longer than the motes left
-is not eligible. In this model a one-tier raise never lowers the value (every stat of an item only rises with its tier and its weight only falls, and the value falls with neither a
-stat nor a lighter kit), so every gain is at least nothing; the definition says "more than nothing" all the same, and a loss on the way to a gain is passed over.
+is not eligible. For most items a one-tier raise never lowers the value (every stat of an item only rises with its tier and its weight only falls, and the value falls with neither a
+stat nor a lighter kit), but not for an item whose negative stats grow with its tier (the catalog's ``negatives``, the rule ``tier.negatives_grow``): its raise can cost value, and the definition says "more than nothing" for
+that reason: a raise that costs is never a step, and a loss on the way to a gain is passed over. An item that loses at every length has no run.
 
 **An item that cannot be upgraded** (``ItemVec.no_upgrade``, the catalog's tier rule ``never``) is never raised: it has no mote to spend and is not counted in ``left``, whatever tier the kit is at, and no step names it.
 
 **The end.** The order ends when every item is at +10 or higher (``"top"``: there is nothing to spend a mote on; an empty kit ends so too), when the motes asked for are spent or no eligible run fits
 in what is left (``"motes"``: ``next_run`` is the length of the run that did not fit, or ``None`` when the limit was reached), or when no item has a run (``"no-gain"``: a stat past its
-cap, a haste that cannot pass the best worn one: nothing that is left gains anything, at any length). ``left`` is how many more motes could still be spent (the tiers left under +10 over
+cap, a haste that cannot pass the best worn one, an item whose negative stats grow and whose raise would cost value: nothing that is left gains anything, at any length). ``left`` is how many more motes could still be spent (the tiers left under +10 over
 every item below +10): after ``"no-gain"`` that many motes are possible and none of them gains anything. ``spent`` is the motes spent, which is more than the number of steps when a run is longer
 than one.
 

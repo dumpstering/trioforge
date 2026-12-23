@@ -118,13 +118,12 @@ test.describe("keyboard", () => {
     await page.reload();
     await expect(page.locator("#theme-toggle")).toBeVisible();
     await openSwitches(page, { keyboard: true, assumptions: false }); // on a phone the Change button comes first, then the switches it opens
-    // the three choices, then the one folded line of the assumptions (Enter opens it), then the three assumptions it holds
-    // (the eight selects of the priorities, which are drawn after the choices, come between the tier and the folded line: the first is a few presses from the tier, and the folded line is the eight after it)
-    const stops = ["#sw-race", 'input[name="role"]:checked', "#sw-tier", "#prio-hp", "#assumes > summary", "#assume-buffs > summary", "#assume-weapons > summary"];
+    // the three choices, then the expander of the weights (the row of presets, drawn when the page has shown, may come before it), then the one folded line of the assumptions (Enter opens it), then the three assumptions it holds
+    const stops = ["#sw-race", 'input[name="role"]:checked', "#sw-tier", "#adjust > summary", "#assumes > summary", "#assume-buffs > summary", "#assume-weapons > summary"];
     let limit = 20; // the skip link, the logo, the five links and the theme button come first
     for (const stop of stops) {
       await tabTo(page, stop, limit);
-      limit = stop === "#prio-hp" ? 10 : 6; // after that each switch is only a few presses from the one before (the folded line, the eight selects of the priorities)
+      limit = 6; // after that each switch is only a few presses from the one before (from the tier to the expander: the link that explains the roles and the row of presets, which is one stop, come between)
       expect(await focusRingWidth(page), `${stop} shows a focus ring`).toBeGreaterThanOrEqual(2);
       if (stop === "#assumes > summary") await page.keyboard.press("Enter");
     }
@@ -443,7 +442,8 @@ test.describe("response headers", () => {
   test("every kind of response carries the headers of site/_headers @once", async ({ request }) => {
     const file = readHeadersFile();
     const html = await (await request.get(TRIO)).text();
-    const assets = [...html.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+    // (the pair of ogres at the foot of a page is an img of the festival, "yule-" in its name, which the browser loads late and only in its weeks: out of them it has no box and is never asked for, so it is no file of the page here)
+    const assets = [...html.matchAll(/(?:href|src)="(\/assets\/(?!yule-)[^"]+)"/g)].map((m) => m[1]);
     expect(assets, "a stylesheet and two scripts").toHaveLength(3);
     const urls = [...Object.values(PAGES), ...assets, `${DATA}strict-own.json`, `${DATA}robust.json`, "/robots.txt"];
     for (const url of urls) {
@@ -471,7 +471,7 @@ test.describe("response headers", () => {
     expect(readHeadersFile().has("cache-control"), "the rule for every path sets no cache header").toBe(false);
     const file = readHeadersFile();
     const html = await (await request.get(TRIO)).text();
-    const assets = [...html.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+    const assets = [...html.matchAll(/(?:href|src)="(\/assets\/(?!yule-)[^"]+)"/g)].map((m) => m[1]);
     expect(assets, "a stylesheet and two scripts").toHaveLength(3);
     for (const url of assets) {
       expect(url, "the name carries a hash").toMatch(/-[A-Z0-9]{8}\.(css|js)$/);
@@ -492,7 +492,7 @@ test.describe("response headers", () => {
   test("the values are the ones the site is built for @once", async ({ request }) => {
     // written out here as well, so that changing site/_headers and what wrangler sends together cannot go unnoticed
     const csp =
-      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types trioforge";
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; require-trusted-types-for 'script'; trusted-types trioforge";
     const file = readHeadersFile();
     expect(file.get("content-security-policy")).toBe(csp);
     expect(file.get("x-content-type-options")).toBe("nosniff");
@@ -1258,7 +1258,9 @@ test.describe("on a phone (360 by 740)", () => {
     const heading = await page.locator("#wear-h").boundingBox();
     expect(heading.y + heading.height, `the heading ends at ${heading.y + heading.height}`).toBeLessThanOrEqual(PHONE.height);
     const first = await page.locator("#kit-body tr").first().boundingBox();
-    expect(first.y + first.height, `the first row ends at ${first.y + first.height}`).toBeLessThanOrEqual(PHONE.height);
+    // (in the weeks the header has a row of the festival's buttons more, 56 px at most, which this preview's banner leaves no room for: the answer's heading is on the first screen either way, and a release's first row, with no banner, is)
+    const festival = (await page.evaluate(() => document.documentElement.hasAttribute("data-season"))) ? 56 : 0;
+    expect(first.y + first.height, `the first row ends at ${first.y + first.height}`).toBeLessThanOrEqual(PHONE.height + festival);
     // Change opens them, and they work
     await toggle.click();
     await expect(page.locator("#switches")).toBeVisible();
@@ -1538,6 +1540,7 @@ test("in forced colours the chosen radio button is still drawn differently from 
   expect(chosen.image, "and no gradient to be dropped").toBe("none");
   // and what is drawn: the pixels of the two dots differ (a shape, not only a colour)
   const picture = async (id) => {
+    await page.locator(`label[for="${id}"]`).scrollIntoViewIfNeeded(); // (in the weeks the page starts lower, and the label can be below the first screen, which a clip cannot reach)
     const box = await page.locator(`label[for="${id}"]`).boundingBox();
     return page.screenshot({ clip: { x: box.x, y: box.y, width: 22, height: box.height } });
   };

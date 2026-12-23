@@ -220,7 +220,7 @@ def test_a_trios_own_buffs_at_level_55_with_a_learn_limit_of_50_are_the_level_50
         assert [buff.id for buff in known] == [buff.id for buff in at_50]  # (the spells of level 50)
         counts[name] = (len(at_50), len(known), len(full))
         assert len(full) > len(known)
-    assert counts == {"CLR-DRU-SHM": (98, 98, 115), "PAL-MNK-BER": (21, 21, 22), "SHD-CLR-SHM": (76, 76, 89)}  # (the 35 spell records of level 55 that the client of 2026-12-09 changed bring one more own buff to each of these two trios)
+    assert counts == {"CLR-DRU-SHM": (98, 98, 113), "PAL-MNK-BER": (21, 21, 22), "SHD-CLR-SHM": (76, 76, 88)}  # (the 35 spell records of level 55 that the client of 2026-12-09 changed brought one more own buff to each of these two trios; the expansion column of the client of 2026-12-14 takes Heroic Bond and Feral Pack out of the first and Heroic Bond out of the second)
 
 
 def test_the_level_50_spells_have_their_level_55_values_under_the_rule(known55, file50):
@@ -246,14 +246,14 @@ def test_the_five_values_with_the_level_55_list_are_the_same_and_the_list_is_lon
 # ---- the spells learned at levels 51 to 55 -------------------------------------------------------------------------------------------------------------
 
 #: the own buffs that a class alone gains when the spells learned at levels 51 to 55 are known (a buff counted for a class that is also in the trio of another is one buff of the trio: these are per class)
-GAINED_OWN_BUFFS = {"WAR": 0, "CLR": 6, "PAL": 1, "RNG": 5, "SHD": 1, "DRU": 6, "MNK": 0, "BRD": 0, "ROG": 0, "SHM": 6, "NEC": 2, "WIZ": 5, "MAG": 4, "ENC": 3, "BST": 8, "BER": 0}
+GAINED_OWN_BUFFS = {"WAR": 0, "CLR": 5, "PAL": 1, "RNG": 4, "SHD": 1, "DRU": 5, "MNK": 0, "BRD": 0, "ROG": 0, "SHM": 6, "NEC": 2, "WIZ": 2, "MAG": 3, "ENC": 3, "BST": 8, "BER": 0}
 
 
 def test_the_live_document_knows_every_spell_learned_at_level_55_or_below_that_the_game_has(root55, file55):
     rules = levels.rules_at_55()
     assert rules.get("level.spell_knowledge") == 55 and rules_module.learn_limit(rules) == 55
     known = cs.known_spells(root55 / "derived" / "client", rules)
-    assert known == cs.known_at(file55, 55, rules_module.spell_expansions(rules)) and len(known["spells"]) == 401 < len(file55["spells"]) == 419  # (the whole level-55 file but for the 18 spells that no class learns in the game: the rule of the expansions, with the numbers of a caster of 55)
+    assert known == cs.known_at(file55, 55, rules_module.spell_expansions(rules)) and len(known["spells"]) == 386 < len(file55["spells"]) == 419  # (the whole level-55 file but for the 33 spells that no class learns in the game: the rule of the expansions, with the numbers of a caster of 55; 18 spells until the client of 2026-12-14, whose expansion column takes 15 more out)
     assert any(learned > 50 for spell in known["spells"] for learned in spell["classes"].values())
 
 
@@ -261,9 +261,9 @@ def test_the_spells_of_levels_51_to_55_add_own_buffs_to_eleven_classes_and_none_
     rules = levels.rules_at_55()
     for code, count in GAINED_OWN_BUFFS.items():
         before = {buff.id for buff in own_buffs((code,), 55, known55, rules)}
-        after = {buff.id for buff in own_buffs((code,), 55, live55, rules)}  # (the spells a kit counts: the raw file of level 55 gave 54 in all, with seven buffs of expansions that the game lacks)
+        after = {buff.id for buff in own_buffs((code,), 55, live55, rules)}  # (the spells a kit counts: the raw file of level 55 gave 54 in all, with fourteen buffs of expansions that the game lacks)
         assert before <= after and len(after - before) == count, code
-    assert sum(GAINED_OWN_BUFFS.values()) == 47 and sum(1 for count in GAINED_OWN_BUFFS.values() if count == 0) == 5
+    assert sum(GAINED_OWN_BUFFS.values()) == 40 and sum(1 for count in GAINED_OWN_BUFFS.values() if count == 0) == 5
 
 
 def test_what_five_classes_learn_at_levels_51_to_55_is_no_own_buff_and_the_reason_is_in_the_code(file55):
@@ -288,12 +288,12 @@ def test_the_enchanter_and_raid_presets_follow_the_learn_limit_through_the_known
 
     rules = levels.rules_at_55()
     live = cs.known_spells(root55 / "derived" / "client", rules)
-    for spells, haste, raid in ((known55, ("Swift Like the Wind", 60), 113), (live, ("Aanya's Quickening", 64), 133)):
+    for spells, haste, raid in ((known55, ("Swift Like the Wind", 60), 113), (live, ("Aanya's Quickening", 64), 130)):
         (line,) = enchanter_preset(spells, 55, rules=rules)
         assert (line.name, line.haste) == haste
         assert len(raid_preset(spells, 55, rules=rules)) == raid
     assert [(buff.name, buff.vec) for buff in group_preset(known55, level=55)] == [(buff.name, buff.vec) for buff in group_preset(live, level=55)]
-    assert {buff.id for buff in raid_preset(known55, 55, rules=rules)} < {buff.id for buff in raid_preset(live, 55, rules=rules)}  # (the raid set at 55 holds every buff it held at 50, and 20 more)
+    assert {buff.id for buff in raid_preset(known55, 55, rules=rules)} < {buff.id for buff in raid_preset(live, 55, rules=rules)}  # (the raid set at 55 holds every buff it held at 50, and 17 more)
 
 
 def own_buff_names(trio, root):

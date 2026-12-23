@@ -168,3 +168,36 @@ def test_the_page_carries_the_step_of_worn_haste_a_tier_from_the_rule_and_it_is_
     top, _, bottom = str(bundle["tier_rules"]["haste_per_tier"]).partition("/")
     assert page.haste_per_tier == caps.haste_per_tier == int(top) // int(bottom or 1) == int(world.rules.get("haste.worn_per_tier"))
     assert f'data-haste-tier="{page.haste_per_tier}"' in render_trio(page, world.book)
+
+
+# ---- the haste the Amplification adds at the top tier, for the same chips ----------------------------------------------------------------
+
+
+def test_the_page_says_the_haste_of_the_amplification_and_its_tier_only_in_a_world_that_has_the_slot(world):
+    """The chip of a row an answer of the optimizer fills is made in the page code from the record's haste, the step of a tier and, at the tier that opens the slot, the 5 that the Amplification adds
+    to an item with haste (``data-amp-haste``, ``data-amp-haste-tier``; tests-js/kit-haste-answer.test.mjs): the live world says 5 at +11, the frozen level-50 world has no slot and writes neither."""
+    live = rules_module.load()
+    trio = world.results.meta.trio
+    caps = view.trio_caps(trio, 55, live, REPO)
+    assert (caps.amp_haste, caps.amp_haste_tier) == (5, 11) == (rules_module.amplification(live)["haste"], rules_module.top_tier(live))
+    old = view.trio_caps(trio, 50, world.rules, frozen.ROOT)
+    assert (old.amp_haste, old.amp_haste_tier) == (0, 0)
+    page = page_of(world, world.results)
+    assert (page.amp_haste, page.amp_haste_tier) == (0, 0)
+    html = render_trio(page, world.book)
+    assert "data-amp-haste" not in html and f'data-haste-tier="{page.haste_per_tier}"' in html  # (the frozen world's pages stay as they were)
+    said = render_trio(dataclasses.replace(page, amp_haste=caps.amp_haste, amp_haste_tier=caps.amp_haste_tier), world.book)
+    assert 'data-amp-haste="5" data-amp-haste-tier="11"' in said
+
+
+def test_a_document_that_says_0_for_the_haste_of_the_slot_writes_no_attribute(world):
+    data_ = levels_live_data()
+    next(rule for rule in data_["rules"] if rule["id"] == "tier.amplification")["value"]["haste"] = 0
+    caps = view.trio_caps(world.results.meta.trio, 55, rules_module.Rules(data_), REPO)
+    assert (caps.amp_haste, caps.amp_haste_tier) == (0, 0)
+
+
+def levels_live_data():
+    import levels
+
+    return levels.live_data()

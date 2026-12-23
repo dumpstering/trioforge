@@ -6,11 +6,26 @@
 // offered is that page with the query and the fragment of the pasted one, so that a shared kit is not lost, and any other address is told to be opened in the address bar. The status line
 // is a live region, so it is replaced only when what it says changes; it says nothing while no class is chosen and nothing is amiss (the heading of the picker says to pick three, and the
 // stylesheet gives an empty line no room, but leaves it in the page for a screen reader). The picker is hidden in the page until this script runs: a visitor without it has the list of links.
+//
+// The three cards under the picker (`#entries`, each link marked `data-go`) are the doors of the page. "Best kit for my trio" takes the visitor to the search box; "Upgrade from the gear I own" does the same and
+// makes the trio that is picked open at its Upgrade section (`#upgrade`) instead of at its top, and says so under the box; "Look up an item" promises a lookup only where the page has one: it puts the focus in the
+// search box of the header when the page has one (another part of the site adds it: it is looked for when the script starts, and nothing here depends on it, and the card, which the build hides when it has no page of the
+// items, is shown then), and is otherwise the plain link the build wrote, to the page of the items when the build has it; a build with neither has the card hidden, with the script and without. Without the script the first two
+// cards are links to the list of the trios. On a phone the link that the third class makes is a big button kept at the bottom of the window (the stylesheet), and the window is moved to it when the third chip is chosen,
+// so that the visitor is pointed at the trio.
 // Written for ES2021 and Safari 15.
 
 import { isSafeTarget, trioAddress } from "./canonical.js";
+import { ALIASES } from "./classwords.js";
 
 const WANTED = 3;
+/** Where the search box of the header is, when the page has one (the header's own, not the box of the picker). */
+const HEADER_SEARCH = '.site-header [role="search"] input, .site-header input[type="search"]';
+/** The fragment of the trio page that the card "Upgrade from the gear I own" asks for: the id of the Upgrade section. */
+const UPGRADE_HASH = "#upgrade";
+const UPGRADE_HINT = "Pick three classes: the page of the trio opens at its Upgrade section.";
+/** The id of the line under the search box that says what to type (the box is described by it, and by the hint of the card of the Upgrade section when that was used). */
+const SEARCH_HINT_ID = "trio-search-hint";
 /** The most words that are named as no class in the status, and the most letters of one of them (what is typed is never echoed whole). */
 const MOST_UNKNOWN = 3;
 const LONGEST_WORD = 12;
@@ -28,6 +43,10 @@ const CONNECTORS = ["and", "or", "plus", "the", "trio"];
 const ADDRESS = /^(?:[a-z][a-z0-9+.-]*:\/\/|\/\/|\/trio\/)/i;
 const ADDRESS_TEXT = "This is an address, not classes. Open it in the address bar of your browser.";
 const TOO_MANY_TEXT = "A trio has three classes: the first three are used.";
+/** The link to the search of the site that is offered for words that are no class, the page it goes to (the form of the header goes there too) and the longest text of the search box (the header's `maxlength`). */
+const SEARCH_TEXT = "Search the site instead";
+const SEARCH_PATH = "/search/?q=";
+const SEARCH_MAX = 200;
 
 /** The words of a query: runs of the letters a to z, in lower case, of the first characters of it that are read. Anything else (spaces, commas, slashes, hyphens, digits, marks, letters of other alphabets) separates words. */
 function wordsOf(query) {
@@ -39,13 +58,23 @@ function wordsOf(query) {
  * case, in any order, with anything between the words; a name of two words may be written as two, or as one. Returns the codes in the order they were named, each once (`codes`), the
  * words that name no class (`unknown`) and the unfinished end of the query (`partial`, "" if there is none): the last word when it begins a name or a joining word, or the last two words
  * when the first is the first word of a name of two words and the second begins its second ("shadow k"). `partialClass` says whether that end begins a class (and not a joining word).
+ *
+ * `aliases` (classwords.js: a word and the code of the class it names, in lower case) adds the short names and nicknames to the words that name a class; of a code that is not among `classes` it reads none. `options.prefixes`
+ * lets a word that is the start of the name (or code, or nickname) of one class and of no other, with at least three letters, name that class ("necr", "pala"); it does not apply to the word still being typed, which stays
+ * a start. `options.final` is for a reader that has the whole query and not one being typed (the search of the site): the last word is read as any other, so a start that names one class names it, and no word is left "unfinished":
+ * what names no class is unknown. With no aliases and no options the reading is the one every test of the picker was written for.
  */
-export function readQuery(query, classes) {
-  const byWord = new Map(); // a code, a name of one word, or a name of two words written as one: "pal", "paladin", "shadowknight"
+export function readQuery(query, classes, aliases = null, options = {}) {
+  const prefixes = options.prefixes === true;
+  const final = options.final === true;
+  const byWord = new Map(); // a code, a name of one word, or a name of two words written as one: "pal", "paladin", "shadowknight"; and a nickname
   const byPair = new Map(); // a name of two words: "shadow knight"
   const secondOf = new Map(); // the first word of a name of two words, and its second: "shadow", "knight"
+  const firstOf = new Map(); // the first word of a name of two words, and the code of the class: "shadow", "SHD"
   const begins = []; // what a word being typed may be the start of, besides a joining word
+  const known = new Set();
   for (const { code, name } of Array.isArray(classes) ? classes : []) {
+    known.add(code);
     byWord.set(code.toLowerCase(), code);
     begins.push(code.toLowerCase());
     const parts = wordsOf(name);
@@ -55,14 +84,36 @@ export function readQuery(query, classes) {
       byPair.set(parts.join(" "), code);
       byWord.set(parts.join(""), code);
       secondOf.set(parts[0], parts[1]);
+      firstOf.set(parts[0], code);
     }
     if (parts.length > 0) begins.push(parts[0], parts.join(""));
   }
+  if (aliases !== null && typeof aliases === "object") {
+    for (const [word, code] of Object.entries(aliases)) {
+      if (!known.has(code)) continue;
+      byWord.set(word, code);
+      begins.push(word);
+    }
+  }
+  /** The one class that a word of at least three letters is the start of, among every word that names a class, or undefined when it is the start of none or of two. */
+  const startOf = (word) => {
+    if (!prefixes || word.length < 3) return undefined;
+    let found;
+    for (const [key, code] of byWord) {
+      if (!key.startsWith(word)) continue;
+      if (found !== undefined && found !== code) return undefined;
+      found = code;
+    }
+    return found;
+  };
   const words = wordsOf(query);
   const codes = [];
   const unknown = [];
   let partial = "";
   let partialClass = false;
+  const add = (code) => {
+    if (!codes.includes(code)) codes.push(code);
+  };
   for (let at = 0; at < words.length; at += 1) {
     const word = words[at];
     const pair = at + 1 < words.length ? byPair.get(word + " " + words[at + 1]) : undefined;
@@ -70,15 +121,22 @@ export function readQuery(query, classes) {
     const last = at === words.length - 1;
     if (code !== undefined) {
       if (pair !== undefined) at += 1;
-      if (!codes.includes(code)) codes.push(code);
+      add(code);
     } else if (CONNECTORS.includes(word)) {
       continue;
-    } else if (last && begins.some((key) => key.startsWith(word))) {
+    } else if (final && at === words.length - 2 && secondOf.has(word) && secondOf.get(word).startsWith(words[at + 1])) {
+      add(firstOf.get(word)); // ("shadow knig": the name of two words, with the start of its second)
+      at += 1;
+    } else if (final && firstOf.has(word)) {
+      add(firstOf.get(word)); // ("shadow": the first word of the name of a class that has two, when no second word of it follows)
+    } else if ((!last || final) && !firstOf.has(word) && startOf(word) !== undefined) {
+      add(startOf(word));
+    } else if (last && !final && begins.some((key) => key.startsWith(word))) {
       partial = word;
       partialClass = true;
     } else if (last && CONNECTORS.some((joiner) => joiner.startsWith(word))) {
       partial = word;
-    } else if (at === words.length - 2 && secondOf.has(word) && secondOf.get(word).startsWith(words[at + 1])) {
+    } else if (!final && at === words.length - 2 && secondOf.has(word) && secondOf.get(word).startsWith(words[at + 1])) {
       partial = word + " " + words[at + 1];
       partialClass = true;
       at += 1;
@@ -124,29 +182,39 @@ export function initPicker(doc, options = {}) {
   const navigate = options.navigate ?? ((href) => win.location.assign(href));
   const locate = options.trioAddress ?? trioAddress;
   const boxes = [...picker.querySelectorAll('input[type="checkbox"]')];
+  const aliases = options.aliases === undefined ? ALIASES : options.aliases;
   const live = new Set((picker.dataset.live ?? "").split(" ").filter(Boolean));
   const built = [...live];
   const nameOf = (box) => doc.querySelector('label[for="' + box.id + '"]').textContent.trim();
   const classes = boxes.map((box) => ({ code: box.value, name: nameOf(box) }));
+  let goal = "best"; // what the visitor wants of the trio: "best" (its page) or "upgrade" (its page at the Upgrade section)
 
   // What the status line says now, as a key: the status is a live region, which a screen reader says again whenever it is replaced, so it is replaced only when this changes.
-  const keyOf = (href, text, note) => JSON.stringify([href, text, note]);
-  let shown = keyOf(null, status.textContent, ""); // (the words the page was written with)
-  const say = (text, href, note) => {
-    const key = keyOf(href, text, note);
+  const keyOf = (href, text, note, more) => JSON.stringify([href, text, note, more]);
+  let shown = keyOf(null, status.textContent, "", null); // (the words the page was written with)
+  /** `more` is the address of the search of the site, offered after the words when what was typed names no class at all (the link comes last, and Enter follows the first link there is). */
+  const say = (text, href, note, more = null) => {
+    const key = keyOf(href, text, note, more);
     if (key === shown) return;
     shown = key;
     status.replaceChildren();
+    status.classList.toggle("has-link", href !== null); // (only the link is kept at the bottom of a phone's window: the stylesheet)
     if (href === null) {
       const words = (text + note).trim();
       if (words !== "") status.append(doc.createTextNode(words));
-      return;
+    } else {
+      const link = doc.createElement("a");
+      link.setAttribute("href", href);
+      link.textContent = text;
+      status.append(link);
+      if (note !== "") status.append(doc.createTextNode(note));
     }
-    const link = doc.createElement("a");
-    link.setAttribute("href", href);
-    link.textContent = text;
-    status.append(link);
-    if (note !== "") status.append(doc.createTextNode(note));
+    if (more !== null) {
+      const search = doc.createElement("a");
+      search.setAttribute("href", more);
+      search.textContent = SEARCH_TEXT;
+      status.append(doc.createTextNode(" "), search);
+    }
   };
 
   /** Show the state of the chips in the status line. `extra.read` is what the box said, when it is what changed, `extra.target` the address that a pasted link gave, and `extra.address` that the box holds an address that is not the page of a trio. */
@@ -164,14 +232,32 @@ export function initPicker(doc, options = {}) {
     const note = notes.length > 0 ? " " + notes.join(" ") : "";
     if (chosen.length < WANTED) {
       const more = WANTED - chosen.length;
-      say(more === WANTED ? "" : "Pick " + more + " more class" + (more === 1 ? "." : "es."), null, note);
+      // what names no class at all may be an item, a zone or a creature: the search of the site is offered (with what was typed, when it is as short as the box of the search takes)
+      const typed = search ? search.value.trim() : "";
+      const offer = read !== undefined && read.codes.length === 0 && read.unknown.length > 0 && typed.length <= SEARCH_MAX ? SEARCH_PATH + encodeURIComponent(typed) : null;
+      say(more === WANTED ? "" : "Pick " + more + " more class" + (more === 1 ? "." : "es."), null, note, offer);
       return;
     }
     // the boxes are in class-id order, which is the order of a trio's address and name
     const slug = chosen.map((box) => box.value.toLowerCase()).join("-");
     const name = chosen.map(nameOf).join(" / ");
-    if (live.has(slug)) say("Open " + name + ": best gear", extra.target ?? "/trio/" + slug + "/", note);
+    if (live.has(slug)) {
+      const upgrade = goal === "upgrade" && extra.target === undefined;
+      const had = status.querySelector("a") !== null;
+      say("Open " + name + (upgrade ? ": upgrade from your gear" : ": best gear"), extra.target ?? "/trio/" + slug + "/" + (upgrade ? UPGRADE_HASH : ""), note);
+      if (extra.fromChip === true && typeof status.scrollIntoView === "function") status.scrollIntoView({ block: "nearest" }); // (the link the third class made is in the window)
+      // the link of what is typed is kept at the bottom of a phone's window, where the search box may stand: the box is moved up out from under it, once, as far as the room that the window keeps (the stylesheet)
+      else if (!had && extra.read !== undefined && search && typeof search.scrollIntoView === "function") search.scrollIntoView({ block: "nearest" });
+    }
     else say(name + ": coming soon. There is no page for this trio yet.", null, note);
+  };
+
+  /** The page of the trio that what is typed names when its last word is finished as it begins ("mnk ber pala"), or null when it names no three classes or no page that is built. */
+  const finishedAddress = (typed) => {
+    const read = readQuery(typed.slice(0, MAX_QUERY_LENGTH), classes, aliases, { prefixes: true, final: true });
+    if (read.unknown.length > 0 || read.codes.length < WANTED) return null;
+    const slug = classes.map((one) => one.code).filter((code) => read.codes.slice(0, WANTED).includes(code)).map((code) => code.toLowerCase()).join("-");
+    return live.has(slug) ? "/trio/" + slug + "/" : null;
   };
 
   /** Choose the chips of these codes and no others. */
@@ -186,7 +272,7 @@ export function initPicker(doc, options = {}) {
 
   for (const box of boxes) {
     box.addEventListener("change", () => {
-      update();
+      update({ fromChip: true });
       writeBox();
     });
   }
@@ -206,16 +292,53 @@ export function initPicker(doc, options = {}) {
         }
         return;
       }
-      const read = readQuery(typed, classes);
+      const read = readQuery(typed, classes, aliases, { prefixes: true });
       choose(read.codes.slice(0, WANTED));
       update({ read });
     });
     search.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" || event.isComposing) return;
       const link = status.querySelector("a");
-      if (link === null) return;
+      // the word still being typed is finished by Enter: "mnk ber pala" is the three classes it starts to name, when one page is built for them
+      const finished = link === null ? finishedAddress(search.value) : null;
+      if (link === null && finished === null) return;
       event.preventDefault();
-      navigate(link.getAttribute("href"));
+      navigate(link === null ? finished : link.getAttribute("href"));
+    });
+  }
+  // the cards under the picker
+  const hint = doc.createElement("p");
+  hint.id = "picker-goal";
+  hint.className = "note picker-goal";
+  hint.hidden = true;
+  if (search) search.closest(".control")?.after(hint);
+  const wish = (next) => {
+    goal = next;
+    hint.textContent = next === "upgrade" ? UPGRADE_HINT : "";
+    hint.hidden = next !== "upgrade";
+    if (search) search.setAttribute("aria-describedby", next === "upgrade" ? SEARCH_HINT_ID + " " + hint.id : SEARCH_HINT_ID); // (the box has the focus: a screen reader says what the card asked for with it)
+    update();
+  };
+  for (const link of doc.querySelectorAll("#entries a[data-go]")) {
+    const go = link.getAttribute("data-go");
+    if (go === "search") {
+      const item = link.closest("li");
+      if (item !== null && doc.querySelector(HEADER_SEARCH) !== null) item.hidden = false; // (a search box is a lookup: the card that points at it is shown, whatever the build has of a page of items)
+      link.addEventListener("click", (event) => {
+        const box = doc.querySelector(HEADER_SEARCH);
+        if (box === null || typeof box.focus !== "function") return; // (no search in the header: the link the build wrote is followed, or the card is hidden)
+        event.preventDefault();
+        box.focus();
+        if (typeof box.scrollIntoView === "function") box.scrollIntoView({ block: "center" });
+      });
+      continue;
+    }
+    link.setAttribute("href", "#picker");
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      wish(go === "upgrade" ? "upgrade" : "best");
+      if (typeof picker.scrollIntoView === "function") picker.scrollIntoView({ block: "start" });
+      (search ?? picker.querySelector("input"))?.focus();
     });
   }
   picker.hidden = false;

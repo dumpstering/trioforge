@@ -19,13 +19,15 @@ from itertools import combinations
 from pathlib import Path
 from types import SimpleNamespace
 
+import frozen
 import pytest
 from test_site_build import need_node, reindex, run_build
 
+from trioforge import pets as pet_module
 from trioforge import precompute as pc
 from trioforge.classes import CLASS_CODES
 from trioforge.model.roles import roles_for
-from trioforge.site import build
+from trioforge.site import build, reverse, search, zones
 
 REPO = Path(__file__).resolve().parents[2]
 RESULTS = REPO / "fixtures" / "site" / "results"
@@ -33,7 +35,14 @@ TRIOS = ("pal-mnk-ber", "pal-shd-ber", "clr-shd-ber")  # the trios of a build of
 ROLES = ("tank", "melee")
 GRID = (0, 4, 10)
 #: the keys of the items that get a page in a build of the fixture: its strict and wiki wearables (47 of the 48 records of its item table; the other is hidden)
-ITEMS = build.item_page_keys(json.loads((RESULTS / "items.json").read_text(encoding="utf-8")))
+TABLE = json.loads((RESULTS / "items.json").read_text(encoding="utf-8"))
+ITEMS = build.item_page_keys(TABLE)
+#: the letters of the A to Z list that have a page in a build of the fixture (a letter that an item of its names is filed under), and the 26 a full list of the release has
+LETTERS = sorted({search.letter_of(record["name"]) for record in TABLE["items"] if (record.get("key") or f"w{record['id']}") in set(ITEMS)})
+ALPHABET = [chr(code) for code in range(ord("a"), ord("z") + 1)]
+#: the zone pages of a build of the fixture (a build without the item catalog reads the summary of the item table: ``zones.sources_of_record``) and the items that some kit of it names (each has a file of its trios)
+ZONES = sorted(zones.build_zones({build._record_key(r): zones.sources_of_record(r.get("source")) for r in TABLE["items"] if build._record_key(r) in set(ITEMS)}).zones)
+USED = sorted(key for key, use in reverse.build_index([frozen.load_trio(RESULTS / "pal-mnk-ber")]).use.items() if key in set(ITEMS) and (use.worn or use.runner))
 
 
 def unhashed(path: str) -> str:
@@ -92,17 +101,20 @@ def item_keys(count: int) -> list[str]:
 
 
 def test_the_file_list_of_a_build_of_three_trios_is_the_files_the_build_wrote_path_for_path(three, assets):
-    listed = build.site_files([trio(slug) for slug in TRIOS], assets=assets, item_pages=ITEMS, noindex=three.noindex)
+    listed = build.site_files([trio(slug) for slug in TRIOS], assets=assets, item_pages=ITEMS, item_letters=LETTERS, noindex=three.noindex, zone_pages=ZONES, item_use=USED)
     assert sorted(listed) == sorted(unhashed(name) for name in three.names)
     assert len(listed) == len(three.names) == three.summary.files  # the count the build reports is the count of the folder
-    per_trio = 1 + 4 + len(ROLES) + 1 + 1 + 1  # the page, four shards, a runner-up file for each role, the seals, the bundle and the trio's manifest
-    fixed = 6 + 3 + 1 + 1 + 1 + (0 if three.noindex else 1)  # six pages; _headers, robots.txt and the manifest; the item table; the list of the pictures of the items; the list of the new items; and a sitemap
-    assert len(listed) == len(TRIOS) * per_trio + fixed + len(assets) + len(ITEMS) == len(TRIOS) * per_trio + fixed + len(assets) + 47
+    per_trio = 1 + 1 + 4 + len(ROLES) + 1 + 1 + 1 + 1  # the page, the picture of its card, four shards, a runner-up file for each role, the seals, the file of the items its kits name, the bundle and the trio's manifest
+    fixed = 11 + 3 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + (0 if three.noindex else 1)  # eleven pages (with the page of the search, the list of the items, the index of the zones, the trio finder and the glossary); _headers, robots.txt and the manifest; the picture of the card of the other pages; the item table; the list of the pictures of the items; the list of the new items; the index of the search; the table of the trio finder; the list of the presets; the list of the zone pages; and a sitemap
+    pets = sum(1 for slug in TRIOS if pet_module.has_pet(slug))  # the file of the section Pet gear of each trio with a class that has a pet (the fixture's two copies are named for trios with a Shadow Knight)
+    assert pets == 2
+    assert len(listed) == len(TRIOS) * per_trio + pets + fixed + len(assets) + len(ITEMS) + len(LETTERS) + len(ZONES) + len(USED)
+    assert len(ITEMS) == 47 and len(ZONES) == 11 and 0 < len(USED) <= 47  # (the fixture: 47 pages, the zones its items name, the items some kit of its trio wears or has as a runner-up)
 
 
 def test_the_runner_up_files_of_a_trio_are_one_for_each_role_whatever_its_tier_scope(three, assets):
     scopes = [(0, 4, 10), tuple(range(11)), (4,), (0, 10)]
-    counts = {len(build.site_files([trio(slug, tiers) for slug in TRIOS], assets=assets, item_pages=ITEMS, noindex=three.noindex)) for tiers in scopes}
+    counts = {len(build.site_files([trio(slug, tiers) for slug in TRIOS], assets=assets, item_pages=ITEMS, item_letters=LETTERS, noindex=three.noindex, zone_pages=ZONES, item_use=USED)) for tiers in scopes}
     assert counts == {len(three.names)}  # a tier is a row in a file, never a file: the scope of a trio changes no count
     runnerups = [name for name in three.names if "/runnerups/" in name]
     assert runnerups == sorted(f"data/{slug}/runnerups/{role}.json" for slug in TRIOS for role in ROLES)
@@ -124,15 +136,17 @@ def test_the_full_grid_of_560_trios_with_the_milestone_trio_at_every_tier_and_25
     assert len(milestone) == 1 and milestone[0].tiers == tuple(range(11))  # the one trio that has every tier
     assert all(t.tiers == GRID for t in trios if t.slug != "pal-mnk-ber")
     items = item_keys(2500)
-    listed = build.site_files(trios, item_pages=items, assets=assets, noindex=False)
+    zones = [f"zone-{n:03d}" for n in range(build.ZONE_PAGES_MOST)]  # (more zones than the catalog has) and a file of kits for every item page (more than the kits name): the most a site can have
+    listed = build.site_files(trios, item_pages=items, item_letters=ALPHABET, assets=assets, noindex=False, zone_pages=zones, item_use=items)
     assert len(listed) == len(set(listed))  # no path twice
     assert len(listed) <= build.LIMITS["files"] == 15_000, len(listed)
     assert build.check_file_budget(listed) == len(listed)
     # counted, not guessed: the files of each trio, the item pages, and the files that no trio and no item has
-    per_trio = sum(1 + 4 + len(t.roles) + 1 + len(t.levels) + 1 for t in trios)
-    assert len(listed) == per_trio + len(items) + len(assets) + 6 + 3 + 1 + 1 + 1 + 1  # six pages; _headers, robots.txt and the manifest; the item table; the list of the pictures of the items; the list of the new items; a sitemap
+    per_trio = sum(1 + 1 + 4 + len(t.roles) + 1 + 1 + len(t.levels) + 1 + (1 if pet_module.has_pet(t.slug) else 0) for t in trios)  # (the picture of the card of a trio's page is one of its files; the file of the items a trio's kits name is one of its files; a trio with a class that has a pet has the file of the section Pet gear: 476 of the 560)
+    assert sum(1 for t in trios if pet_module.has_pet(t.slug)) == 476
+    assert len(listed) == per_trio + len(items) + len(ALPHABET) + len(zones) + len(items) + len(assets) + 11 + 3 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1  # the item pages, a page for each letter of the list, the zone pages and the file of the kits of each item; eleven pages (the page of the search, the list of the items, the index of the zones, the trio finder and the glossary among them); _headers, robots.txt and the manifest; the picture of the card of the other pages; the item table; the list of the pictures of the items; the list of the new items; the index of the search; the table of the trio finder; the list of the presets; the list of the zone pages; a sitemap
     assert 8_000 < len(listed)  # (a count of the real thing: 560 trios of 9, 11 or 12 files each, for one role, three or four, and the item pages)
-    assert sum(1 for path in listed if path.startswith("item/")) == 2500
+    assert sum(1 for path in listed if path.startswith("item/")) == 2500 and sum(1 for path in listed if path.startswith("zone/")) == len(zones) and sum(1 for path in listed if path.startswith("data/item/")) == 2500
 
 
 def test_a_site_of_more_than_15000_files_is_refused_with_its_count(assets):
@@ -153,6 +167,18 @@ def test_the_item_pages_are_counted_one_for_each_key_and_a_key_twice_is_one_page
     for bad in ("", "../x", "a/b", "W90001", "w 90001", "w90001.html"):
         with pytest.raises(build.BuildError, match="not an item key"):
             build.site_files([trio("pal-mnk-ber")], item_pages=[bad], assets=assets)
+
+
+def test_the_pages_of_the_list_of_items_are_counted_one_for_each_letter_and_a_letter_that_is_none_is_refused(assets):
+    base = build.site_files([trio("pal-mnk-ber")], assets=assets)
+    with_letters = build.site_files([trio("pal-mnk-ber")], item_letters=["a", "b", "other"], assets=assets)
+    assert len(with_letters) == len(base) + 3 and "items/other/index.html" in with_letters and "items/a/index.html" in with_letters
+    assert "search/index.html" in base and "items/index.html" in base and "data/search.json" in base  # (the search and the list itself are always there)
+    with pytest.raises(build.BuildError, match="letter a twice"):
+        build.site_files([trio("pal-mnk-ber")], item_letters=["a", "a"], assets=assets)
+    for bad in ("", "ab", "A", "1", "../x", "Other"):
+        with pytest.raises(build.BuildError, match="not a letter of the list of items"):
+            build.site_files([trio("pal-mnk-ber")], item_letters=[bad], assets=assets)
 
 
 # ---- what the list cannot be made from ------------------------------------------------------------------------------------------------

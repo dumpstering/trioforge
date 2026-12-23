@@ -28,7 +28,7 @@ from test_site_build import (  # noqa: F401  (site is a fixture of test_site_bui
     site,
 )
 
-from trioforge.site import build
+from trioforge.site import build, reverse
 
 TOKEN = "0123456789abcdef0123456789abcdef"  # (invented)
 OTHER_TOKEN = "fedcba9876543210fedcba9876543210"
@@ -713,19 +713,23 @@ STORED = {
     "trioforge-theme": ("localStorage", ("light or dark choice", "theme button", "local storage")),
     "trioforge-gear": ("localStorage", ("remember my gear on this device", "forget", "local storage")),
     "trioforge-spoilers": ("localStorage", ("hide new items (spoilers)", "unticking the box erases it", "in no address and no kit link", "local storage")),
+    "trioforge-trio": ("localStorage", ("for my trio", "zone page", "code of its three classes", "the clear button erases it", "local storage")),
+    "trioforge-season": ("localStorage", ("festive art", "pressing the button again erases it", "in no address and no kit link", "local storage")),
+    "trioforge-effects": ("localStorage", ("snow or sparks of light", "pressing the button until it says off erases it", "in no address and no kit link", "local storage")),
+    "trioforge-motion": ("localStorage", ("device asks for less motion", "\"movement\"", "pressing the button again erases it", "in no address and no kit link", "local storage")),
     "trioforge-engine-consent": ("sessionStorage", ("optimizer", "session storage", "for the browser session")),
     # a remote build's client keeps its own flag (the visitor agreed that the items and counts go to the server): its About page says it, and says it in the same words about the session
     "trioforge-service-consent": ("sessionStorage", ("session storage", "for the browser session")),
 }
 #: the files of the static code that touch the browser's storage (a file that is not here and does is a new stored thing)
-STORAGE_FILES = {"engine/client.js", "remote/client.js", "remote/consent.js", "spoil-flag.js", "theme.js", "trio.js", "ui/remember.js"}  # (remote/consent.js keeps the flag of the remote client's question, which the evaluator of the page shares; spoil-flag.js keeps the setting of the spoiler filter)
+STORAGE_FILES = {"engine/client.js", "remote/client.js", "remote/consent.js", "season.js", "spoil-flag.js", "theme.js", "trio-flag.js", "trio.js", "ui/remember.js"}  # (remote/consent.js keeps the flag of the remote client's question, which the evaluator of the page shares; spoil-flag.js keeps the setting of the spoiler filter; season.js the choice to turn the festive art off; trio-flag.js keeps the trio of a visitor who chose one on a zone page)
 STORAGE_CALL = re.compile(
     r"""\.(?:getItem|setItem|removeItem)\(|\blocalStorage\b|\bsessionStorage\b|\[\s*["'`](?:getItem|setItem|removeItem|localStorage|sessionStorage)["'`]\s*\]|document\.cookie|\bindexedDB\b|\bcaches\.|\bserviceWorker\b|\bwindow\.name\b"""
 )
 #: the state that the static code puts in a history entry: a call of pushState or replaceState, by file, with the first argument as written. input/kitlocation.js keeps the kit of a shared link in
-#: `history.state` (a reload shows it again; it goes with the entry), trio.js writes the address of the view and passes the state it finds through. A new call, or another argument, fails the test until it
-#: is looked at and the About page says what it keeps.
-HISTORY_STATE = {"input/kitlocation.js": "stateWith(history, payload)", "trio.js": "this.win.history.state"}
+#: `history.state` (a reload shows it again; it goes with the entry), trio.js writes the address of the view and passes the state it finds through, and so does the trio finder (ui/finder.js), which writes
+#: what its visitor chose into the query of the address so that the view can be shared. A new call, or another argument, fails the test until it is looked at and the About page says what it keeps.
+HISTORY_STATE = {"input/kitlocation.js": "stateWith(history, payload)", "trio.js": "this.win.history.state", "ui/finder.js": "win.history.state"}
 HISTORY_STATE_CALL = re.compile(r"""\.(?:pushState|replaceState)\(\s*((?:[^,()]|\([^()]*\))+?)\s*,""")  # (the first argument as written: a call with its own arguments is one argument)
 #: the words that the About page of both builds must have for the kit that a tab's history entry keeps
 HISTORY_WORDS = ("opened from a shared link", "tab's history", "a reload shows it again")
@@ -782,8 +786,46 @@ def test_the_about_page_of_both_builds_names_each_thing_the_site_keeps_and_says_
     for word in HISTORY_WORDS:
         assert word in text, f"history.state of input/kitlocation.js: the About page does not say {word!r}"
     assert "is gone when the history entry is" in text, "what the history entry keeps goes with it"
-    assert "five things" in text and "four things" not in text, "the list names the fifth"
+    assert "nine things" in text and "eight things" not in text, "the list names the ninth"
     assert "close the tab" not in text, "session storage is not promised to be cleared when the tab closes: a browser that restores its tabs may restore it"
+
+
+@pytest.mark.parametrize("build_kind", ["plain", "counting"])
+def test_the_about_page_says_the_request_that_a_kept_trio_makes_and_does_not_say_that_the_trio_is_never_sent(build_kind, request):
+    """A zone page asks this site for the file of the kept trio (``/data/<trio>/marks.json``), so the trio is in the address of a request to the site's own host: the words say so, and the sentence that says a
+    setting is in no address and is never sent is the one about the spoiler setting, which is not."""
+    out, _ = request.getfixturevalue("site" if build_kind == "plain" else "counted")
+    text = about_words(out)
+    stored = text[text.index("what the site keeps in your browser") :]
+    assert "unticking the box erases it. it is never sent anywhere, it is in no address and no kit link, and it is not counted. the trio" in stored, "that sentence is about the spoiler setting"
+    trio = stored[stored.index("the trio you choose") :]
+    own = trio.split("your choice to turn the festive art off")[0].split("session storage")[0]  # (the words about the trio: the festive choices that follow in the same paragraph are never sent, and say so)
+    assert "asks this site for the file of your trio's marks" in trio and "marks.json" in trio and "as opening the page of your trio does" in trio
+    assert "never sent" not in own and "in no address" not in own, "the trio's own words do not promise what the request breaks"
+    if build_kind == "plain":
+        assert "none of it is sent anywhere by the site, except the request for the file of your trio" in stored
+
+
+def test_the_request_the_about_page_describes_is_the_one_the_zone_page_makes_and_the_only_one():
+    code = (STATIC / "ui" / "zone.js").read_text(encoding="utf-8")
+    assert re.findall(r"fetchJson\(`([^`]+)`", code) == ["/data/${code}/" + reverse.MARKS_NAME], "the file of a trio is the one request of the control, and it names the trio: the About page says so"
+    assert not re.search(r"\bfetch\(|XMLHttpRequest|sendBeacon", code)
+    zone = parse(zone_page_text()).find("main")
+    note = zone.by_id("mine-note").text().lower()
+    assert "asks this site for the file of that trio" in note and "never sent anywhere" not in note
+
+
+def zone_page_text() -> str:
+    """A zone page as the template makes it (the words of the control do not depend on the zone)."""
+    from types import SimpleNamespace
+
+    from test_site_home import stub_page
+
+    from trioforge.site import zones
+
+    page = zones.ZonePage("Zone", "zone", "Zone", "d", (), False, (), 0, 0, ())
+    raid = SimpleNamespace(id="x", title="Raid zones", seal="s", seal_icon="i", seal_label="l", open_test=None)
+    return stub_page("zone.html.j2", page=page, count="No item comes from this zone.", classes=[], release="data-x", raid_rule=raid)
 
 
 def test_the_about_page_of_the_counting_build_says_the_counter_script_runs_in_the_page_of_the_remembered_gear(site, counted):  # noqa: F811

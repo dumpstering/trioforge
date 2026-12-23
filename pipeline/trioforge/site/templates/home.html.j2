@@ -1,5 +1,15 @@
 {% extends "base.html.j2" %}
-{% from "base.html.j2" import scene with context %}
+{% from "base.html.j2" import banner, festive, scene with context %}
+{#- The text of a line of the changelog: bold, code and links, and text as it is. -#}
+{% macro inline(segments) -%}
+{%- for seg in segments -%}
+{%- if seg.kind == "strong" -%}<strong>{{ seg.text }}</strong>
+{%- elif seg.kind == "code" -%}<code>{{ seg.text }}</code>
+{%- elif seg.kind == "link" -%}<a href="{{ seg.href }}" rel="noopener noreferrer">{{ seg.text }}</a>
+{%- else -%}{{ seg.text }}
+{%- endif -%}
+{%- endfor -%}
+{%- endmacro %}
 {#- The list of every trio page, in the page itself: it needs no script, and it is how the pages are found by a visitor without one and by a search engine. -#}
 {% macro trio_list(live, kind) -%}
 <ul id="live-trios" class="{{ kind }}">
@@ -11,9 +21,12 @@
 {% block main %}
 <main id="main" tabindex="-1" class="wrap home" data-page="home">
 <h1>Best gear for every class trio</h1>
-<div class="intro">
-<p class="lead">A trio is the three classes one character combines in EverQuest Legends. Pick three classes and see the one kit to wear: exact answers, with the evidence and the confidence behind every rule. TrioForge is a fan project.</p>
+{{ ogres() -}}
+{{ banner("A Very Kunark Christmas") -}}
+<div class="intro{% if art.has("yule-hero") %} has-yule-hero{% endif %}">
+<p class="lead">{{ festive("yule-santa") -}}A trio is the three classes one character combines in EverQuest Legends. Pick three classes and see the one kit to wear: exact answers, with the evidence and the confidence behind every rule. TrioForge is a fan project.</p>
 {{ scene("hero-trio") }}
+{{ scene("yule-hero") -}}
 </div>
 <section id="picker" hidden aria-labelledby="pick-h" data-live="{{ live|map(attribute='slug')|join(' ') }}">
 <h2 id="pick-h">Pick your three classes</h2>
@@ -30,8 +43,32 @@
 </fieldset>
 <p id="picker-status" role="status" aria-live="polite"></p>
 </section>
+{#- Three doors under the picker, each one line: what else the site can do. Without the script the first two go to the list of the trios below; the script of the page takes them to the picker (the second with the Upgrade
+    section in mind). The third is a lookup, and a page promises one only when it has one: a link to the page of the items when the build has it (``items_page``), or the search box of the header, which the script finds
+    when the page has one and then shows the card and puts the focus there; a build with neither has the card hidden. (static/picker.js) -#}
+<section id="entries" aria-labelledby="entries-h">
+<h2 id="entries-h">More to do here</h2>
+<ul class="entry-cards">
+<li><a href="#live-h" data-go="picker">Best kit for my trio</a><p>Choose a trio and see the one kit to wear, for any race, build and tier.</p></li>
+<li><a href="#live-h" data-go="upgrade">Upgrade from the gear I own</a><p>Choose your trio, then use the Upgrade section of its page: it reads an inventory file or a typed list and says what to get next. Nothing is sent or kept unless you choose.</p></li>
+<li{% if not items_page %} hidden{% endif %}><a href="{{ '/items/' if items_page else '#' }}" data-go="search">Look up an item</a><p>Every item has a page with its stats at each tier and where it comes from.</p></li>
+</ul>
+</section>
+{% if news %}
+<section id="news" class="news" aria-labelledby="news-h">
+<h2 id="news-h">New this patch</h2>
+<p class="news-title">{{ inline(news.heading) }}</p>
+<ul>
+{% for bullet in news.bullets %}
+<li>{{ inline(bullet) }}</li>
+{% endfor %}
+</ul>
+<p><a href="/changelog/">All the changes</a></p>
+</section>
+{% endif %}
 <section aria-labelledby="live-h">
 <h2 id="live-h">Trios</h2>
+<p class="finder-link"><a href="/trios/">Find a trio by what it can do</a>. Filter all the trios by heals, haste, slows and more, or by the classes in them.</p>
 {% if list_open %}
 {{ trio_list(live, "cards") }}
 {% else %}

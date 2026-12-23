@@ -39,6 +39,7 @@ from held_helpers import (
     EPIC_ERAS,
     EXPANSION_ERAS,
     PATCHED_TABLE,
+    _catalog_at_the_base,
     context_of,
     default_pool,
     flagged_of,
@@ -343,7 +344,9 @@ def note_problems(worlds: Worlds, key: str, note: str) -> list[str]:
 # catalog, the live client table, alias table, hand lists and quest table, and the ladder run over them in memory), asked with the key on the list and with it off:
 #
 # * "Reward of the <X> Quest" and "whose giver stands in <zone>" are held to the item's quests and the quest table, as in the notes above, and "which also gives <A> and <B>" to the rewards of that quest in
-#   the table: each is an item of the catalog, offered by the ladder in the live world, whose wiki page is a newer revision than the held item's page;
+#   the table: each is an item of the catalog, offered by the ladder in the live world, whose wiki page is a newer revision than the held item's page, or, when the note says that the numbers of the held page are
+#   those of an earlier revision (a later edit of the page, such as the wiki's rewriting of every item's flags on 2026-12-18, left them as they were), than that revision, which must be the revision the catalog of
+#   the base (``catalog-items-2026-12-09.json``) recorded for the item;
 # * "Without its key it would be in the default kits with the numbers of its page" is true of an item that the production pool takes in the live world with its key off and leaves out with its key on, where
 #   the ladder gives it ``held-until-real`` and no other reason that keeps it out;
 # * "its wiki page is at revision <n>" is the revision of the item in the catalog, and "EQ Legends Tools does not list it" is true of an item that has no ``origin`` (the items of that site have one);
@@ -352,6 +355,7 @@ def note_problems(worlds: Worlds, key: str, note: str) -> list[str]:
 # A note in which no claim of the second kind is recognized is a problem of its own.
 
 _LIVE_REVISION = re.compile(r"\bits wiki page is at revision (?P<revision>[0-9]+)\b")
+_NUMBERS_REVISION = re.compile(r"\bits numbers are those of revision (?P<revision>[0-9]+)\b")
 _ALSO_GIVES = re.compile(rf"\bwhich also gives (?P<names>{_NAME}(?: and {_NAME})*)")
 _WITHOUT_ITS_KEY = "Without its key it would be in the default kits with the numbers of its page"
 _NOT_ON_THE_SITE = "EQ Legends Tools does not list it"
@@ -391,6 +395,12 @@ class LiveWorld:
 def kept_note_problems(world: LiveWorld, key: str, note: str) -> list[str]:
     """Every way in which the note of a key of the live list is not true of its item (an empty list when it is)."""
     item, problems, outcomes = world.items[key], [], 0
+    numbers_at = (item.get("wiki") or {}).get("revid", 0)  # (the revision whose numbers the item has: its page's own, unless the note says a later edit left the numbers as they were)
+    for match in _NUMBERS_REVISION.finditer(note):
+        numbers_at = int(match.group("revision"))
+        recorded = next((entry for entry in _catalog_at_the_base() if entry["key"] == key), None)
+        if recorded is None or (recorded.get("wiki") or {}).get("revid") != numbers_at:
+            problems.append(f"the note says the numbers are those of revision {numbers_at}, and the catalog of the base has {None if recorded is None else (recorded.get('wiki') or {}).get('revid')} for the item")
     quests = world.ladder["quests"]
     own = {ev.title_key(name) for name in (item.get("sources") or {}).get("quests", ())}
     revision, listed = False, False
@@ -405,7 +415,7 @@ def kept_note_problems(world: LiveWorld, key: str, note: str) -> list[str]:
                     other = next((candidate for candidate in world.catalog if ev.title_key(candidate["name"]) == ev.title_key(name)), None)
                     if ev.title_key(name) not in rewards:
                         problems.append(f"the note says the quest also gives {name!r}, and the quest table does not list it as a reward")
-                    elif other is None or world.evidence(other["key"], False)["level"] not in ("strict", "wiki") or (other.get("wiki") or {}).get("revid", 0) <= (item.get("wiki") or {}).get("revid", 0):
+                    elif other is None or world.evidence(other["key"], False)["level"] not in ("strict", "wiki") or (other.get("wiki") or {}).get("revid", 0) <= numbers_at:
                         problems.append(f"the note calls {name!r} a reworked blade, and it is no offered item of the catalog with a newer page than the item's")
         for match in _GIVER_STANDS.finditer(sentence):
             if ev.zkey(match.group("zone")) not in {ev.zkey(quests.by_title[title].zone or "") for title in own if title in quests.by_title}:

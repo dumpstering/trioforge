@@ -381,7 +381,7 @@ test("the about page of a counting build says what is counted, and is as accessi
     "The site loads nothing else from other sites.",
     "Cloudflare's counter script runs in the same page as the remembered gear",
     "Remember my gear on this device",
-    "None of it is sent anywhere by the site.",
+    "None of it is sent anywhere by the site, except the request for the file of your trio that is said above.",
   ]) {
     expect(text).toContain(words);
   }

@@ -1,7 +1,7 @@
 """The shards of the suite: which test files the CI job of each shard runs. This module holds no tests (``test_shards.py`` does).
 
 The suite is slow (the whole of it is an hour on the maintainer's computer: solver runs, site builds, the release checks), so CI runs it as ``SHARDS`` jobs of a matrix, each given a share of the test FILES
-(``python -m pytest --shard I/N``, see ``conftest.py``): a file is never split, because its module-scoped fixtures (a site build, a precompute) are made once for the file and cost most of its time.
+(``python -m pytest pipeline/tests --shard I/N``, see ``conftest.py``; the folder must be named, or pytest does not know the option): a file is never split, because its module-scoped fixtures (a site build, a precompute) are made once for the file and cost most of its time.
 
 The shard of a file is stable: a few heavy files are placed by hand in ``HEAVY`` (so that no shard is much slower than another), and every other file goes by a hash of its name, so that a new test
 file lands in a shard without anyone choosing it, and no file is ever in two or in none. ``test_shards.py`` holds that the shards together cover every test file exactly once, and that the workflow lists

@@ -215,7 +215,7 @@ def test_with_a_haste_spell_counted_the_service_asks_only_for_the_room_under_the
     pool = ctx.pool(EVIDENCE, TIER)  # (H* of the pool before any pruning: the service solved a pruned pool, whose H* is the same, which the bar of its own solve already says)
     hstar = best_worn_haste(profile, pool, SETUP, ctx.buffsets["own+haste"], ctx.options)
     room = max(0, fm.fr(profile.eval_profile.haste_cap) - fm.fr(counted["spell"]))
-    assert counted["spell"] > 0 and counted["worn_counted"] >= min(hstar, room) and hstar == 51  # (the kit does take a haste spell, so the room it leaves is what the rule asks for)
+    assert counted["spell"] > 0 and counted["worn_counted"] >= min(hstar, room) and hstar == 45  # (the kit does take a haste spell, so the room it leaves is what the rule asks for; at 30 buff places the spell is always on, so H* is itself the room it leaves, 45, where the pool's belt of 51 counted at 15)
     # The other side: the kit asks for no more than the room. The spell counts 40, which leaves 85 - 40 = 45, and the kit wears Ragebringer of 50, which counts 45: exactly the room, and below the 51 that the pool has. A solver that asked for the full 51 under that spell would
     # give another kit (the belt of 51, with the spell or without it) worth less, so the kit must be the rule-off kit, which already counts min(H*, room), at the same value.
     assert (counted["spell"], room, counted["worn_counted"]) == (40, 45, 45) and counted["worn_counted"] == min(hstar, room)
@@ -311,8 +311,8 @@ def candidates_of(world):
 
 def test_upgrade_from_the_gear_that_holds_the_kit_the_rule_replaced_shows_the_loss_as_a_loss_and_ends_below_where_it_started(world):
     """The visitor owns the kit of the rule off (Ragebringer of 50, the stat girdle). Equip now is that kit: it is the best of what is owned and wears the best owned haste (50), so it is the kit it was. The program of step 1 may add the belt of 51, so its H* is
-    51 and its best kit wears the belt: it is worth LESS than Equip now (a loss, -50.2794). Before this step the path ended there (``gain <= 0``) or, in a set, gave Equip now's kit as the answer; now the step is a step with a negative gain, the path goes on
-    from the value it has (the next step gains 17.4, which is a gain), and the second step is the best kit of the owned items and the two it adds; the path ends below the start."""
+    51 and its best kit wears the belt: it is worth LESS than Equip now (a loss, -70.8032). Before this step the path ended there (``gain <= 0``) or, in a set, gave Equip now's kit as the answer; now the step is a step with a negative gain, the path goes on
+    from the value it has (the next step gains 47.7, which is a gain), and the second step is the best kit of the owned items and the two it adds; the path ends below the start. (Until the catalog of 2026-12-19 the path had a third step, a gain of 2.0; none gained after the second until the rule Negative stats that grow: the owned kit wears the Bracer of the Witless, whose negative stats grow with the tier, so it is counted lower and a third addition, the Earring of Cleansing, now gains 0.5891.)"""
     profile = world.on_ctx.profile(RACE, ROLE, BUFFS, EVIDENCE)
     buffset = world.on_ctx.buffsets[BUFFS]
     owned = owned_of(world, "off")
@@ -323,11 +323,11 @@ def test_upgrade_from_the_gear_that_holds_the_kit_the_rule_replaced_shows_the_lo
     assert start.breakdown.totals["haste"]["counted"] == 50
     steps = list(upgrade.farm_steps(profile, owned, candidates, SETUP, buffset, 3, options, canonical=False, baseline=start))
     gains = [step.gain for step in steps]
-    assert len(steps) == 3 and gains[0] < 0 < gains[1] and gains[2] > 0  # a loss is a negative gain, never a gain, and never dropped (the path has three steps: the third gains a little)
+    assert len(steps) == 3 and gains[0] < 0 < gains[1] and 0 < gains[2] < 1  # a loss is a negative gain, never a gain, and never dropped (the path has three steps: the loss of the belt, one gain, and the small gain of the earring that the growing negatives of the owned bracer make)
     assert steps[0].haste_assumed == 51 and all(step.haste_assumed == 51 for step in steps)
     assert steps[0].F - start.breakdown.F == gains[0]  # (the gain is the exact difference of the values)
     assert steps[1].F == upgrade.best_sets(profile, owned, candidates, 2, SETUP, buffset, options, canonical=False).F  # (the second step is the best kit of the owned items and the two it adds; the third is a greedy step after it, and a set of three that is not that path is worth a little more)
-    assert steps[-1].F < start.breakdown.F  # the end is worth less than the start: 28315.4 against 28346.4
+    assert steps[-1].F < start.breakdown.F  # the end is worth less than the start: 28454.3 against 28476.8
     # the link from Upgrade to the optimum the precompute shipped: with the items of the kit of the rule among the owned ones, Equip now is that kit, at the value of the row
     both = dict(owned)
     for item, count in owned_of(world, "on").items():
@@ -345,15 +345,15 @@ def test_upgrade_from_the_gear_that_holds_the_kit_the_rule_replaced_shows_the_lo
 
 @pytest.mark.parametrize("canonical", [False, True], ids=["plain", "canonical"])
 def test_the_real_path_and_sets_from_the_gear_of_the_kit_the_rule_replaced_are_the_same_items_and_gains_on_both_paths(world, canonical):
-    """The visitor owns the kit of the rule off. The steps are the belt of the rule at a loss (w16338, -50.2794), then two gains (w34607, +17.3738, and w576, +1.9594), and the sets of one and two additions are -50.2794 and -32.9056 (gains to four decimals,
+    """The visitor owns the kit of the rule off. The steps are the belt of the rule at a loss (w16338, -70.8032), then one gain (w307, +47.6881; the catalog of 2026-12-19 gave the kits new earrings, bracers and a shield, so the earlier second and third steps, w34607 and w576, are gone), then the small gain of an earring (w227, +0.5891: the owned bracer's negative stats grow with the tier), and the sets of one and two additions are -70.8032 and -23.115 (gains to four decimals,
     as the service gives them). A step is shown when no kit of its program that adds nothing is worth as much as the best kit: here every kit of the owned items lacks the bar of the step, so the question has no kit and each step is shown."""
     profile = world.on_ctx.profile(RACE, ROLE, BUFFS, EVIDENCE)
     buffset = world.on_ctx.buffsets[BUFFS]
     owned, options, candidates = owned_of(world, "off"), world.on_ctx.options, candidates_of(world)
     steps = list(upgrade.farm_steps(profile, owned, candidates, SETUP, buffset, 3, options, canonical=canonical))
-    assert [(step.item.key, round(float(step.gain), 4)) for step in steps] == [("w16338", -50.2794), ("w34607", 17.3738), ("w576", 1.9594)]
+    assert [(step.item.key, round(float(step.gain), 4)) for step in steps] == [("w16338", -70.8032), ("w307", 47.6881), ("w227", 0.5891)]
     sets = [upgrade.best_sets(profile, owned, candidates, k, SETUP, buffset, options, canonical=canonical) for k in (1, 2)]
-    assert [round(float(best.gain), 4) for best in sets] == [-50.2794, -32.9056] and sets[0].acquisitions[0].item.key == "w16338" and len(sets[1].acquisitions) == 2
+    assert [round(float(best.gain), 4) for best in sets] == [-70.8032, -23.115] and sets[0].acquisitions[0].item.key == "w16338" and len(sets[1].acquisitions) == 2
 
 
 def test_the_service_streams_the_loss_with_its_sign_and_the_steps_that_follow(world):
@@ -363,7 +363,7 @@ def test_the_service_streams_the_loss_with_its_sign_and_the_steps_that_follow(wo
     steps = [part for part in parts if part["type"] == "step"]
     assert [part["index"] for part in steps] == [0, 1, 2, 3] and steps[1]["found"] is True
     assert steps[1]["gain"].startswith("-") and steps[1]["gain_value"] < 0 and steps[2]["gain_value"] > 0
-    assert parts[-1]["type"] == "done" and parts[-1]["stopped"] == "limit"  # (the path of three steps has the loss of the belt and two gains, and ends when the steps asked for are done)
+    assert parts[-1]["type"] == "done" and parts[-1]["stopped"] == "limit"  # (the path has the loss of the belt, one gain and the small gain of the earring, and ends at the three steps asked for)
     assert steps[2]["value"] < steps[0]["value"]
 
 
@@ -392,7 +392,7 @@ def test_a_given_kit_below_the_bar_is_valued_without_complaint(world):
     profile = world.on_ctx.profile(RACE, ROLE, BUFFS, EVIDENCE)
     totals = grid.eval_buff_totals(world.on_ctx.buffsets[BUFFS].totals(tuple(world.row("off")["buffs"])))
     value = float(fm.evaluate_truthful(profile.eval_profile, kit, totals, setup=SETUP, procs=world.on_ctx.options.procs).F)
-    assert value == pytest.approx(world.row("off")["F"], rel=1e-9)  # (valued as it is, 28346.38: the value the rule-off solve gave it)
+    assert value == pytest.approx(world.row("off")["F"], rel=1e-9)  # (valued as it is, 28549.12: the value the rule-off solve gave it)
     answer = Engine(Settings(tables_root=str(REPO), catalog_path=str(CATALOG))).kit(request)
     assert "error" not in answer and answer["value"] == pytest.approx(value, rel=1e-9)
     candidates = upgrade.mode_candidates(world.on_ctx.config.items, world.on_ctx.config.levels, EVIDENCE, {"mode": "fixed", "N": TIER}, world.on_ctx.rules)
@@ -400,7 +400,7 @@ def test_a_given_kit_below_the_bar_is_valued_without_complaint(world):
     assert len(rows) == 22 and [row.current for row in rows] == kit and any(row.swaps for row in rows)  # (the swaps of the kit as it is are valued: the kit is the best there is without the rule, so none gains, and none is refused for the bar)
     assert all(swap.delta <= 0 for row in rows for swap in row.swaps)
     # The given kit wears Ragebringer of 50. The belt of 51 that the kit of the rule wears is a swap of the waist like any other: it is listed (the best of the waist, as it is in the call above, which asks for three; ten are asked for here), at the change of value that
-    # the evaluator gives the swapped kit (the loss of 50.2794 that the first step of Upgrade shows for the same belt), with no word about the bar that the swapped kit now meets and the given kit does not.
+    # the evaluator gives the swapped kit (the loss of 70.8032 that the first step of Upgrade shows for the same belt), with no word about the bar that the swapped kit now meets and the given kit does not.
     belt = next(item for item in world.kit("on") if item is not None and item.haste == 51)
     ten = upgrade.every_slot(profile, kit, candidates, SETUP, world.on_ctx.buffsets[BUFFS], world.on_ctx.options, buffs=tuple(world.row("off")["buffs"]), limit=10)
     waist = next(row for row in ten if row.place == "WAIST")
@@ -409,7 +409,7 @@ def test_a_given_kit_below_the_bar_is_valued_without_complaint(world):
     swapped = list(kit)
     swapped[waist.index] = belt
     assert listed[belt.key] == fm.evaluate_truthful(profile.eval_profile, swapped, totals, setup=SETUP, procs=world.on_ctx.options.procs).F - fm.evaluate_truthful(profile.eval_profile, kit, totals, setup=SETUP, procs=world.on_ctx.options.procs).F
-    assert round(float(listed[belt.key]), 4) == -50.2794
+    assert round(float(listed[belt.key]), 4) == -70.8032
 
 
 SOLVERS = {"solve_scenario", "build_milp", "LevelPrograms", "solve_canonical", "solve_milp", "prune"}

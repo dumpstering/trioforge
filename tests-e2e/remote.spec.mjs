@@ -39,7 +39,7 @@ const LEGIT = [
   ["Choosing one works the kit out in your browser.", "Choosing one works the kit out on TrioForge's server."], // the line under the select of the backstab weapon
   ["The optimizer would not take", "The calculation would not take"], // the faults of a request that was refused, and of a reply that was not what was expected
   ["After you agree to load the optimizer", "After you agree to send your items and counts to the server"], // the About page: the flag of the question
-  ["None of it is sent anywhere by the site.", "It is sent only when you ask for a calculation: the items and counts then go to TrioForge's server and are not stored there."], // the About page: what is sent
+  ["None of it is sent anywhere by the site, except the request for the file of your trio that is said above.", "It is sent only when you ask for a calculation: the items and counts then go to TrioForge's server and are not stored there."], // the About page: what is sent
   ["TrioForge has no analytics. It sets no cookies, loads nothing from other sites and sends no information about you anywhere.", `TrioForge has no analytics. It sets no cookies and loads nothing from other sites. An answer for your own gear or your own settings is worked out on TrioForge's server, not in your browser, and the page asks before the first one. ${PRIVACY}`], // the About page: privacy
 ];
 /** A remote build's text, put back into the default build's words where the two differ on purpose (LEGIT). */
@@ -356,7 +356,7 @@ test("the build names the service and lists no worker and no WebAssembly; every 
   // a trio page differs in two lines: the mark on the main element, and the lead of the Upgrade section, which says what is sent
   const [markOnMain, upgradeLead, ...more] = differences(...trio);
   expect(more, "a trio page differs in no other line").toEqual([]);
-  expect(markOnMain[0].startsWith('<main id="main"') && markOnMain[0].endsWith(">")).toBe(true);
+  expect(markOnMain[0].includes('<main id="main"') && markOnMain[0].endsWith(">")).toBe(true); // (the festive strip of lights, in the weeks, is on the line before the element, with no line break between them)
   expect(markOnMain[1]).toBe(`${markOnMain[0].slice(0, -1)} data-engine="remote" data-rules-version="${remote.rules}">`); // (the mark of the build, and the rules version the page was built under, beside it)
   expect(markOnMain[0]).toContain(`data-release="${remote.release}"`);
   expect(upgradeLead[0]).toContain('<p class="note">Your file is read in this browser and is never uploaded.</p>');

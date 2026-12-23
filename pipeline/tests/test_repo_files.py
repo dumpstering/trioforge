@@ -611,7 +611,7 @@ def test_python_job_installs_the_hashed_lock_and_runs_pytest():
     assert _step_commands(job) == [
         "npm ci --ignore-scripts",
         "python -m pip install --require-hashes -r requirements.lock",
-        'python -m pytest --shard "$SHARD"',  # (Q2: the job is a matrix of shards; test_shards.py holds the matrix)
+        'python -m pytest pipeline/tests --shard "$SHARD"',  # (Q2: the job is a matrix of shards; test_shards.py holds the matrix)
     ]
 
 

@@ -260,7 +260,8 @@ def test_the_committed_quests_file_is_credited_and_loads():
     assert len(table) > 800
     text = (REPO / "derived" / "quests.json").read_text(encoding="utf-8")
     assert "<" not in text and ">" not in text
-    assert all(set(quest) == {"title", "wiki_title", "giver", "zone", "era", "rewards", "wants"} for quest in document["quests"])
+    keys = {"title", "wiki_title", "giver", "zone", "era", "rewards", "wants"}
+    assert all(set(quest) == keys or (set(quest) == keys | {"redirects"} and quest["redirects"]) for quest in document["quests"])  # (``redirects``: the titles of recorded redirect pages, left out of a quest that has none)
 
 
 # ---- quest pages of the wiki -------------------------------------------------------------------------

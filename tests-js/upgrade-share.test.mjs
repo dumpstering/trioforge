@@ -65,7 +65,7 @@ describe("the Share button of Equip now", () => {
     expect(button().textContent).toBe("Share this kit");
     expect(button().tagName).toBe("BUTTON");
     expect(button().type).toBe("button");
-    expect($("#upgrade-share-words").textContent).toBe("This link lists the items in this kit.");
+    expect($("#upgrade-share-words").textContent).toBe("This link lists the items in this kit and the settings you changed on this page: race, build, tier, weapons, buffs, sliders and priorities. It holds nothing else.");
     expect(button().getAttribute("aria-describedby")).toBe("upgrade-share-words");
   });
 
@@ -331,5 +331,72 @@ describe("the Share button of Equip now, for the Bow setup", () => {
       expect(decodeKit(payload, TABLE.records).kit.setup, setup).toBeUndefined();
       document.body.replaceChildren();
     }
+  });
+});
+
+// ---- the view the page shows goes in the link -----------------------------------------------------------------------------------------------------------
+// A link that held the kit and nothing of the page's view opened on the page's default race, build and tier, whatever the sharer was looking at. The page gives the section the switches of its own
+// view (`shareQuery`), and the link carries them: the same race, the same build, the same tier. Nothing else of the page's address goes in: not another part of its query, not its fragment.
+
+describe("the view the page shows", () => {
+  const VIEW_QUERY = "race=TRL&role=melee&tier=4&setup=2h&buffs=group";
+
+  it("is in the link: the race, the build, the tier and the other switches the page gives, in front of #k=", async () => {
+    window.history.replaceState(null, "", `/trio/pal-mnk-ber/?${VIEW_QUERY}&utm_source=somewhere#robust`);
+    const writeText = clipboard();
+    await withEquipNow(undefined, { shareQuery: () => VIEW_QUERY });
+    button().click();
+    await flush();
+    const link = writeText.mock.calls[0][0];
+    const payload = encodeKit({ v: 1, trio: "pal-mnk-ber", race: VIEW.race, level: 50, slots: [[4, 80303, 0], [11, 80301, 4], [15, 80306, 0]] });
+    expect(link).toBe(`${BASE}?${VIEW_QUERY}#k=${payload}`);
+    const opened = new URL(link);
+    expect(Object.fromEntries(opened.searchParams)).toEqual({ race: "TRL", role: "melee", tier: "4", setup: "2h", buffs: "group" });
+    expect(opened.searchParams.has("utm_source")).toBe(false);
+    expect(opened.hash.startsWith("#k=")).toBe(true);
+  });
+
+  it("is said in the words beside the button: the link also carries the settings, the sliders and the priorities the page gives, so the words must name them", async () => {
+    const query = "race=TRL&role=melee&tier=4&buffs=group&w=abc&p=xyz";
+    window.history.replaceState(null, "", `/trio/pal-mnk-ber/?${query}`);
+    const writeText = clipboard();
+    await withEquipNow(undefined, { shareQuery: () => query });
+    button().click();
+    await flush();
+    const opened = new URL(writeText.mock.calls[0][0]);
+    expect([...opened.searchParams.keys()]).toEqual(["race", "role", "tier", "buffs", "w", "p"]);
+    const words = $("#upgrade-share-words").textContent;
+    for (const word of ["race", "build", "tier", "buffs", "sliders", "priorities"]) expect(words, word).toContain(word);
+    expect(words).not.toMatch(/lists the items in this kit\.$/);
+  });
+
+  it("is in the link the field shows when the browser will not copy it", async () => {
+    clipboard("refuses");
+    await withEquipNow(undefined, { shareQuery: () => VIEW_QUERY });
+    button().click();
+    await flush();
+    expect($("#upgrade-share-link").value.startsWith(`${BASE}?${VIEW_QUERY}#k=`)).toBe(true);
+  });
+
+  it("is left out when the page shows the view it was made with (it gives no switch): the link is the page's address and #k=", async () => {
+    const writeText = clipboard();
+    await withEquipNow(undefined, { shareQuery: () => "" });
+    button().click();
+    await flush();
+    expect(writeText.mock.calls[0][0].startsWith(`${BASE}#k=`)).toBe(true);
+  });
+
+  it("is taken with or without the question mark, and a page that cannot say it makes the plain link", async () => {
+    const writeText = clipboard();
+    await withEquipNow(undefined, { shareQuery: () => `?${VIEW_QUERY}` });
+    button().click();
+    await flush();
+    expect(writeText.mock.calls[0][0].startsWith(`${BASE}?${VIEW_QUERY}#k=`)).toBe(true);
+    document.body.replaceChildren();
+    const broken = clipboard();
+    await withEquipNow(undefined, { shareQuery: () => { throw new Error("no view"); } });
+    button().click();
+    await flush();
+    expect(broken.mock.calls[0][0].startsWith(`${BASE}#k=`)).toBe(true);
   });
 });

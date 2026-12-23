@@ -1,4 +1,4 @@
-// "Get these first" in a real browser: the section below Wear this that lists the items most of the trio's roles wear. It is a closed details whose summary and empty body are in the page. Nothing is
+// "Shared by the builds" in a real browser: the section below Wear this that lists the items most of the trio's roles wear. It is a closed details whose summary and empty body are in the page. Nothing is
 // fetched for it before it is opened: opening it loads the shard of the view shown (the baked answer has none), and any change of view that loads a shard draws it too, open or closed; it is
 // drawn again when the race, the tier or the shard changes, and never for the role or the weapons.
 //
@@ -9,19 +9,27 @@ import { DATA, TRIO, axe, expect, loadShard, open, openAssumptions, openSwitches
 
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-/** The items the best kits of the roles have in common, as the section must list them: [names of "every role", names of "most roles"], each by the first place of the kit, then by name. */
+/**
+ * The items the best kits of the builds have in common, as the section must list them: [names of "every build", names of "most builds"], each by the place most of the builds put it in (the earlier place
+ * where two are used by as many), then by name.
+ */
 function commonOf(shard, race, tier) {
   const roles = shard.roles.filter((role) => shard.best(race, role, tier) !== null);
   const worn = new Map();
   for (const role of roles) {
+    const seen = new Set();
     shard.scenario(race, role, tier, shard.best(race, role, tier)).kit.forEach((item, place) => {
       if (!item) return;
-      const entry = worn.get(item[0]) ?? { name: item[1], place, roles: new Set() };
-      entry.place = Math.min(entry.place, place);
+      const entry = worn.get(item[0]) ?? { name: item[1], places: new Map(), roles: new Set() };
+      if (!seen.has(item[0])) {
+        entry.places.set(place, (entry.places.get(place) ?? 0) + 1); // (the first place a build puts it in, counted once for the build)
+        seen.add(item[0]);
+      }
       entry.roles.add(role);
       worn.set(item[0], entry);
     });
   }
+  for (const entry of worn.values()) entry.place = [...entry.places].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
   const order = (a, b) => a.place - b.place || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   const all = [...worn.values()];
   if (roles.length < 2) return [[], []];
@@ -42,7 +50,7 @@ async function shown(page, request) {
 
 /** The words the summary must say for these two counts. */
 const wordsFor = (every, most) =>
-  `Get these first: ${[every > 0 ? `${every} ${every === 1 ? "item" : "items"} every role wears` : "", most > 0 ? `${most} ${every === 0 ? (most === 1 ? "item " : "items ") : ""}most roles wear` : ""].filter(Boolean).join(", ")}`;
+  `Shared by the builds: ${[every > 0 ? `${every} ${every === 1 ? "item" : "items"} every build wears` : "", most > 0 ? `${most} ${every === 0 ? (most === 1 ? "item " : "items ") : ""}most builds wear` : ""].filter(Boolean).join(", ")}`;
 
 test("the section is a closed summary until it is opened, asks for no data before that, then lists the items in two lists, and passes axe without scrolling the page sideways", async ({ page, request, watch }, testInfo) => {
   const shardRequests = [];
@@ -53,7 +61,7 @@ test("the section is a closed summary until it is opened, asks for no data befor
   const section = page.locator("#common");
   await expect(section).toBeVisible();
   await expect(section).not.toHaveAttribute("open", "");
-  await expect(section.locator("summary")).toHaveText("Get these first");
+  await expect(section.locator("summary")).toHaveText("Shared by the builds");
   // directly below Wear this: the next sibling of the answer section is the section, and the next sibling of the section is Why this kit (nothing is between them)
   const neighbours = await page.evaluate(() => {
     const answer = document.querySelector('section.answer[aria-labelledby="wear-h"]');
@@ -71,7 +79,7 @@ test("the section is a closed summary until it is opened, asks for no data befor
   await expect(section.locator("summary")).toHaveText(wordsFor(every.length, most.length));
   await expect(page.locator("#common-body")).toBeVisible();
   const headings = await page.locator("#common-body h3").allTextContents();
-  expect(headings).toEqual([every.length > 0 ? "Every role" : null, most.length > 0 ? "Most roles" : null].filter(Boolean));
+  expect(headings).toEqual([every.length > 0 ? "Every build" : null, most.length > 0 ? "Most builds" : null].filter(Boolean));
   await expect(page.locator("#common-body ul")).toHaveCount(headings.length);
   expect(await listed(page, "every")).toEqual(every);
   expect(await listed(page, "most")).toEqual(most);
@@ -79,7 +87,7 @@ test("the section is a closed summary until it is opened, asks for no data befor
   const row = page.locator("#common-body li").first();
   await expect(row.locator("a")).toHaveAttribute("href", /^\/item\/[a-z0-9-]+\/$/);
   await expect(row.locator(".common-how")).toHaveText(/^Slot: .+\. Arrives at: (?:\+\d+|spell rank)(?:, [\d,]+ copies to reach \+\d+)?\. Source: .+$/);
-  await expect(page.locator("#common-body p.note")).toHaveText("The items each role's best kit has in common at this race and tier. Exalt advice differs by role: see Wear this. Each role uses its own best weapon setup.");
+  await expect(page.locator("#common-body p.note")).toHaveText("The items the best kit of each build has in common at this race and tier: a list of what the builds share, not an order to get them in. Exalt advice differs by build: see Wear this. Each build uses its own best weapon setup.");
   expect(await overflow(page), "no sideways scroll with the section open").toBeLessThanOrEqual(0);
   const box = await page.locator("#common").boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
@@ -100,7 +108,7 @@ test("the rows of the second group name the roles that do not wear the item, in 
   const [, most] = commonOf(shard, race, tier);
   test.skip(most.length === 0, "no item is worn by most roles but not all in this view");
   await page.locator("#common > summary").click();
-  await expect(page.locator("#common > summary")).toContainText("most roles wear");
+  await expect(page.locator("#common > summary")).toContainText("most builds wear");
   const labels = await page.locator('input[name="role"]').evaluateAll((radios) => radios.map((radio) => radio.dataset.label));
   const notes = await page.locator('#common-body ul[data-group="most"] .common-miss').allTextContents();
   expect(notes).toHaveLength(most.length);
@@ -154,7 +162,7 @@ test("a shard that does not load when the section is opened closes it again with
   await page.locator("#common > summary").click();
   await asked;
   await expect(page.locator("#common")).not.toHaveAttribute("open", "");
-  await expect(page.locator("#common > summary")).toHaveText("Get these first");
+  await expect(page.locator("#common > summary")).toHaveText("Shared by the builds");
   await expect(page.locator("#common")).toBeVisible();
   await expect(page.locator("#status")).toHaveText("");
   expect(await page.locator("#common-body").evaluate((node) => node.childNodes.length)).toBe(0);
@@ -166,9 +174,9 @@ test("a shard that does not load when the section is opened closes it again with
 });
 
 test("the summary keeps its height when it is filled and when it is emptied while a shard loads, so that nothing under it moves, at the widths of a phone and up @once", async ({ page }) => {
-  // the longest shape of the words ("Get these first: 13 items every role wears, 6 most roles wear") wraps on a phone: its room has to be there from the start (the fixture's trio offers two builds, so
+  // the longest shape of the words ("Shared by the builds: 13 items every build wears, 6 most builds wear") wraps on a phone: its room has to be there from the start (the fixture's trio offers two builds, so
   // no item is worn by most roles but not all, and the words are the short shape)
-  const SHAPE = /^Get these first: \d+ items every role wears(?:, \d+ most roles wear)?$/;
+  const SHAPE = /^Shared by the builds: \d+ items every build wears(?:, \d+ most builds wear)?$/;
   const height = () => page.locator("#common > summary").evaluate((node) => node.getBoundingClientRect().height);
   const near = (a, b, why) => expect(Math.abs(a - b), `${why}: ${a} and ${b}`).toBeLessThan(0.5);
   for (const width of [320, 360, 390, 600, 640, 1280]) {
@@ -182,7 +190,7 @@ test("the summary keeps its height when it is filled and when it is emptied whil
     await open(page, TRIO);
     const summary = page.locator("#common > summary");
     const shut = await height();
-    await expect(summary).toHaveText("Get these first");
+    await expect(summary).toHaveText("Shared by the builds");
     await summary.click(); // opens it: the shard of the default view is loaded, and the summary is filled
     await expect(summary).toHaveText(SHAPE);
     const filledOpen = await height();
@@ -194,7 +202,7 @@ test("the summary keeps its height when it is filled and when it is emptied whil
     await openAssumptions(page);
     await page.locator("#assume-buffs > summary").click();
     await pick(page, "buffs-group"); // another shard, held back: the section is emptied
-    await expect(summary).toHaveText("Get these first");
+    await expect(summary).toHaveText("Shared by the builds");
     const emptiedOpen = await height();
     near(emptiedOpen, filledOpen, `${width} px: the open summary is as high emptied as it was filled`);
     release(); // the shard comes: the section is filled again
@@ -215,7 +223,7 @@ test("the keyboard opens it and closes it: the summary takes the focus, Enter op
   await expect(summary).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(section).toHaveAttribute("open", "");
-  await expect(summary).toHaveText(/^Get these first: \d+ items every role wears/);
+  await expect(summary).toHaveText(/^Shared by the builds: \d+ items every build wears/);
   await expect(page.locator("#common-body ul").first()).toBeVisible();
   await expect(summary).toBeFocused(); // (the focus stays on the summary: opening it moves nothing)
   await page.keyboard.press("Tab");

@@ -22,6 +22,9 @@
 //   TRIOFORGE_PREVIEW_EXALT=1     for the section Effects to exalt of a trio page, which needs the two files of the effects layer (effects.json and the exalt.json of each trio):
 //                                 results that have them (a release's do) are built as they are; the fixture results, made before the layer, are copied under build/ and given
 //                                 the files by the code that makes them for a release, from the frozen world (pipeline/tests/exalt_preview.py; scripts/preview-plan.mjs says which); other results without them are refused
+//   TRIOFORGE_PREVIEW_TRIOS=1     for the trio finder, which needs more than one trio to filter and a swap to follow: the fixture results are copied under build/ with copies of their trio under the addresses of
+//                                 other trios (pipeline/tests/preview_trios.py; the fifth server of the browser tests). It is always that fixture: $TRIOFORGE_RESULTS is not used, and a results folder given on the
+//                                 command line is refused (scripts/preview-plan.mjs: triosPreview)
 //   TRIOFORGE_PREVIEW_BUILD_ONLY=1  stop after the build (the exit status is the build's): nothing is served. For a test that runs the build of a preview and looks at what it wrote (the one that builds it with the live
 //                                 rules and client tables made unreadable, pipeline/tests/test_fixture_world_poisoned.py)
 //
@@ -31,7 +34,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, rmSync } from "node:fs";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildSettings, distFolder, exaltResults, resultsChoice } from "./preview-plan.mjs";
+import { buildSettings, distFolder, exaltResults, resultsChoice, triosPreview } from "./preview-plan.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FIXTURE = join(ROOT, "fixtures", "site");
@@ -67,18 +70,25 @@ const port = Number(process.env.TRIOFORGE_PREVIEW_PORT ?? 8788);
 if (!Number.isInteger(port) || port < 1 || port > 65535) fail("TRIOFORGE_PREVIEW_PORT must be a port number");
 
 let choice;
+let manyTrios = false;
 try {
-  choice = resultsChoice({ args, env: process.env });
+  choice = resultsChoice({ args: manyTriosRequested() ? [] : args, env: process.env });
+  manyTrios = triosPreview({ args, env: process.env });
 } catch (error) {
   fail(error.message);
+}
+
+function manyTriosRequested() {
+  return process.env.TRIOFORGE_PREVIEW_TRIOS === "1";
 }
 if (choice.catalog && process.env.TRIOFORGE_PREVIEW_EXALT === "1") fail("TRIOFORGE_PREVIEW_CATALOG and TRIOFORGE_PREVIEW_EXALT are two previews: set one");
 const given = choice.given;
 const chosen = given ? resolve(given) : join(FIXTURE, "results");
 const usingFixture = relative(join(FIXTURE, "results"), chosen) === ""; // (relative() ignores the case of a Windows path)
+const fixtureResults = usingFixture || choice.catalog || manyTrios; // (made in the frozen level-50 world: built against its rules, and without the item catalog)
 const manifest = process.env.TRIOFORGE_SOURCES_MANIFEST
   ? resolve(process.env.TRIOFORGE_SOURCES_MANIFEST)
-  : usingFixture || choice.catalog
+  : fixtureResults
     ? join(FIXTURE, "sources-manifest.json")
     : null;
 if (!existsSync(chosen)) fail(`the results folder ${chosen} does not exist`);
@@ -117,8 +127,17 @@ function withCatalog() {
   return { results: join(copy, "results"), catalog: join(copy, "catalog.json") };
 }
 
+/** A copy of the fixture results (in build/, which git ignores) with copies of their trio under the addresses of other trios, for a preview of the trio finder. */
+function withTrios() {
+  const copy = join(ROOT, "build", "preview-trios");
+  rmSync(copy, { recursive: true, force: true });
+  const made = spawnSync(pythonCommand(), [join(ROOT, "pipeline", "tests", "preview_trios.py"), copy], { cwd: ROOT, stdio: "inherit", env: pythonEnv });
+  if (made.error || made.status !== 0) fail("could not make the results of the preview with several trios");
+  return join(copy, "results");
+}
+
 const catalogPreview = choice.catalog ? withCatalog() : null;
-const results = catalogPreview ? catalogPreview.results : process.env.TRIOFORGE_PREVIEW_EXALT === "1" ? exaltPreviewResults() : chosen;
+const results = catalogPreview ? catalogPreview.results : manyTrios ? withTrios() : process.env.TRIOFORGE_PREVIEW_EXALT === "1" ? exaltPreviewResults() : chosen;
 
 let settings;
 try {
@@ -139,10 +158,10 @@ const build = spawnSync(
     DIST,
     "--noindex",
     ...(manifest ? ["--sources-manifest", manifest] : []),
-    ...(usingFixture || choice.catalog ? ["--rules", FROZEN_RULES, "--racials", FROZEN_RACIALS] : []),
+    ...(fixtureResults ? ["--rules", FROZEN_RULES, "--racials", FROZEN_RACIALS] : []),
     // the pictures of the armor and the instruments are made from the catalog the results were made from, and the build stops when derived/catalog.json is not it: the synthetic fixture was not made
     // from it, so its previews are built without (and say so); real results are built as a release is, with the catalog
-    ...(catalogPreview ? ["--catalog", catalogPreview.catalog] : usingFixture || process.env.TRIOFORGE_NO_ITEM_CATALOG === "1" ? ["--no-item-catalog"] : []),
+    ...(catalogPreview ? ["--catalog", catalogPreview.catalog] : usingFixture || manyTrios || process.env.TRIOFORGE_NO_ITEM_CATALOG === "1" ? ["--no-item-catalog"] : []),
     ...settings.args,
   ],
   {

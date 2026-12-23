@@ -43,6 +43,8 @@ from held_helpers import (  # noqa: F401 (the fixtures)
     rules_at_the_base,
     same_but_the_held_reason,
     table,
+    table_with_the_open_zones_flagged,
+    zones_open_by_the_hand_lists,
 )
 from held_notes import Worlds, note_problems
 
@@ -270,10 +272,11 @@ def flag_changes_not_accounted_for(flagged, held) -> tuple[list[int], list[int]]
 def test_every_zone_that_an_alias_reaches_and_the_client_flags_is_one_of_the_80_it_flagged_before_the_patch_or_is_held(held, ladder, table):
     """A new zone that the client flags and an alias already reaches would be a live source with the numbers of the old game. The 80 are pinned here (they are the earlier client's flags), and a zone of a patch is
     held by the list or the test fails: the one reading of the table that says which zones a patch adds. The live table is read against the held ids, so the test holds whichever table the checkout has: today's
-    (the held zones are not flagged) or the patched one (they are); both are also read from their own copies, so that neither passes by being the live one."""
+    (the held zones are not flagged) or the patched one (they are), with a zone that the client has lost the flag of and the live hand lists keep open counted as flagged (Veeshan's Peak since the client of 2026-12-14); both are also read from their own copies, so that neither passes by being the live one."""
     earlier = flagged_of(frozen.ROOT / "derived" / "client" / "zones.json")
     assert len(FLAGGED_BEFORE_THE_PATCH) == 80 and FLAGGED_BEFORE_THE_PATCH == earlier
     live, patched = frozenset(zone["id"] for zone in table if zone["flagged"]), flagged_of(PATCHED_TABLE)
+    live |= zones_open_by_the_hand_lists(held.zone_ids)  # (the live table lost the flag of Veeshan's Peak with the client of 2026-12-14, and the live hand lists say the zone exists: it is read as flagged, as the ladder reads it)
     assert patched == FLAGGED_BEFORE_THE_PATCH | held.zone_ids  # (the patch flags the 27 held zones and no other)
     for flagged in (live, earlier, patched):
         assert flag_changes_not_accounted_for(flagged, held) == ([], [])
@@ -362,6 +365,7 @@ def what_the_list_does_that_it_must_not(catalog, ladder, held, rows, held_set, h
 def test_the_catalog_has_no_held_item_in_the_default_kits_and_the_list_moves_no_level_in_it(catalog, ladder, held, table, held_set):
     """With the live zone table, whichever it is: today's (the catalog is as it would be without the list) or the patched one (the items of the held zones give another reason, and no more)."""
     recorded = {item["key"]: item["evidence"] for item in catalog}
+    table = table_with_the_open_zones_flagged(table, held.zone_ids)  # (the zone that the client lost the flag of and the live hand lists keep open is read as flagged: see held_helpers)
     assert what_the_list_does_that_it_must_not(catalog, ladder, held, table, held_set) == []
     assert all(recorded[key]["level"] not in ("strict", "wiki") for key in held.items) and len(held_set) > 1000
     flagged = frozenset(zone["id"] for zone in table if zone["flagged"])

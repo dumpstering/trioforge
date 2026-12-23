@@ -45,7 +45,7 @@ parenthesis kept ("Runnyeye Warbeads (Kaladim Rogue)" and "(Rivervale)" are diff
 is kept apart for display (``ParsedPage.quest_labels``).
 
 The template's parameters read here are ``itemname``, ``statsblock``, ``notes``,
-``lucy_img_ID``, ``focus_effect``, and the source lists:
+``lucy_img_ID``, ``focus_effect``, ``Neg`` (``yes``: the item's negative stats grow with its tier; ``ParsedPage.negatives_grow``; any other text gives the warning ``neg-unknown``), and the source lists:
 
 * ``dropsfrom``: a top-level line (a link or plain text) is a zone; ``*`` lines under it are
   its NPCs; a line with commas and no bullets is several zones, and the NPCs under such a line
@@ -175,6 +175,7 @@ class ParsedPage:
     foraged: list[str] = field(default_factory=list)  # zones the item can be foraged in
     quest_labels: list[dict] = field(default_factory=list)  # {"title": link target, "label": the link's own text}
     no_upgrade: bool = False  # the page says the item cannot be upgraded with motes (the sentence of the ``notes`` parameter: see :func:`_says_no_upgrade`)
+    negatives_grow: bool = False  # the template parameter ``Neg`` is ``yes``: the item's negative stats grow with its tier (see :func:`_negatives_grow`)
 
 
 # ---- small text helpers --------------------------------------------------------------------
@@ -1072,6 +1073,7 @@ _PARAM_FIELDS = {
     "foraged": "foraged",
     "lucyimgid": "lucy_img_id",
     "focuseffect": "focus_effect",
+    "neg": "negatives",
 }
 
 
@@ -1125,6 +1127,18 @@ def _says_no_upgrade(notes: Any) -> bool:
     Only the notes are read, and no other part of the page."""
     marked = _BR_TAG.sub(_SENTENCE_BREAK, _STRUCK_OUT.sub("", str(notes))).replace(chr(10), _SENTENCE_BREAK)
     return _NO_UPGRADE_SENTENCE.search(plain_text(marked)) is not None
+
+
+def _negatives_grow(value: Any, warnings: list[dict]) -> bool:
+    """Whether the template parameter ``Neg`` says that the item's negative stats grow with its tier: ``yes`` as :func:`plain_text` gives it, trimmed, in any case. A blank parameter says nothing; any other text is not
+    ``yes`` and is not read as anything else, and gives the warning ``neg-unknown``, so that a new wording of the wiki is seen."""
+    text = plain_text(value).strip()
+    if not text:
+        return False
+    if _ascii_lower(text) == "yes":
+        return True
+    warnings.append(_warn("neg-unknown", "negatives"))
+    return False
 
 
 _BANNERS = {
@@ -1259,4 +1273,5 @@ def _parse_page(page: dict) -> ParsedPage | Skip:
         foraged=foraged,
         quest_labels=quest_labels,
         no_upgrade=_says_no_upgrade(params["notes"]) if "notes" in params else False,
+        negatives_grow=_negatives_grow(params["neg"], warnings) if "neg" in params else False,
     )

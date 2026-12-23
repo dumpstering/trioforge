@@ -14,6 +14,7 @@ import dataclasses
 import functools
 import json
 import math
+import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -24,11 +25,14 @@ from trioforge import rules as rules_module
 from trioforge.classes import CLASS_CODES, CLASS_NAMES
 from trioforge.data import races as races_module
 from trioforge.model import weapons as weapons_module
-from trioforge.site import art, data
+from trioforge.site import art, data, reverse, zones
 from trioforge.site import content
 from trioforge.site.content import EQLT_NAME, SEALS, RuleBook, RuleView, eqlt_item_url, wiki_url
 
 __all__ = [
+    "ARROW_FRAGMENT_NOTE",
+    "ARROW_MOTE_NOTE",
+    "ARROW_UPGRADE_NOTE",
     "BEST_FOR_MAX",
     "BuffOption",
     "EVIDENCE_CODES",
@@ -38,14 +42,22 @@ __all__ = [
     "ITEM_BASE",
     "ITEM_NOTES",
     "NO_UPGRADE_ARRIVAL",
+    "NEGATIVES_GROW_NOTE",
+    "NEGATIVES_KIT_LINE",
+    "NEGATIVES_MOTE_END",
+    "NEGATIVES_UPGRADE_NOTE",
     "NO_UPGRADE_SENTENCE",
     "NO_UPGRADE_WHY",
     "NO_MELEE_LEAD",
+    "NO_WEAPON_SCORE",
+    "PRECOMPUTED_ONLY",
     "REINCARNATION_HINT",
     "ReincarnationBox",
     "STAB_HINT",
     "STAB_HINT_REMOTE",
+    "EffectLine",
     "ItemPage",
+    "ItemUse",
     "KitRow",
     "RACIALS_LICENCE_NAME",
     "RACIALS_LICENCE_URL",
@@ -58,17 +70,23 @@ __all__ = [
     "BACKSTAB_PLACES",
     "SLOT_LABELS",
     "STAT_LABELS",
+    "Part",
     "SourceLine",
     "TIERS",
     "TITLE_SUFFIX",
+    "TRIO_DESCRIPTION_MAX",
     "TierRow",
     "TrioLink",
     "TrioPage",
+    "UseTable",
+    "Verdict",
+    "WeaponOption",
     "WeaponTable",
     "aa_text",
     "arrival_label",
     "base_diff_text",
     "default_kit_keys",
+    "description",
     "deity_text",
     "display_int",
     "endgame_label",
@@ -81,11 +99,14 @@ __all__ = [
     "has_wiki_page",
     "haste_chip",
     "haste_text",
+    "full_sources",
     "item_href",
     "item_page",
+    "item_use",
     "item_stat_text",
     "no_agility",
     "no_melee_roles",
+    "negatives_places",
     "piercing_places",
     "race_options",
     "copies_to_reach",
@@ -101,6 +122,11 @@ __all__ = [
     "trio_name",
     "trio_page",
     "weakest",
+    "weapon_options",
+    "weapons_verdict",
+    "caps_strip",
+    "caps_table",
+    "kit_facts",
     "why_text",
 ]
 
@@ -142,6 +168,9 @@ BOW_NOTE = "In the Bow setup the range place holds a bow, scored on its own dama
 BOW_NOTE_SHOT = "In the Bow setup the range place holds a bow, scored on its shot per delay, with no main-hand bonus."
 BOW_COUNTS = "The shot counts the assumed arrow and the quiver:"
 BOW_TIP = "Keep it in your first bag slot: only the first quiver counts."
+#: where the arrow has the tier of the bow (the rule ``archery.arrow`` says ``bow``): its words, `{name}` at the tier of the page's answer, and what stands after its link (the page code, trio.js, has the same words: a test holds them equal)
+BOW_ARROW_AT_TIER = "{name} at the bow's tier ({damage} damage at {tier})"
+BOW_ARROW_ENOUGH = "; one arrow is enough, arrows are not used up."
 #: what a row of the table of runner-ups says when its slot has no swap: the page is made with it in those rows only, and the page code (trio.js has the same words) makes it where another view
 #: leaves a slot without one, so that the 22 rows of a page do not each carry a hidden copy
 NO_ALTERNATIVES = "No close alternatives"
@@ -172,6 +201,18 @@ NO_UPGRADE_WHY = {
     "wiki": "The wiki says so on its page of the item.",
     "hand-list": "A list this site keeps says so.",
 }
+#: what the pages say of an item whose negative stats grow with its tier (the catalog field ``negatives``, the rule ``tier.negatives_grow``): the note under its table of stats, and the line under a kit that wears
+#: one (``{item}`` its name, ``{tier}`` the tier the kit's numbers are made at: the page code of a trio page writes the same line, ``NEGATIVES_KIT`` of ``format.js``, which a test holds to this one)
+NEGATIVES_GROW_NOTE = "This item's negative stats grow with its tier."
+NEGATIVES_KIT_LINE = "{item} costs more the higher it goes: its negative stats are counted at {tier}."
+#: and what the Upgrade section says of one the visitor owns, or the answer wears or offers (``GROW_NOTE`` of ``ui/upgrade-answer.js``), and what the list of motes says of one it leaves below +10 (``GROW_END`` of ``ui/motes.js``)
+NEGATIVES_UPGRADE_NOTE = "{item} is valued at the tier shown. Raising it makes its negative stats larger, so a raise can cost value; a step that would cost is not listed."
+NEGATIVES_MOTE_END = "{item} stays at {tier}: another tier would gain nothing or cost more than it gives."
+#: what the Upgrade section and the list of motes say of the assumed arrow where it has the tier of the bow (``UPGRADE_NOTE``, ``FRAGMENT_NOTE`` and ``MOTE_NOTE`` of ``ui/arrow-words.js``; a test holds the words equal): the first with the arrow's
+#: name, the damage it has at the top tier and the damage at +0, the second with the damage at the tier below the top and at the top, where that tier is a step of its own (a Void Fragment), the third for a kit that shoots a bow
+ARROW_UPGRADE_NOTE = "The shot counts a {name} at the tier of your bow. If your arrow is lower, the shot is weaker than shown (at +{top}: {high} damage against {low} for an arrow at +0)."
+ARROW_FRAGMENT_NOTE = "The arrow needs its own Void Fragment for the last tier; at +{below} it has {before} damage and not {after}."
+ARROW_MOTE_NOTE = "A step on the bow counts the arrow at the bow's new tier. The arrow is an item of its own: bring it up with the bow. Its motes are not in this list."
 #: where the pages of the items are (``/item/<key>/``); the page code of a trio page links the names it paints by the same base (the ``data-items`` of the page)
 ITEM_BASE = "/item/"
 #: where the files of the section Effects to exalt are: the shared one, and the one of the trio (the page code fetches them once the page has shown, or when the section is opened)
@@ -282,6 +323,12 @@ def role_note(role: str, offered: Sequence[str], no_melee: Collection[str]) -> s
     return NO_MELEE_LEAD + ROLE_LABELS[WEAPON_ROLE] + "."
 
 
+def negatives_places(scenario: data.Scenario, grows: Collection[str]) -> tuple[str, ...]:
+    """The places of the kit of ``scenario`` that hold an item whose negative stats grow with its tier (``grows``: the keys of those items), each written ``place:key``, in the order of the kit. An item that cannot be upgraded is
+    left out: it stays at +0 in a kit of any tier, and nothing of it grows."""
+    return tuple(f"{index}:{item.key}" for index, item in enumerate(scenario.kit) if item is not None and item.key in grows and item.tier_rule != "never")
+
+
 def piercing_places(scenario: data.Scenario, piercer: Callable[[str], bool]) -> tuple[int, ...]:
     """The places of :data:`BACKSTAB_PLACES` of the kit of ``scenario`` that hold a piercing weapon that a Rogue can use (:func:`trioforge.site.data.is_rogue_piercer`), in the order of that table. ``piercer``
     says whether the item of a key is one (the build reads it from the item table)."""
@@ -331,6 +378,28 @@ def reach_text(arrival: int | None, tier: int) -> str:
 def arrival_label(arrival: int | None) -> str:
     """The "Arrives at" cell: a tier, or the spell rank of a summoned item."""
     return SPELL_RANK if arrival is None else tier_label(arrival)
+
+
+def row_arrival(arrival: int | None, tier: int) -> str:
+    """The "Arrives at" cell of a row of the kit table, which sits beside the tier the row is shown at: the tier the item arrives at, or the spell rank of a summoned item. When the row is shown at a tier below the
+    one the item arrives at (a drop arrives at +4 at best, and the table may be at +0) the cell says what is true of both, so that it does not read as a contradiction: the tier the item arrives at, first (the cell of a phone is read after the words "Arrives at"), then the difficulty
+    it comes from and the tier the stats are shown at: "+4 (from difficulty D4; stats shown at +0)". ``static/format.js`` ``arrivalRow`` says the same; a test runs it against this for every arrival and tier."""
+    if arrival is None:
+        return SPELL_RANK
+    if tier < arrival:
+        return f"{tier_label(arrival)} (from difficulty D{arrival}; stats shown at {tier_label(tier)})"
+    return tier_label(arrival)
+
+
+#: what the sheet armor class says when it is over its softcap, in words, so that the table does not read as an error (``static/format.js`` has the same, ``OVER_SOFTCAP``). No other total
+#: has words of this kind: haste and the resists are counted up to their caps, so no total is past them, and the regeneration is counted as the gear's part up to its cap plus the buffs' part,
+#: which has no cap, so a total past the gear cap is all counted
+OVER_SOFTCAP = "over the softcap: the extra counts at a reduced rate"
+
+
+def over_softcap_text(value: int, cap: int) -> str:
+    """The same for the sheet armor class, whose cap is a softcap: past it the extra still counts, at a reduced rate."""
+    return OVER_SOFTCAP if value > cap else ""
 
 
 def flip_text(notes: Sequence[str]) -> str:
@@ -415,7 +484,7 @@ RACIALS_PAGES = "/sources/#races-box"
 SCORED_RACIALS = {("IKS", "Increased Armor Class"): "race.iksar_ac_bonus"}
 #: how many differences of totals a race's line names; the rest are counted
 TOTALS_SHOWN = 5
-#: the cards of the section: the best race and the closest of the races close to it; a page that has more says how many are left out (the best-race line still names them all)
+#: the cards of the section: the best race and the closest of the races close to it; a page that has more says how many are left out (the list under the best-race line names them all)
 MAX_RACE_CARDS = 6
 #: the totals of a kit as a line of the page says them, in the order of the table of totals: (word, the field of the model's :class:`Totals`, the place in a tuple field or None)
 _TOTAL_WORDS = (
@@ -675,6 +744,7 @@ class TotalsRow:
     rule: RuleRef
     cap_rules: tuple[tuple[str, RuleRef], ...] = ()
     cap_seal: RuleRef | None = None
+    over: str = ""  # the words said beside the value when it is over its softcap (``over_softcap_text``, the sheet armor class alone), else nothing
     note: str = ""  # a short note under the rule of the row (the haste row says which worn haste counts)
     also: tuple[RuleRef, ...] = ()  # the other rules the value is made from (the hit points: the AA that raises the part that comes from STA), each cited with its own seal
 
@@ -704,6 +774,8 @@ class Caps:
     nd_rank: int  # the Natural Durability rank the hit points assume (the top rank by default)
     pe: bool  # whether it assumes Physical Enhancement (a trio with a melee class has it)
     haste_per_tier: int  # the worn haste a piece gains a tier (the rule haste.worn_per_tier: a whole number): the page code makes the chip of a row an answer of the optimizer fills from it
+    amp_haste: int = 0  # the worn haste the Amplification adds to an item that has haste at the tier that opens the slot (the rule tier.amplification, its haste term), 0 where the world has no such slot or the term is 0
+    amp_haste_tier: int = 0  # the tier that opens it (0 with no bonus)
 
 
 @dataclass(frozen=True)
@@ -729,7 +801,7 @@ class TrioPage:
     best_name: str
     runner_up_name: str
     margin: str
-    close_names: tuple[str, ...]  # the names of the close races, from the data's list (``close_races`` of the defaults file), the default race first: when there are any, the line says "close:" and names them, and gives no margin
+    close_names: tuple[str, ...]  # the names of the close races, from the data's list (``close_races`` of the defaults file), the default race first: when there are any, the line counts them (or says that every race that can be created is among them) and gives no margin, and the list under the line names them
     close_pct: str  # the rule ``defaults.race_close_pct`` as the line words it ("1%")
     flips: str
     races: tuple[RaceOption, ...]
@@ -738,6 +810,7 @@ class TrioPage:
     setups: tuple[SetupOption, ...]
     buffs: tuple[BuffOption, ...]
     weight_groups: tuple[str, ...]  # the slider groups of the trio's bundle, in its order: the page code draws a slider for each, and a `w` of the address has a character for each
+    no_mana: bool  # whether no build of the trio weighs mana (the trio has no mana pool): a preset that moves only mana cannot change a kit here, and the page does not offer it
     default: dict[str, Any]
     verdict_race: str
     verdict_role: str
@@ -788,6 +861,8 @@ class TrioPage:
     race_intro: str = ""  # what the section says first, and why those races are shown
     race_more: str = ""  # the line that says how many close races the section leaves out (empty when it leaves none out)
     haste_per_tier: int = 0  # the step of worn haste a tier, for the page code (``data-haste-tier``)
+    amp_haste: int = 0  # the worn haste the Amplification adds at its tier, for the page code (``data-amp-haste``, written only when it is above 0)
+    amp_haste_tier: int = 0  # the tier that opens it (``data-amp-haste-tier``)
     stance_note: str = ""  # what the Weapons assumption says of the stance (in plain words, with the factor), or nothing when no build of the trio plays one: then the page has no word of it
     stance_note_bow: str = ""  # the same for the bow setup, to which the stance's factor does not apply (hidden until the page code shows it for that setup; short, and without the rule's link, which the note of the hands has: the page may not grow)
     bow_words: BowWords | None = None  # what the note of the bow setup says of the assumed arrow and the quiver, where the results count them (``bow_note`` is then :data:`BOW_NOTE_SHOT`), else None
@@ -807,6 +882,8 @@ class TrioPage:
     racials_pages: str = RACIALS_PAGES
     no_alternatives: str = NO_ALTERNATIVES  # (the template has no context but the page)
     role_note: str = ""  # the line by the build choice for the build the page opens on (:func:`role_note`), or nothing
+    negatives: tuple[str, ...] = ()  # the keys of the items of the item table whose negative stats grow with their tier, written as ``data-negatives``: the page code says so under a kit that wears one (empty: the world has none, and the page has no such line)
+    negatives_baked: tuple[str, ...] = ()  # the places of the baked kit that hold such an item, as ``place:key`` (``data-negatives-baked``), in the order of the kit; an item that cannot be upgraded is left out (nothing grows)
     piercing: tuple[int, ...] | None = None  # for a trio with a Rogue: the places of the default kit that hold a piercing weapon (:data:`BACKSTAB_PLACES`), written as ``data-piercing`` for the line about the backstab; None for any other trio
     stab_nomain: str = ""  # for a trio with a Rogue: the weapon setups whose main hand no piercing weapon can stand in, with spaces between (``data-nomain`` of the select: the requirement "main" can never be met under them)
     stab: str | None = None  # for a trio with a Rogue: the line under the select of the backstab weapon (:data:`STAB_HINT`) in the Weapons assumption, and the select is there; None for any other trio (a requirement for a piercer is the Rogue's)
@@ -815,6 +892,14 @@ class TrioPage:
     w_range_new: str = ""
     w_others_new: tuple[str, ...] = ()  # for each line of ``w_others``, the keys of the new items it names (space between, empty for none)
     robust_new: tuple[str, ...] = ()  # the same for each line of ``robust_items``
+    pets: str | None = None  # the address of the trio's Pet gear file (``data-pets`` of the section's trigger) when its classes include one that has a pet, else None: no heading, no trigger and no file
+    close_all: bool = False  # every race that can start the trio is on the data's list of close races: the line at the top says that any race that can be created works (the race list also offers races that need an unlock, which the data does not judge)
+    close_others: int = 0  # how many races besides the best are on that list: the line says it when not every race is
+    verdict: str = ""  # what the page says of the weapons of the build it opens on (:func:`weapons_verdict`): empty for a page that has no setup to compare, which has no such section
+    verdict_names: str = ""  # the line under it about the weapons the table shows
+    verdict_new: str = ""  # the keys of the new items that line names (the spoiler filter)
+    verdict_switch: tuple[tuple[str, str], ...] = ()  # the other setups of the build, each its code and the words of its button (none for a build with one setup)
+    caps: CapsStrip | None = None  # the strip of the caps for the view the page opens on (:func:`caps_strip`)
 
 
 def rule_ref(book: RuleBook, rule_id: str) -> RuleRef:
@@ -843,6 +928,8 @@ class BowWords:
     seal: RuleRef  # the weaker of the two rules' seals
     counts: str = BOW_COUNTS  # the words before the two links
     tip: str = BOW_TIP  # the tip about the quiver, after their seal
+    arrow_sep: str = ","  # what stands between the two links: a comma, or, where the arrow has the tier of the bow, the words that say one arrow is enough
+    tiered: bool = False  # the arrow has the tier of the bow: ``arrow_data`` then holds its damage at every tier, which the page code reads for the tier of the view
 
 
 def _number_text(number: Fraction) -> str:
@@ -850,19 +937,27 @@ def _number_text(number: Fraction) -> str:
     return str(number.numerator) if number.denominator == 1 else f"{float(number):g}"
 
 
-def bow_words(document: Mapping[str, Any], book: RuleBook) -> BowWords | None:
+def bow_words(document: Mapping[str, Any], book: RuleBook, tier: int = 0) -> BowWords | None:
     """The words of the note about the arrow and the quiver, read from the exact block ``weapon_rules`` of the bundle (:func:`trioforge.export.browser.bundle` writes them from the rules, where the rules hold them), or None for a bundle that
-    has not both (every bundle of the frozen level-50 world). The damage of the arrow is the number the rule holds, and the part of the delay the quiver cuts is the rule's, as a percent."""
+    has not both (every bundle of the frozen level-50 world). The damage of the arrow is the number the rule holds, and the part of the delay the quiver cuts is the rule's, as a percent. Where the arrow has the tier of the bow (its
+    ``tier`` is ``bow``, and the common profile of the bundle holds ``arrow_tiers``, its damage at +0 up to the top tier), the words say so and give its damage at ``tier``, the tier of the answer the page is made for, and the data hold the damage
+    at every tier, in order and a space apart, for the page code to read the tier of the view from."""
     rules = document.get("weapon_rules") or {}
     arrow, quiver = rules.get("arrow"), rules.get("quiver")
     if not isinstance(arrow, Mapping) or not isinstance(quiver, Mapping):
         return None
     damage, cut = _number_text(Fraction(arrow["dmg"])), _number_text(Fraction(quiver["delay_cut"]) * 100)
     arrow_rule, quiver_rule = rule_ref(book, "archery.arrow"), rule_ref(book, "archery.quiver")
+    table = (document.get("profile_common") or {}).get("arrow_tiers") if arrow.get("tier") == "bow" else None
+    if table:
+        arrow_words = BOW_ARROW_AT_TIER.format(name=arrow["name"], damage=table[min(tier, len(table) - 1)], tier=tier_label(tier))
+        arrow_data, arrow_sep = f"{arrow['name']}|{' '.join(str(entry) for entry in table)}", BOW_ARROW_ENOUGH
+    else:
+        arrow_words, arrow_data, arrow_sep = f"{arrow['name']}, {damage} damage", f"{arrow['name']}|{damage}", ","
     return BowWords(
-        arrow=f"{arrow['name']}, {damage} damage", quiver=f"{quiver['name']}, cuts the bow's delay by {cut}%",
-        arrow_data=f"{arrow['name']}|{damage}", quiver_data=f"{quiver['name']}|{cut}",
-        arrow_rule=arrow_rule, quiver_rule=quiver_rule, seal=weakest([arrow_rule, quiver_rule]),
+        arrow=arrow_words, quiver=f"{quiver['name']}, cuts the bow's delay by {cut}%",
+        arrow_data=arrow_data, quiver_data=f"{quiver['name']}|{cut}",
+        arrow_rule=arrow_rule, quiver_rule=quiver_rule, seal=weakest([arrow_rule, quiver_rule]), arrow_sep=arrow_sep, tiered=bool(table),
     )  # fmt: skip
 
 
@@ -892,6 +987,8 @@ def trio_caps(trio: tuple[str, ...], level: int, rules: Any, tables_root: Path) 
 
     profile = make_profile("HUM", trio, level, roles_for(trio, bow=None)[0], None, None, _tables(tables_root), rules)
     regen = profile.caps["regen"]
+    slot = rules_module.amplification(rules)
+    bonus = int(slot["haste"]) if slot is not None and slot["haste"] > 0 else 0  # (the haste the Amplification adds: the chip of a row an answer of the optimizer fills at the top tier says it too)
     return Caps(
         softcap=profile.effective_softcap,
         haste=int(profile.haste_cap),
@@ -902,6 +999,8 @@ def trio_caps(trio: tuple[str, ...], level: int, rules: Any, tables_root: Path) 
         nd_rank=int(profile.aa["natural_durability"]),
         pe=bool(profile.aa["physical_enhancement"]),
         haste_per_tier=_whole_step(rules.get("haste.worn_per_tier")),
+        amp_haste=bonus,
+        amp_haste_tier=int(slot["tier"]) if bonus else 0,
     )
 
 
@@ -1144,7 +1243,7 @@ def kit_rows(
                 name=item.name,
                 deity=deity_text(item.deity),
                 tier=DASH if item.tier_rule == "never" else tier_label(scenario.tier),  # (an item that cannot be upgraded has no tier to show: it stays at +0 in a kit of any tier)
-                arrival=NO_UPGRADE_ARRIVAL if item.tier_rule == "never" else arrival_label(item.arrival),
+                arrival=NO_UPGRADE_ARRIVAL if item.tier_rule == "never" else row_arrival(item.arrival, scenario.tier),
                 reach="" if item.tier_rule == "never" else reach_text(item.arrival, scenario.tier),
                 source=item.source,
                 href=item_href(item.key) if pages is not None and item.key in pages else None,
@@ -1175,7 +1274,7 @@ def totals_rows(scenario: data.Scenario, caps: Caps, book: RuleBook, haste_note:
     rows = [
         TotalsRow(
             "ac", "Sheet AC", fmt_int(t.ac), f"{fmt_int(caps.softcap)} softcap, reduced rate past it", ref("ac.softcap.past_cap_rate"),
-            cap_rules=softcap_rules, cap_seal=weakest([r for _, r in softcap_rules]),
+            cap_rules=softcap_rules, cap_seal=weakest([r for _, r in softcap_rules]), over=over_softcap_text(t.ac, caps.softcap),
         ),  # fmt: skip
         TotalsRow("hp", "Hit points", fmt_int(t.hp), none, ref("hp.pools_counted"), also=(ref("hp.natural_durability_pct"),)),
         TotalsRow("mana", "Mana", fmt_int(t.mana), none, ref("mana.pools_counted")),
@@ -1223,6 +1322,362 @@ def other_setup_lines(shard: data.Shard, scenario: data.Scenario, new: Collectio
         lines.append(f"{SETUP_LABELS[setup]}: {pair} ({fmt_signed(display_int(other.value - scenario.value))})")
         keys.append(new_keys(new, *named))
     return tuple(lines), tuple(keys)
+
+
+# ---- the weapons verdict ---------------------------------------------------------------------------------------------------------
+
+#: a gap between the best weapon setup and another that shows as less than this many tenths of a percent is no gap: they are as good as each other
+VERDICT_TIE_TENTHS = 5
+#: a weapon setup as the first words of a sentence, and in the middle of one (the page code, ``static/weapons.js``, has the same words: a test holds the two equal)
+VERDICT_LEAD = {"1h-shield": "A one-hander and shield", "2h": "A two-hander", "dw": "Dual wield", "stick": "A stat stick", "ranged": "A bow"}
+VERDICT_AHEAD = {"1h-shield": "a one-hander and shield", "2h": "a two-hander", "dw": "dual wield", "stick": "a stat stick", "ranged": "a bow"}
+#: what the verdict adds for a build that scores no weapon damage or haste (the Shield caster, the Caster tank and the Caster), and for a table that holds the precomputed answer where the visitor asked for other settings
+NO_WEAPON_SCORE = "This build scores no weapon damage or haste, so only the stats on the items count."
+PRECOMPUTED_ONLY = "This is the precomputed answer, not for your settings."
+
+
+@dataclass(frozen=True)
+class WeaponOption:
+    """One weapon setup of a build at a race and tier: its kit value (F) and the items in the places that decide what it is, the two hands and the range (an item of the shard, or None for an empty place)."""
+
+    setup: str
+    value: float
+    main: data.Item | None = None
+    off: data.Item | None = None
+    range: data.Item | None = None
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """What the page says of the weapons: the sentence, the line about the weapons shown and the keys of the items that line names (for the spoiler filter), the best setup, the setups as good as it (it first)
+    and the setup the line is about. ``best`` and ``shown`` are None where no setup has a value above zero (and the words are empty)."""
+
+    text: str
+    names: str
+    keys: tuple[str, ...]
+    best: str | None
+    tied: tuple[str, ...]
+    shown: str | None
+
+
+def weapon_options(shard: data.Shard, race: str, role: str, tier: int) -> tuple[WeaponOption, ...]:
+    """The setups of a build at a race and tier, in the page's order, each with its value and its hands and range; a setup the shard has no scenario for is left out."""
+    options = []
+    for setup in shard.setups_for(role):
+        found = shard.scenario(race, role, tier, setup)
+        if found is None:
+            continue
+        options.append(WeaponOption(setup, found.value, found.kit[20], found.kit[21], found.kit[data.SLOT_INSTANCES.index("RANGE")]))
+    return tuple(options)
+
+
+def ahead_tenths(best: float, other: float) -> int:
+    """The tenths of a percent by which ``best`` is ahead of ``other`` (both above zero): ``best / other - 1``, half up, as every figure of the page."""
+    return math.floor((best / other - 1) * 1000 + 0.5)
+
+
+def tenths_text(tenths: int) -> str:
+    """Tenths of a percent as a figure: 31 is ``3.1``."""
+    return f"{tenths // 10}.{tenths % 10}"
+
+
+def _and_list(parts: Sequence[str]) -> str:
+    return "".join(parts) if len(parts) < 2 else ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def _hands_text(main: data.Item | None, off: data.Item | None) -> str:
+    names = [item.name for item in (main, off) if item is not None]
+    return "nothing" if not names else _and_list(names)
+
+
+def weapons_verdict(
+    options: Sequence[WeaponOption], shown: str | None, default: str | None = None, *, no_melee: bool = False, exact: bool = True, not_played: Collection[str] = ()
+) -> Verdict:
+    """What the page says of the weapons of a build at a race and tier, for the setup the table shows (``shown``; a setup that is not among ``options`` is read as the page's own).
+
+    ``default`` is the setup the page opens on for the view (the data's own: ``defaults.setup``, never worked out here); the sentence names it as best. "A is x% ahead of B" is ``A / B - 1`` in percent, to a
+    tenth, for the setups below it; setups less than half a percent apart, as the figure is shown, are as good as each other. Where another setup has a higher kit value than the page's own by half a percent or more,
+    a second sentence says so, with the reason the data gives (``not_played``: the setups the build is not played with) or else that the page opens on its own. A setup whose value is not above zero is not
+    compared; with no ``default`` among the usable setups the one with the highest value is the page's. The page code (``static/weapons.js``, ``weaponsVerdict``) says the same words, and ``pipeline/tests/test_site_weapons.py`` runs both over the same cases."""
+    usable = [option for option in options if math.isfinite(option.value) and option.value > 0]
+    if not usable:
+        return Verdict("", "", (), None, (), None)
+    top = usable[0]
+    for option in usable:
+        if option.value > top.value:
+            top = option
+    best = next((option for option in usable if option.setup == default), top)
+    lower = [(option, ahead_tenths(best.value, option.value)) for option in usable if option is not best and option.value <= best.value]
+    higher = [(option, ahead_tenths(option.value, best.value)) for option in usable if option is not best and option.value > best.value]
+    near = {option.setup for option, tenths in (*lower, *higher) if tenths < VERDICT_TIE_TENTHS}
+    tied = [best, *(option for option in usable if option.setup in near)]
+    behind = sorted(((option, tenths) for option, tenths in lower if tenths >= VERDICT_TIE_TENTHS), key=lambda pair: pair[1])
+    above = sorted(((option, tenths) for option, tenths in higher if tenths >= VERDICT_TIE_TENTHS), key=lambda pair: -pair[1])
+    if len(usable) == 1:
+        text = "This build plays one weapon setup, a bow." if best.setup == "ranged" else f"This build has one weapon setup: {VERDICT_AHEAD[best.setup]}."
+    elif len(tied) == 1:
+        if not behind:
+            text = f"{VERDICT_LEAD[best.setup]} is best here."
+        else:
+            gaps_words = _and_list([f"{tenths_text(tenths)}% ahead of {VERDICT_AHEAD[option.setup]}" for option, tenths in behind])
+            text = f"{VERDICT_LEAD[best.setup]} is best here: {gaps_words} in kit value."
+    else:
+        text = f"{_and_list([(VERDICT_LEAD if at == 0 else VERDICT_AHEAD)[option.setup] for at, option in enumerate(tied)])} are as good as each other here: within half a percent in kit value."
+        lowest = min(option.value for option in tied)  # (what every one of the tied setups is at least ahead by)
+        reach = [(option, ahead_tenths(lowest, option.value)) for option, _ in behind]
+        reach = [(option, tenths) for option, tenths in reach if tenths >= VERDICT_TIE_TENTHS]  # (a setup that close to the lowest of them is no one that they are ahead of)
+        if reach:
+            words = _and_list([f"at least {tenths_text(tenths)}% ahead of {VERDICT_AHEAD[option.setup]}" for option, tenths in reach])
+            text += f" {'Both are' if len(tied) == 2 else 'All are'} {words}."
+    if above:
+        first, tenths = above[0]
+        reason = f"this build is not played with {VERDICT_AHEAD[first.setup]}" if first.setup in not_played else f"the page opens on {VERDICT_AHEAD[best.setup]}"
+        text += f" {VERDICT_LEAD[first.setup]} scores {tenths_text(tenths)}% higher in kit value, but {reason}."
+    if no_melee:
+        text += " " + NO_WEAPON_SCORE
+    current = next((option for option in usable if option.setup == shown), best)
+    hands = _hands_text(current.main, current.off)
+    lead = ""
+    if current is not top and current is not best and current not in tied and ahead_tenths(top.value, current.value) >= VERDICT_TIE_TENTHS:
+        lead = f" ({VERDICT_AHEAD[top.setup]} is {tenths_text(ahead_tenths(top.value, current.value))}% ahead)"
+    if current.setup == "ranged":
+        bow = current.range.name if current.range is not None else "no bow"
+        with_hands = "" if hands == "nothing" else f", with {hands} in the hands"
+        names = f"The bow is {bow}{with_hands}." if len(usable) == 1 else f"Showing a bow{lead}: {bow}{with_hands}."
+    else:
+        names = f"Showing {VERDICT_AHEAD[current.setup]}{lead}: {hands}."
+    if not exact:
+        names += " " + PRECOMPUTED_ONLY
+    named = [current.main, current.off, *([current.range] if current.setup == "ranged" else [])]
+    return Verdict(text, names, tuple(item.key for item in named if item is not None), best.setup, tuple(option.setup for option in tied), current.setup)
+
+
+# ---- the caps strip --------------------------------------------------------------------------------------------------------------
+
+#: what the states of the strip mean (the page code, ``static/weapons.js``, has the same words: a test holds the two equal)
+CAPS_KEY_AT = "At the cap, more haste or resistance adds nothing."
+CAPS_KEY_AC = "Armour class counts in full up to the softcap plus the armour class of a shield, and past that at a reduced rate."
+CAPS_KEY_REGEN = "A regeneration cap is on the gear alone; buffs add on top of it."
+CAPS_KEY_OPEN = "An open test is not settled."
+CAPS_UNSCORED = "Not scored in this build"
+#: the place of the off hand in a kit, where a shield is worn, and the regenerations by the name an item's stats say them in
+CAPS_OFF_HAND = 21
+CAPS_REGEN_STATS = {"hpreg": "HP regen", "manareg": "Mana regen", "endreg": "End regen"}
+CAPS_RESISTS = ("mr", "fr", "cr", "dr", "pr")
+_STATS_TEXT = re.compile(r"(^|, )(Weight \d|Damage \d|[A-Za-z][A-Za-z ]* [+−-]\d)")
+_HASTE_CHIP = re.compile(r"Haste (\d+)%")
+
+
+@dataclass(frozen=True)
+class CapRow:
+    """A row of the totals table as the strip reads it (the page code reads the same from the table's cells: ``readTotals``)."""
+
+    value: int | None
+    cap: int | None
+    shown: str
+    cap_shown: str | None
+    label: str
+    href: str | None
+    rule: str
+    open: str | None
+    worn: int = 0
+    worn_keys: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CapChip:
+    """A chip of the strip. ``state`` is under, at, over, unscored (a build that scores no haste) or plain (no state is told)."""
+
+    id: str
+    kind: str
+    label: str
+    figure: str
+    state: str
+    words: str
+    href: str | None
+    rule: str
+    open: str | None
+    worn: int | None = None
+    worn_keys: str = ""  # the keys of the new items that carry the best worn haste (the spoiler filter hides the note beside them)
+    note: str | None = None
+
+
+@dataclass(frozen=True)
+class CapsStrip:
+    chips: tuple[CapChip, ...]
+    line: str  # the folded line: "Caps: haste at, AC over, ..."
+    key: str
+    rules: str  # the rules the chips' figures follow: the ids of the rules the chips link, once each, with a space between (the list says it for its items)
+
+
+def parse_figure(text: str) -> int | None:
+    """A figure of the totals table as a number: ``1,830``, ``62%``, ``−4`` (None for text that is none)."""
+    plain = "".join(str(text).split()).replace(",", "").replace("%", "").replace(MINUS, "-")
+    return int(plain) if re.fullmatch(r"-?\d+", plain) else None
+
+
+def parse_cap(text: str) -> int | None:
+    """The cap a Cap cell says: the figure it begins with (``1,780 softcap, reduced rate past it`` is 1780, ``85%`` is 85), or None for ``no cap``."""
+    found = re.match(r"\s*(\d[\d,]*)", text)
+    return None if found is None else parse_figure(found.group(1))
+
+
+def cap_state(value: int | None, cap: int | None) -> str | None:
+    """Where a figure stands against its cap: under, at or over (None for no cap or no figure)."""
+    if value is None or cap is None:
+        return None
+    return "under" if value < cap else "at" if value == cap else "over"
+
+
+def caps_state_words(kind: str, state: str) -> str:
+    cap = "softcap" if kind == "ac" else "cap"
+    return {"under": f"Under the {cap}", "at": f"At the {cap}", "over": f"Over the {cap}"}[state]
+
+
+def parse_stats(text: str) -> dict[str, int] | None:
+    """The armour class and the regenerations of an item from the stats of its row (``STA +5, HP regen +2, Weight 3.5``); None for a text that is none (nothing, or the words that stand in for the stats)."""
+    plain = text.strip()
+    if plain != "No stats" and _STATS_TEXT.search(plain) is None:
+        return None
+
+    def amount(name: str) -> int:
+        found = re.search(rf"(?:^|, ){re.escape(name)} ([+−-]\d+)(?=,|$)", plain)
+        return 0 if found is None else int(found.group(1).replace("+", "").replace(MINUS, "-"))
+
+    return {"ac": amount("AC"), **{field_name: amount(name) for field_name, name in CAPS_REGEN_STATS.items()}}
+
+
+def kit_facts(rows: Sequence[KitRow]) -> tuple[dict[str, int] | None, int | None]:
+    """What the strip knows of the kit from its rows (``readKit``): the regenerations the items give (before their caps and any buff) and the armour class of what is in the off hand; both None where a row has no figures."""
+    gear = dict.fromkeys(CAPS_REGEN_STATS, 0)
+    off = 0
+    if not rows:
+        return None, None
+    for at, row in enumerate(rows):
+        if row.empty:
+            continue
+        stats = parse_stats(row.stats)
+        if stats is None:
+            return None, None
+        for name in gear:
+            gear[name] += stats[name]
+        if at == CAPS_OFF_HAND:
+            off = stats["ac"]
+    return gear, off
+
+
+def ac_cap(softcap: int, setup: str | None, off: int | None) -> tuple[int | None, int, int | None]:
+    """The cap the armour class is held to (``acCap``): the softcap, and with a shield in the off hand its own armour class on top. The two-hander and dual wield wear no shield and the one-hander and shield does;
+    the stat stick and the bow may. Returns the cap where the setup says it, else None, with the least the cap is and the most (None where the off hand is not known)."""
+    if setup in ("dw", "2h"):
+        return softcap, softcap, softcap
+    if setup == "1h-shield":
+        return (None, softcap, None) if off is None else (softcap + off, softcap, softcap + off)
+    return None, softcap, None if off is None else softcap + off
+
+
+def caps_table(totals: Sequence[TotalsRow], rows: Sequence[KitRow]) -> dict[str, CapRow | None]:
+    """The totals table as the strip reads it (``readTotals``), from the lines the page is made with and the rows of its kit."""
+    worn, keys = 0, []
+    for row in rows:
+        chip = _HASTE_CHIP.fullmatch(row.haste.strip()) if row.haste else None
+        if chip is None:
+            continue
+        number = int(chip.group(1))
+        if number > worn:
+            worn, keys = number, []
+        if number == worn and row.new:
+            keys.append(row.new)
+    found: dict[str, CapRow | None] = dict.fromkeys(("haste", "ac", *CAPS_RESISTS, *CAPS_REGEN_STATS))
+    for line in totals:
+        if line.field not in found:
+            continue
+        cap_text = re.match(r"\s*(\d[\d,]*%?)", line.cap)
+        found[line.field] = CapRow(
+            value=parse_figure(line.value), cap=parse_cap(line.cap), shown=line.value, cap_shown=None if cap_text is None else cap_text.group(1), label=line.label,
+            href=f"/rules/#{line.rule.id}", rule=line.rule.title, open=f"open test {line.rule.open_test}" if line.rule.open_test else None,
+            worn=worn if line.field == "haste" else 0, worn_keys=tuple(keys) if line.field == "haste" else (),
+        )  # fmt: skip
+    return found
+
+
+def caps_strip(
+    table: Mapping[str, CapRow | None], *, scores_haste: bool = True, gear: Mapping[str, int] | None = None, off: int | None = None, setup: str | None = None
+) -> CapsStrip:
+    """The strip of the caps (``capsStrip``): a chip for the haste, the armour class, the five resists (the lowest and the highest) and each regeneration, from the totals table and the kit.
+
+    The state of a regeneration is the gear's alone (the cap is on gear, and buffs add on top): where the rows do not give the gear (``gear`` None) the chip has the table's figure and the gear cap and
+    no state. The armour class is held to the softcap and a shield's own armour class (:func:`ac_cap`); where the setup does not say whether a shield is worn, a state comes only from a figure under the
+    softcap or over it with the most a shield could add, and else the chip has no state."""
+    chips: list[CapChip] = []
+
+    def usable(name: str) -> CapRow | None:
+        found = table.get(name)
+        return found if found is not None and found.cap is not None and found.value is not None else None
+
+    haste = usable("haste")
+    if haste is not None:
+        state = cap_state(haste.value, haste.cap) if scores_haste else "unscored"
+        worn = haste.worn > 0 and haste.worn != haste.value
+        chips.append(
+            CapChip("haste", "haste", "Haste", f"{haste.shown} of {haste.cap_shown}", state or "", caps_state_words("haste", state) if scores_haste and state else CAPS_UNSCORED, haste.href, haste.rule, haste.open,
+                    worn=haste.worn if worn else None, worn_keys=" ".join(haste.worn_keys) if worn else "")
+        )  # fmt: skip
+    ac = usable("ac")
+    if ac is not None:
+        cap, least, most = ac_cap(ac.cap, setup, off)
+        state = cap_state(ac.value, cap) if cap is not None else "under" if ac.value < least else "over" if most is not None and ac.value > most else None
+        if state is not None:
+            shield = f"softcap {least:,} and the shield's {cap - least:,}" if cap is not None and cap != least else None
+            chips.append(CapChip("ac", "ac", "Armour class", f"{ac.shown} of {(least if cap is None else cap):,}", state, caps_state_words("ac", state), ac.href, ac.rule, ac.open, note=shield))
+        else:
+            chips.append(CapChip("ac", "ac", "Armour class", f"{ac.shown} of {least:,}", "plain", f"Softcap {least:,}, more with a shield", ac.href, ac.rule, ac.open))
+    resists = [row for row in (table.get(name) for name in CAPS_RESISTS) if row is not None and row.cap is not None and row.value is not None]
+    if resists:
+        low = resists[0]
+        high = resists[0]
+        for row in resists:
+            if row.value < low.value:
+                low = row
+            if row.value > high.value:
+                high = row
+        state = cap_state(low.value, low.cap)
+        chips.append(CapChip("resist", "resist", "Resists", f"{low.shown} to {high.shown} of {low.cap_shown}", state, caps_state_words("resist", state), low.href, low.rule, low.open))
+    for name in CAPS_REGEN_STATS:
+        regen = usable(name)
+        if regen is None:
+            continue
+        mine = None if gear is None else gear.get(name)
+        if mine is not None:
+            state = cap_state(mine, regen.cap)
+            chips.append(CapChip(name, "regen", regen.label, f"gear {mine:,} of {regen.cap_shown}", state, caps_state_words("regen", state), regen.href, regen.rule, regen.open))
+        else:
+            chips.append(CapChip(name, "regen", regen.label, regen.shown, "plain", f"Gear cap {regen.cap_shown}", regen.href, regen.rule, regen.open))
+    by_id = {chip.id: chip for chip in chips}
+    told = lambda chip: chip.state if chip is not None and chip.state in ("under", "at", "over") else None  # noqa: E731
+    regens = [state for state in (told(by_id.get(name)) for name in CAPS_REGEN_STATS) if state is not None]
+    regen_state = None if not regens else regens[0] if all(state == regens[0] for state in regens) else "mixed"
+    haste_chip = by_id.get("haste")
+    groups = [
+        ("haste", "haste", "unscored" if haste_chip is not None and haste_chip.state == "unscored" else told(haste_chip)),
+        ("ac", "AC", told(by_id.get("ac"))),
+        ("resist", "resists", told(by_id.get("resist"))),
+        ("regen", "regen", regen_state),
+    ]
+    line = "Caps: " + ", ".join(f"{label} {'not scored' if state == 'unscored' else state}" for _, label, state in groups if state is not None)
+    kinds = {chip.kind for chip in chips}
+    key = " ".join(
+        part
+        for part in (
+            CAPS_KEY_AT if "haste" in kinds or "resist" in kinds else None,
+            CAPS_KEY_AC if "ac" in kinds else None,
+            CAPS_KEY_REGEN if "regen" in kinds else None,
+            CAPS_KEY_OPEN if any(chip.open for chip in chips) else None,
+        )
+        if part
+    )
+    rules = " ".join(dict.fromkeys(chip.href.removeprefix("/rules/#") for chip in chips if chip.href))
+    return CapsStrip(tuple(chips), line, key, rules)
 
 
 def runner_rows(view: data.RunnerUpView | None, new: Collection[str] = ()) -> tuple[RunnerRow, ...]:
@@ -1274,16 +1729,20 @@ def robust_note(robust: data.Robust) -> str:
     return f"Robustness checks cover the default race at {named} only."
 
 
+#: the longest description of a trio page: the one text of the head and of the card that a chat or a post makes of a link, which they cut off a little past this
+TRIO_DESCRIPTION_MAX = 160
+
+
 def description(scenario: data.Scenario, name: str, level: int, new: Collection[str] = ()) -> str:
-    """The description of a trio page names the items of a few places of its kit, but never a new item (the spoiler filter: the head of a page is read by a search engine, and no mark can hide it)."""
+    """The description of a trio page, which is also what a card made of a link to it says: the classes, the level, the first build and the tier of the default kit, and the items of a few places of it (the main hand,
+    the chest and the head) as many as fit in :data:`TRIO_DESCRIPTION_MAX` characters, none if not one fits. It never names a new item (the spoiler filter: the head of a page is read by a search engine and by a program
+    that makes a card, and no mark can hide it)."""
     picks = [scenario.kit[i].name for i in _DESCRIPTION_SLOTS if scenario.kit[i] is not None and not new_keys(new, scenario.kit[i])]
+    lead = f"{name}, level {level}: the best {ROLE_LABELS[scenario.role]} kit at {tier_label(scenario.tier)} in all {data.KIT_SIZE} slots"
     while True:
-        if len(picks) > 1:
-            named = ", ".join(picks[:-1]) + " and " + picks[-1]
-        else:
-            named = picks[0] if picks else "a full kit"
-        text = f"The best gear for a level {level} {name}: {named}, in all {data.KIT_SIZE} slots, for every race, role and tier."
-        if len(text) <= 240 or len(picks) <= 1:
+        named = picks[0] if len(picks) == 1 else ", ".join(picks[:-1]) + " and " + picks[-1] if picks else ""
+        text = f"{lead}, with {named}." if picks else f"{lead}."
+        if len(text) <= TRIO_DESCRIPTION_MAX or not picks:
             return text
         picks.pop()
 
@@ -1304,8 +1763,10 @@ def trio_page(
     tables_root: Path | str,
     top: int = rules_module.DEFAULT_TOP_TIER,
     new: Collection[str] = (),
+    pets: str | None = None,
+    grows: Collection[str] = (),
 ) -> TrioPage:
-    """The trio page with its default answer baked in. ``top`` is the top tier of the world of the build (:func:`trioforge.rules.top_tier`), the tier the page calls the endgame. ``remote`` is a remote build (the kit is worked out by the kit service): the one line that says where a kit is worked out says so. The answer is the view ``defaults.json`` names: its role, tier,
+    """The trio page with its default answer baked in. ``grows`` are the keys of the items of the item table whose negative stats grow with their tier (``negatives`` ``grow``): the page says so under a kit that wears one (:data:`NEGATIVES_KIT_LINE`). ``top`` is the top tier of the world of the build (:func:`trioforge.rules.top_tier`), the tier the page calls the endgame. ``remote`` is a remote build (the kit is worked out by the kit service): the one line that says where a kit is worked out says so. The answer is the view ``defaults.json`` names: its role, tier,
     evidence level (the wiki level: no item is strict in a release) and buffs, the best race there and that race's best setup. The page words no evidence level and offers no
     choice of one; the level is only the shard the page code reads (``default["ev"]``).
 
@@ -1328,7 +1789,10 @@ def trio_page(
     ``tables_root`` is the folder the races table (the starting stats and who can start the trio) is read from, laid out like the checkout (:func:`races_table`): a build gives the root of its own tables, the
     one the caps of the trio come from (``caps``: :func:`trio_caps`), and reads no race of the checkout; it is required, so that a caller that forgets it fails and does not read the checkout.
 
-    ``new`` are the keys of the new items (:func:`trioforge.site.newitems.new_items`, the keys that the item table has): every row, line and name that names or describes one carries its key, so that the spoiler filter can hide it."""
+    ``new`` are the keys of the new items (:func:`trioforge.site.newitems.new_items`, the keys that the item table has): every row, line and name that names or describes one carries its key, so that the spoiler filter can hide it.
+
+    ``pets`` is the address of the trio's Pet gear file (:func:`trioforge.site.petgear.file_address`) when the trio has a class that has a pet: the page then has the heading of the section and its trigger, a
+    closed details element that names the file, and the section itself (its words and its weapons) is drawn from the file by a chunk of code when it is opened. None for any other trio: it has none of it."""
     meta = results.meta
     if pages is not None:
         unlinked = sorted(item.key for item in data.used_items(results) if item.key not in pages)
@@ -1381,13 +1845,18 @@ def trio_page(
     # the ones the default level does not offer are hidden.
     every = {s for level in results.shards.values() for r in level.roles for s in level.setups_for(r)}
     all_setups = [s for s in data.SETUPS if s in every]
-    words = bow_words(results.bundle.document, book)
+    words = bow_words(results.bundle.document, book, tier)
     # the seals are baked in only if they were made for the view the page opens on
     summary, items, items_new = robust_lines(results.robust.labels_for(race, role, tier, setup, defaults.evidence, defaults.buffs), scenario, new)
     others, others_new = other_setup_lines(shard, scenario, new)
+    weapons = weapon_options(shard, race, role, tier)
+    said = weapons_verdict(weapons, setup, setup, no_melee=role in no_melee)
     runner_view = results.runnerups.view(race, role, tier)
     if runner_view is not None and runner_view.setup != setup:
         runner_view = None  # runner-ups are for the role's best setup only
+    rows = kit_rows(scenario, pages, vecs, defaults.why, runner_view, icons, new)
+    gear, off = kit_facts(rows)
+    caps_line = caps_strip(caps_table(totals, rows), scores_haste=role not in no_melee, gear=gear, off=off, setup=setup)
     value, gain = display_int(scenario.value), display_int(scenario.gain)
     return TrioPage(
         slug=meta.slug,
@@ -1399,6 +1868,8 @@ def trio_page(
         runner_up_name=race_names[defaults.runner_up],
         margin=fmt_signed(display_int(defaults.margin)),
         close_names=close_names,
+        close_all=bool(close) and len(close) >= sum(1 for o in race_opts if o.legal),
+        close_others=max(0, len(close) - 1),
         close_pct=close_pct,
         flips=flip_text(defaults.flips),
         flips_more=flips_more(defaults.flips),
@@ -1416,6 +1887,7 @@ def trio_page(
         ),
         buffs=tuple(BuffOption(b, BUFF_LABELS[b], BUFF_PHRASES[b], b == defaults.buffs) for b in BUFF_CHOICES),
         weight_groups=tuple(results.bundle.document["weight_groups"]["groups"]),
+        no_mana=all(float(row["weights"].get("MANA", 0)) == 0 for row in results.bundle.document["roles"].values()),
         default={"race": race, "role": role, "tier": tier, "setup": setup, "ev": defaults.evidence, "buffs": defaults.buffs},
         verdict_race=race_names[race],
         verdict_role=ROLE_LABELS[role],
@@ -1427,7 +1899,7 @@ def trio_page(
         assume_haste=haste_text(scenario.haste_assumed),
         summary_assumes=", ".join([SETUP_PHRASES[setup], *([STANCE_PHRASE] if stances[role] else []), BUFF_PHRASES[defaults.buffs]]),
         runnerups_assumes=f"{BUFF_PHRASES[defaults.buffs]}, the role's best weapon setup and the role's own weights",
-        rows=kit_rows(scenario, pages, vecs, defaults.why, runner_view, icons, new),
+        rows=rows,
         value=fmt_int(value),
         gain=fmt_signed(gain),
         totals=totals,
@@ -1438,7 +1910,7 @@ def trio_page(
         w_range=_range_name(scenario),
         bow_note=BOW_NOTE if words is None else BOW_NOTE_SHOT,
         bow_words=words,
-        bow_attrs=words is not None and "ranged" in every and setup != "ranged",
+        bow_attrs=words is not None and "ranged" in every and (setup != "ranged" or words.tiered),
         weapons_rule=rule_ref(book, "weapons.damage_weight"),
         bow_rule=rule_ref(book, "weapons.ranged_factor"),
         roles_rule=rule_ref(book, "roles.templates"),
@@ -1467,6 +1939,8 @@ def trio_page(
         race_intro=intro,
         race_more=more,
         haste_per_tier=caps.haste_per_tier,
+        amp_haste=caps.amp_haste,
+        amp_haste_tier=caps.amp_haste_tier,
         stance_note=stance_note,
         stance_note_bow=stance_note_bow,
         stance_rules=(rule_ref(book, "stance.berserker"),) if stance_note else (),
@@ -1479,6 +1953,8 @@ def trio_page(
         naked_rule=naked if cards else None,
         reinc=reincarnation_box(),
         role_note=role_note(role, shard.roles, no_melee),
+        negatives=tuple(sorted(grows)),
+        negatives_baked=negatives_places(scenario, grows),
         piercing=piercing_places(scenario, piercer) if piercer is not None and "ROG" in meta.trio else None,
         stab=(STAB_HINT_REMOTE if remote else STAB_HINT) if "ROG" in meta.trio else None,
         stab_nomain=" ".join(weapons_module.TWO_HANDER_MAIN_SETUPS) if "ROG" in meta.trio else "",
@@ -1487,6 +1963,12 @@ def trio_page(
         w_range_new=new_keys(new, scenario.kit[data.SLOT_INSTANCES.index("RANGE")]),
         w_others_new=others_new,
         robust_new=items_new,
+        pets=pets,
+        verdict=said.text,
+        verdict_names=said.names,
+        verdict_new=" ".join(key for key in said.keys if key in new),
+        verdict_switch=tuple((code, SETUP_PHRASES[code]) for code in shard.setups_for(role) if code != setup),
+        caps=caps_line if caps_line.chips else None,
     )
 
 
@@ -1569,9 +2051,49 @@ class WeaponTable:
 
 
 @dataclass(frozen=True)
+class Part:
+    """A piece of a line of sources: some words and, when the zone or creature they name has a page, its address."""
+
+    text: str
+    href: str | None = None
+
+
+@dataclass(frozen=True)
 class SourceLine:
+    """A line of the sources of an item: its ``label`` and its words. ``parts`` is the same words in pieces, those that name a zone or a creature with their address; a line without them is its ``text``."""
+
     label: str
     text: str
+    parts: tuple[Part, ...] = ()
+
+
+@dataclass(frozen=True)
+class EffectLine:
+    """An effect an item has: what kind it is (as the page says it), its name and what the catalog adds in brackets (a casting time, a level)."""
+
+    kind: str
+    name: str
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class UseTable:
+    """The kits that wear an item, or have it as a runner-up, by build (a row) and tier (a column)."""
+
+    caption: str
+    tiers: tuple[str, ...]
+    rows: tuple[TierRow, ...]
+
+
+@dataclass(frozen=True)
+class ItemUse:
+    """What the published best kits say of an item (:mod:`trioforge.site.reverse`): the sentence at the top of its page, the two tables under it (None where no kit has the item) and the address of the file that
+    has the trios, which the page fetches when the visitor opens the detail (None for an item no kit names)."""
+
+    verdict: str
+    worn: UseTable | None = None
+    runner: UseTable | None = None
+    data: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1613,7 +2135,11 @@ class ItemPage:
     origin_href: str | None = None
     new: bool = False  # whether the item is a new item (the spoiler filter hides its name, stats, sources and credits on this page until the visitor shows them)
     no_upgrade: str | None = None  # the sentence of an item that cannot be upgraded (the page then has the +0 column only), else None
+    negatives_note: str | None = None  # the note of an item whose negative stats grow with its tier (:data:`NEGATIVES_GROW_NOTE`), else None
     no_upgrade_why: str | None = None  # and who says so (:data:`NO_UPGRADE_WHY`), when the catalog says; None for an item that can be upgraded and for one whose source is not known
+    use: ItemUse | None = None  # what the published best kits say of it (None for a build that has no kits to say it from, as a page made by hand)
+    effects: tuple[EffectLine, ...] = ()
+    release: str = ""  # the data release the page was made for, which the files its script reads are held to
 
 
 def default_kit_keys(results: data.TrioResults) -> frozenset[str]:
@@ -1783,6 +2309,193 @@ def has_wiki_page(record: Mapping[str, Any]) -> bool:
     return record.get("id") is not None
 
 
+#: how many creatures of one zone, and how many vendors of one zone, a line of the sources of an item names before it says how many more there are (the page of the zone has them all)
+CREATURES_SHOWN = 6
+VENDORS_SHOWN = 5
+UPGRADE_HREF = "/#picker"
+EFFECT_KINDS = {"click": "Click", "proc": "Proc", "focus": "Focus", "worn": "Worn", "other": "Other"}
+_EFFECT_PREFIX = re.compile(r"^(?:[A-Za-z]+ )?Effect:\s*")
+
+
+def _comma(items: Sequence[Sequence[Part]], last: str | None = None) -> list[Part]:
+    """Lists of parts joined with commas (and ``last`` before the final one when it is given)."""
+    parts: list[Part] = []
+    for number, item in enumerate(items):
+        if number:
+            parts.append(Part(f" {last} " if last and number == len(items) - 1 else ", "))
+        parts.extend(item)
+    return parts
+
+
+def _line(label: str, parts: Sequence[Part]) -> SourceLine:
+    return SourceLine(label, "".join(part.text for part in parts), tuple(parts))
+
+
+def _zone_part(name: str, table: zones.ZoneTable | None) -> Part:
+    return Part(name, table.link(name) if table is not None else None)
+
+
+def _more(count: int, href: str | None) -> list[Part]:
+    return [Part(f"{fmt_int(count)} more", href)]
+
+
+def linked_sources(lines: Sequence[SourceLine], table: zones.ZoneTable | None, source: Mapping[str, Any] | None) -> tuple[SourceLine, ...]:
+    """The lines of the summary of the item table (:func:`_sources`) with each zone named in them linked to its page, where it has one. The words are the same."""
+    if not lines or table is None or not source:
+        return tuple(lines)
+    found = []
+    for line in lines:
+        names = {"Drops in": source.get("drops"), "Vendors in": source.get("sold"), "Foraged in": source.get("forage")}.get(line.label)
+        if not names:
+            found.append(line)
+            continue
+        parts: list[Part] = []
+        rest = line.text
+        for name in names:  # (the text says the zones in this order, each followed by its creatures in brackets when it has any)
+            at = rest.find(name)
+            if at < 0:
+                parts = []
+                break
+            parts.extend([Part(rest[:at]), _zone_part(name, table)])
+            rest = rest[at + len(name):]
+        found.append(_line(line.label, [*parts, Part(rest)]) if parts else line)
+    return tuple(found)
+
+
+def full_sources(sources: zones.Sources, table: zones.ZoneTable | None) -> tuple[SourceLine, ...]:
+    """Every place an item comes from, one line for each kind (a drop, a quest, a vendor, a recipe, foraging) in the order the page always gave them, with the zone of each place and each creature that has a
+    place on a page of the site linked to it. A zone is named by all its creatures up to :data:`CREATURES_SHOWN` (then how many more, linking to the zone), a zone with vendors by up to
+    :data:`VENDORS_SHOWN` of them. A summary of the item table (``sources.full`` is false) has only what it keeps: the zones, and how many more the table had no room for."""
+    lines: list[SourceLine] = []
+    more = sources.more
+    if sources.drops:
+        named = [dataclasses.replace(place, creatures=(), various=False) for place in sources.drops] if not sources.full else sources.drops  # (a summary of the item table says the zones alone, as the page always did)
+        brackets = any(place.creatures or place.various for place in named)
+        entries: list[list[Part]] = []
+        for place in named:
+            entry = [_zone_part(place.zone, table)]
+            if place.creatures:
+                shown = place.creatures[:CREATURES_SHOWN]
+                overflow = len(place.creatures) > len(shown)
+                names = [[Part(name, table.creature_link(place.zone, name) if table is not None else None)] for name in shown]
+                if overflow:
+                    names.append(_more(len(place.creatures) - len(shown), table.link(place.zone) if table is not None else None))
+                entry += [Part(" (")] + _comma(names, "and" if overflow else None) + [Part(", and others)" if place.various and not overflow else ")")]
+            elif place.various:
+                entry.append(Part(" (various)"))
+            entries.append(entry)
+        parts = _join_entries(entries, "; " if brackets else ", ")
+        if more.get("drops"):
+            parts += [Part(f" and {fmt_int(more['drops'])} more")]
+        lines.append(_line("Drops in", parts))
+    if sources.quests:
+        entries = []
+        for quest in sources.quests:
+            entry = [Part(quest.shown)]
+            where: list[Part] = []
+            if quest.giver:
+                where.append(Part(f"given by {quest.giver}"))
+            if quest.zone:
+                where += [Part(" in " if quest.giver else "starts in "), _zone_part(quest.zone, table)]
+            if where:
+                entry += [Part(" (")] + where + [Part(")")]
+            entries.append(entry)
+        parts = _join_entries(entries, "; " if any(len(entry) > 1 for entry in entries) else ", ")
+        if more.get("quests"):
+            parts += [Part(f" and {fmt_int(more['quests'])} more")]
+        lines.append(_line("Quests", parts))
+    if sources.vendors:
+        by_zone: dict[str | None, list[str]] = {}
+        for vendor in sources.vendors:
+            names = by_zone.setdefault(vendor.zone, [])
+            if vendor.npc and vendor.npc not in names:
+                names.append(vendor.npc)
+        entries = []
+        for zone, npcs in by_zone.items():
+            entry = [_zone_part(zone, table)] if zone else [Part("a zone the catalog does not name")]
+            if npcs:
+                shown = npcs[:VENDORS_SHOWN]
+                names = [[Part(name)] for name in shown]
+                if len(npcs) > len(shown):
+                    names.append(_more(len(npcs) - len(shown), table.link(zone) if table is not None and zone else None))
+                entry += [Part(": ")] + _comma(names, "and" if len(npcs) > len(shown) else None)
+            entries.append(entry)
+        parts = _join_entries(entries, "; " if any(len(entry) > 1 for entry in entries) else ", ")
+        if more.get("sold"):
+            parts += [Part(f" and {fmt_int(more['sold'])} more")]
+        lines.append(_line("Vendors in", parts))
+    if sources.recipes:
+        if sources.full:
+            entries = []
+            for recipe in sources.recipes:
+                words = recipe.container or "a recipe"
+                entries.append([Part(words + (": " + ", ".join(recipe.ingredients) if recipe.ingredients else ""))])
+            lines.append(_line("Crafted", _join_entries(entries, "; ")))
+        else:
+            count = len(sources.recipes)
+            lines.append(SourceLine("Crafted", f"{fmt_int(count)} recipe{'' if count == 1 else 's'}"))
+    if sources.foraged:
+        parts = _comma([[_zone_part(zone, table)] for zone in sources.foraged])
+        if more.get("forage"):
+            parts += [Part(f" and {fmt_int(more['forage'])} more")]
+        lines.append(_line("Foraged in", parts))
+    return tuple(lines)
+
+
+def _join_entries(entries: Sequence[Sequence[Part]], separator: str) -> list[Part]:
+    parts: list[Part] = []
+    for number, entry in enumerate(entries):
+        if number:
+            parts.append(Part(separator))
+        parts.extend(entry)
+    return parts
+
+
+def effect_lines(effects: Sequence[Mapping[str, Any]] | None) -> tuple[EffectLine, ...]:
+    """The effects an item has, as the catalog lists them: the kind (click, proc, focus, worn), the name and what the wiki's own words say after the name in brackets (a click that works from a bag, a casting time, a
+    level). The same effect that the wiki says twice (a proc named both a combat and a proc effect) is said once."""
+    found: dict[tuple[str, str, str], EffectLine] = {}
+    for effect in effects or ():
+        kind, name = str(effect.get("kind", "other")), str(effect.get("name") or "").strip()
+        if not name:
+            continue
+        raw = _EFFECT_PREFIX.sub("", str(effect.get("raw") or ""), count=1)
+        detail = raw[len(name):].strip() if raw.startswith(name) else ""
+        line = EffectLine(EFFECT_KINDS.get(kind, EFFECT_KINDS["other"]), name, detail)
+        found.setdefault((line.kind, line.name, line.detail), line)
+    return tuple(found.values())
+
+
+def _use_table(use: reverse.Use, index: reverse.KitIndex, worn: bool, caption: str) -> UseTable | None:
+    cells = use.worn if worn else use.runner
+    if not cells:
+        return None
+    rows = []
+    for role in index.roles:
+        figures = [len(cells.get((role, tier), ())) for tier in index.tiers]
+        if any(figures):
+            rows.append(TierRow(role, ROLE_LABELS.get(role, role), tuple(fmt_int(figure) for figure in figures)))
+    return UseTable(caption, tuple(tier_label(tier) for tier in index.tiers), tuple(rows))
+
+
+def item_use(key: str, index: reverse.KitIndex) -> ItemUse:
+    """What the published best kits say of an item (the sentence and the two tables, from :mod:`trioforge.site.reverse`), with the address of the file of its trios when some kit names it."""
+    use = index.of(key)
+    verdict = reverse.verdict(use, index, ROLE_LABELS)
+    named = bool(use.worn or use.runner)
+    return ItemUse(
+        verdict,
+        _use_table(use, index, True, "Number of kits that wear it, by build and tier"),
+        _use_table(use, index, False, "Number of kits that have it as a runner-up and do not wear it, by build and tier"),
+        "/data/" + reverse.ITEM_USE_NAME.format(key=key) if named else None,
+    )
+
+
+def item_title(name: str) -> str:
+    """The title of the page of an item of this name (two items of one name are told apart by their keys: the build adds the key to the title of each)."""
+    return f"{name}{TITLE_SUFFIX}"
+
+
 def item_page(
     record: Mapping[str, Any],
     *,
@@ -1796,10 +2509,17 @@ def item_page(
     mobs: Mapping[str, Sequence[str]] | None = None,
     new: bool = False,
     no_upgrade: str | None = None,
+    sources: zones.Sources | None = None,
+    table: zones.ZoneTable | None = None,
+    use: ItemUse | None = None,
+    effects: Sequence[Mapping[str, Any]] | None = None,
+    release: str = "",
 ) -> ItemPage:
     """The page of one item, from its record in the item table of the results (``defaults`` is the table's own; ``rules`` the rules object ``at_tier`` reads, ``book`` the rules as the
     pages show them). ``wiki`` is the title and the revision of the wiki page the item was read from, ``wearers`` the ``(slug, name)`` of every trio whose default answer wears it. ``mobs`` is what the catalog says of the creatures that drop it, by zone (:func:`_sources`; none for a build without the catalog: the page then names the zones alone). ``new`` says that the item is a new item. ``no_upgrade`` is the source the catalog gives for the tier rule ``never`` (``no_upgrade_source``: a key of :data:`NO_UPGRADE_WHY`), for an item that has it: the page of an item that cannot be
-    upgraded has the +0 column only, and says so in a sentence and who says so; a source for an item whose record does not say ``never`` is a ``ValueError``.
+    upgraded has the +0 column only, and says so in a sentence and who says so; a source for an item whose record does not say ``never`` is a ``ValueError``. ``sources`` is every place the item comes from (:func:`trioforge.site.zones.sources_of`) and ``table`` the zones that have a page (:func:`trioforge.site.zones.build_zones`):
+    the lines of the sources then say every zone, creature, vendor, quest and recipe, with the zones and creatures linked (:func:`full_sources`); without ``sources`` they are the summary of the item table, its zones linked.
+    ``use`` is what the published best kits say of the item (:func:`item_use`), ``effects`` the effects the catalog lists for it (:func:`effect_lines`) and ``release`` the data release of the page.
 
     The page credits the wiki page it was read from, and an item that has no wiki page (:func:`has_wiki_page`) has none to credit: ``wiki`` is None for it, and its page has no credit. The two
     go together, and a record and a ``wiki`` that do not are a ``ValueError`` that names the item: an item from the wiki must not lose its credit, and a credit must not name a page that is not there.
@@ -1831,14 +2551,14 @@ def item_page(
     return ItemPage(
         key=key,
         name=name,
-        title=f"{name}{TITLE_SUFFIX}",
+        title=item_title(name),
         description=_description(name, None if fixed else tiers[-1]),
         facts=_facts(record, original, vecs[0]),
         tiers=tuple(tier_label(tier) for tier in tiers),
         rows=rows,
         rules=() if fixed else _rules_of(rows, book, any(_amplified_stats(vec) for vec in vecs)),
         weapon=_weapon(vecs, book, rules_module.listed_bonus_counts(rules), not fixed),
-        sources=_sources(record.get("source"), mobs),
+        sources=full_sources(sources, table) if sources is not None else linked_sources(_sources(record.get("source"), mobs), table, record.get("source")),
         notes=_notes(key, record["evidence"].get("codes", ())),
         best_for=tuple(TrioLink(slug, trio) for slug, trio in ordered[:BEST_FOR_MAX]),
         best_more=max(0, len(ordered) - BEST_FOR_MAX),
@@ -1850,5 +2570,9 @@ def item_page(
         origin_href=None if origin is None else eqlt_item_url(origin),
         new=new,
         no_upgrade=NO_UPGRADE_SENTENCE if fixed else None,
+        negatives_note=NEGATIVES_GROW_NOTE if record.get("negatives") == "grow" and not fixed else None,  # (an item that cannot be upgraded stays at +0: nothing grows)
         no_upgrade_why=NO_UPGRADE_WHY.get(no_upgrade) if fixed and no_upgrade is not None else None,
+        use=use,
+        effects=effect_lines(effects),
+        release=release,
     )

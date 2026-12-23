@@ -35,7 +35,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: python -m pip install --require-hashes -r requirements.lock
       # TRIOFORGE_REQUIRE_NODE turns the skip of a test that needs Node into a failure, so a runner without it cannot go green by skipping them. The browser tests do not run here.
-      - run: python -m pytest --shard "$SHARD"
+      - run: python -m pytest pipeline/tests --shard "$SHARD"
         env:
           TRIOFORGE_REQUIRE_NODE: "1"
           SHARD: ${{ matrix.shard }}

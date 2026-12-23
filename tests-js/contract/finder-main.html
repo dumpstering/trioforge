@@ -1,0 +1,71 @@
+<main id="main" tabindex="-1" class="wrap finder" data-page="trios" data-file="/data/trios.json">
+<h1>Find a trio</h1>
+<span class="art art-yule-ogre-a" aria-hidden="true"></span><span class="art art-yule-ogre-b" aria-hidden="true"></span><span class="art art-yule-ogre-a-bust" aria-hidden="true"></span><span class="art art-yule-ogre-b-bust" aria-hidden="true"></span><p class="lead">Which three classes should you play? Choose what you want a trio to do and see which of the 4 trios do it. A trio is one character, so it gets the best of its three classes for each thing, and numbers are never added together.</p>
+<div id="finder-form" class="finder-form" role="search" aria-labelledby="finder-h">
+<h2 id="finder-h" class="sr-only">Choose what the trio must do</h2>
+<fieldset id="finder-need" class="control chips">
+<legend>What the trio does</legend>
+<span class="chip"><input type="checkbox" id="need-heal-500" value="heal-500" disabled><label for="need-heal-500"><span>Heals other players for 500 or more <span class="count">(4 trios)</span></span></label></span>
+<span class="chip"><input type="checkbox" id="need-haste-40" value="haste-40" disabled><label for="need-haste-40"><span>Haste for other players, 40 percent or more <span class="count">(2 trios)</span></span></label></span>
+<span class="chip"><input type="checkbox" id="need-slow-60" value="slow-60" disabled><label for="need-slow-60"><span>Slows enemies by 60 percent or more <span class="count">(2 trios)</span></span></label></span>
+<span class="chip"><input type="checkbox" id="need-mez" value="mez" disabled><label for="need-mez"><span>Mesmerises enemies <span class="count">(2 trios)</span></span></label></span>
+<span class="chip"><input type="checkbox" id="need-rez-90" value="rez-90" disabled><label for="need-rez-90"><span>Resurrects with 90 percent experience or more <span class="count">(1 trio)</span></span></label></span>
+<span class="chip"><input type="checkbox" id="need-port-evac" value="port-evac" disabled><label for="need-port-evac"><span>Teleports and evacuates the group <span class="count">(0 trios)</span></span></label></span>
+<span class="chip"><input type="checkbox" id="need-feign" value="feign" disabled><label for="need-feign"><span>Feigns death <span class="count">(3 trios)</span></span></label></span>
+<span class="chip"><input type="checkbox" id="need-pet" value="pet" disabled><label for="need-pet"><span>Calls a pet <span class="count">(3 trios)</span></span></label></span>
+<span class="chip"><input type="checkbox" id="need-taunt" value="taunt" disabled><label for="need-taunt"><span>Taunts <span class="count">(4 trios)</span></span></label></span>
+<span class="chip"><input type="checkbox" id="need-dw-da" value="dw-da" disabled><label for="need-dw-da"><span>Dual wields and attacks twice <span class="count">(2 trios)</span></span></label></span>
+<span class="chip"><input type="checkbox" id="need-tracking" value="tracking" disabled><label for="need-tracking"><span>Has tracking <span class="count">(0 trios)</span></span></label></span>
+<span class="chip"><input type="checkbox" id="need-snare" value="snare" disabled><label for="need-snare"><span>Snares enemies <span class="count">(3 trios)</span></span></label></span>
+<span class="chip"><input type="checkbox" id="need-cures" value="cures" disabled><label for="need-cures"><span>Cures poison and disease <span class="count">(4 trios)</span></span></label></span>
+<span class="chip"><input type="checkbox" id="need-backstab" value="backstab" disabled><label for="need-backstab"><span>Backstabs <span class="count">(0 trios)</span></span></label></span>
+<span class="chip"><input type="checkbox" id="need-mana-others" value="mana-others" disabled><label for="need-mana-others"><span>Gives other players mana back <span class="count">(1 trio)</span></span></label></span>
+</fieldset>
+<p id="finder-count-note" class="note">The number after each question is how many trios do it on their own.</p>
+<fieldset id="finder-has" class="control chips">
+<legend>Classes in the trio</legend>
+<span class="chip"><input type="checkbox" id="has-WAR" value="WAR" disabled><label for="has-WAR">Warrior<span class="mark" aria-hidden="true">*</span><span class="sr-only"> (not yet double-checked)</span></label></span>
+<span class="chip"><input type="checkbox" id="has-CLR" value="CLR" disabled><label for="has-CLR">Cleric</label></span>
+<span class="chip"><input type="checkbox" id="has-PAL" value="PAL" disabled><label for="has-PAL">Paladin<span class="mark" aria-hidden="true">*</span><span class="sr-only"> (not yet double-checked)</span></label></span>
+<span class="chip"><input type="checkbox" id="has-RNG" value="RNG" disabled><label for="has-RNG">Ranger<span class="mark" aria-hidden="true">*</span><span class="sr-only"> (not yet double-checked)</span></label></span>
+<span class="chip"><input type="checkbox" id="has-SHD" value="SHD" disabled><label for="has-SHD">Shadow Knight</label></span>
+<span class="chip"><input type="checkbox" id="has-DRU" value="DRU" disabled><label for="has-DRU">Druid<span class="mark" aria-hidden="true">*</span><span class="sr-only"> (not yet double-checked)</span></label></span>
+<span class="chip"><input type="checkbox" id="has-MNK" value="MNK" disabled><label for="has-MNK">Monk<span class="mark" aria-hidden="true">*</span><span class="sr-only"> (not yet double-checked)</span></label></span>
+<span class="chip"><input type="checkbox" id="has-BRD" value="BRD" disabled><label for="has-BRD">Bard</label></span>
+<span class="chip"><input type="checkbox" id="has-ROG" value="ROG" disabled><label for="has-ROG">Rogue<span class="mark" aria-hidden="true">*</span><span class="sr-only"> (not yet double-checked)</span></label></span>
+<span class="chip"><input type="checkbox" id="has-SHM" value="SHM" disabled><label for="has-SHM">Shaman<span class="mark" aria-hidden="true">*</span><span class="sr-only"> (not yet double-checked)</span></label></span>
+<span class="chip"><input type="checkbox" id="has-NEC" value="NEC" disabled><label for="has-NEC">Necromancer<span class="mark" aria-hidden="true">*</span><span class="sr-only"> (not yet double-checked)</span></label></span>
+<span class="chip"><input type="checkbox" id="has-WIZ" value="WIZ" disabled><label for="has-WIZ">Wizard<span class="mark" aria-hidden="true">*</span><span class="sr-only"> (not yet double-checked)</span></label></span>
+<span class="chip"><input type="checkbox" id="has-MAG" value="MAG" disabled><label for="has-MAG">Magician<span class="mark" aria-hidden="true">*</span><span class="sr-only"> (not yet double-checked)</span></label></span>
+<span class="chip"><input type="checkbox" id="has-ENC" value="ENC" disabled><label for="has-ENC">Enchanter</label></span>
+<span class="chip"><input type="checkbox" id="has-BST" value="BST" disabled><label for="has-BST">Beastlord<span class="mark" aria-hidden="true">*</span><span class="sr-only"> (not yet double-checked)</span></label></span>
+<span class="chip"><input type="checkbox" id="has-BER" value="BER" disabled><label for="has-BER">Berserker<span class="mark" aria-hidden="true">*</span><span class="sr-only"> (not yet double-checked)</span></label></span>
+</fieldset>
+<p id="finder-mark" class="note"><span aria-hidden="true">*</span> means not yet double-checked: what the game's files say of the class has not been compared with the wiki's page for it.</p>
+<div class="control">
+<label for="finder-sort">Sort by</label>
+<select id="finder-sort" name="sort" aria-describedby="finder-sort-note" disabled>
+<option value="name">Name</option>
+<option value="tank-hp">Hit points of the best Tank kit at +11</option>
+<option value="tank-ac">Armour class of the best Tank kit at +11</option>
+<option value="melee-atk">Attack of the best Melee damage kit at +11</option>
+<option value="caster-mana">Mana of the best Caster kit at +11</option>
+</select>
+</div>
+<p id="finder-sort-note" class="note">Gear totals add up the published kits of a trio and are not a ranking of how strong a trio is.</p>
+<p><button type="button" id="finder-clear" class="btn-quiet" disabled>Clear the filters</button></p>
+</div>
+<noscript><p class="note">The filters need JavaScript. The list below has every trio.</p></noscript>
+<p id="finder-status" role="status" aria-live="polite">4 trios</p>
+<ul id="finder-list" class="finder-list">
+<li><a href="/trio/pal-mnk-ber/">Paladin / Monk / Berserker</a></li>
+<li><a href="/trio/pal-shd-nec/">Paladin / Shadow Knight / Necromancer</a></li>
+<li><a href="/trio/pal-shd-shm/">Paladin / Shadow Knight / Shaman</a></li>
+<li><a href="/trio/war-clr-enc/">Warrior / Cleric / Enchanter</a></li>
+</ul>
+<section id="finder-method" aria-labelledby="finder-method-h">
+<h2 id="finder-method-h">Where this comes from</h2>
+<p>Every fact here is read from the game's own spell and skill data at level 55. A spell counts when its class learns it at level 50 or below; spells learned from 51 to 55 are left out until their sources are confirmed, so a trio is never said to lack something that a class only gets then. A class marked * is not yet double-checked: the classes that have been compared with the wiki's pages are Bard, Cleric, Enchanter and Shadow Knight. To report a mistake, use "Report a problem with this page" at the foot of the page, or see the <a href="/about/">About page</a> for how to reach us.</p>
+<p class="note"><span class="seal seal-client"><svg aria-hidden="true"><use href="#i-client"></use></svg>Client file</span> <a href="/rules/#seals-h">What the seals mean</a></p>
+</section>
+</main>

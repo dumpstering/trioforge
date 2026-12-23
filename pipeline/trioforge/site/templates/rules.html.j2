@@ -3,6 +3,7 @@
 {% block main %}
 <main id="main" tabindex="-1" class="wrap prose" data-page="rules">
 <h1>Rules and confidence seals</h1>
+{{ ogres() -}}
 <p class="lead">Every number the planner uses is a rule: a value, a seal that says how far to trust it, a source and a date. Rules version {{ book.version }}.</p>
 <p id="game-client-note">Some rules now come from the game client's own calculations: they say so in their sources, and their seal is measured.</p>
 <section aria-labelledby="seals-h">
@@ -58,5 +59,54 @@
 {% endfor %}
 </section>
 {% endfor %}
+{% if pet_rules %}
+<section id="pets-rules" aria-labelledby="pets-rules-h">
+<h2 id="pets-rules-h">Pet gear</h2>
+<p>What the Pet gear section of a trio page says, and how sure each part is. They are kept in a file of their own, and nothing in a kit is worked out from them. A fact that is not settled is marked open: the page says so and never shows it as fact.</p>
+{% for fact in pet_rules %}
+<article class="rule" id="{{ fact.id }}">
+<h3>{{ fact.title }}</h3>
+<p class="rule-meta">{{ seal(fact.seal, "i-" ~ fact.seal, fact.seal_label) }} &middot; <code>{{ fact.id }}</code> &middot; {{ fact.date }}{% if fact.open %} &middot; <strong>Open: not settled</strong>{% endif %}</p>
+<p>Value: <code>{{ fact.value }}</code> <span class="muted">({{ fact.unit }})</span></p>
+{% if fact.notes %}
+<p>{{ fact.notes }}</p>
+{% endif %}
+<p class="muted">Sources</p>
+<ul>
+{% for source in fact.sources %}
+<li>{% if source.href %}<a href="{{ source.href }}" rel="noopener noreferrer">{{ source.text }}</a>{% else %}{{ source.text }}{% endif %}</li>
+{% endfor %}
+</ul>
+</article>
+{% endfor %}
+</section>
+{% endif %}
+<section aria-labelledby="presets-h" id="presets">
+<h2 id="presets-h">Kit presets</h2>
+<p class="rule-meta">{{ seal(presets.seal, "i-" ~ presets.seal, "Model") }} &middot; {{ presets.source }} &middot; {{ presets.version }}</p>
+{% for note in presets.notes %}
+<p>{{ note }}</p>
+{% endfor %}
+{% for row in preset_rows %}
+<article class="preset" id="preset-{{ row.id }}">
+<h3>{{ row.label }}</h3>
+<p>{{ row.says }}</p>
+<ul>
+{% for build, moved in row.builds %}
+<li><strong>{{ build }}</strong>: {{ moved }}</li>
+{% endfor %}
+</ul>
+</article>
+{% endfor %}
+{% if presets.left_out %}
+<h3>Tried and left out</h3>
+{% for left in presets.left_out %}
+<article class="preset" id="preset-{{ left.id }}">
+<h4>{{ left.label }}</h4>
+<p>{{ left.says }} {{ left.why }}</p>
+</article>
+{% endfor %}
+{% endif %}
+</section>
 </main>
 {% endblock %}

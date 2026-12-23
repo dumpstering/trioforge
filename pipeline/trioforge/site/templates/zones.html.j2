@@ -1,0 +1,40 @@
+{% extends "base.html.j2" %}
+{% from "base.html.j2" import new_mark with context %}
+{#- The index of the zone pages: where the items of the best kits come from first, then the raid zones and all the others. The page needs no script. A zone that only new items come from is marked for the spoiler filter (its row, with
+its name and its counts, is out of the page while the filter is on, and a placeholder with a Show button stands in its place). -#}
+{% macro zone_list(list, raid_mark) -%}
+<ul class="zone-list plain">
+{% for zone in list %}
+<li{{ new_mark(zone.hidden) }}><a href="{{ zone.href }}">{{ zone.name }}</a><span class="meta">{{ "{:,}".format(zone.total) }} item{{ "" if zone.total == 1 else "s" }}{% if zone.kit_items %} &middot; {{ "{:,}".format(zone.kit_items) }} in a published best kit{% endif %}</span>{% if raid_mark and zone.raid %}<span class="mark">Raid</span>{% endif %}{% for group in zone.new %}<span class="mark">New with {{ group }}</span>{% endfor %}</li>
+{% endfor %}
+</ul>
+{%- endmacro %}
+{% block main %}
+<main id="main" tabindex="-1" class="wrap zones" data-page="zones">
+<h1>Zones</h1>
+{{ ogres() -}}
+<p class="lead">Every zone that gives, sells or starts the quest for an item that has a page here, with what it gives and which of those items published best kits wear.</p>
+{% if page.top %}
+<section id="top-zones" aria-labelledby="top-zones-h">
+<h2 id="top-zones-h">Where the best kits come from</h2>
+<p class="note">The zones with the most items that some published best kit wears.</p>
+{{ zone_list(page.top, true) }}
+</section>
+{% endif %}
+{% if page.raid %}
+<section id="raid-zones" aria-labelledby="raid-zones-h">
+<h2 id="raid-zones-h">Raid zones</h2>
+<p class="note">Zones that need a raid or a hard group, as <a href="/rules/#{{ raid_rule.id }}">the rules</a> say them.</p>
+{{ zone_list(page.raid, false) }}
+</section>
+{% endif %}
+<section id="other-zones" aria-labelledby="other-zones-h">
+<h2 id="other-zones-h">All other zones</h2>
+{% if page.other %}
+{{ zone_list(page.other, false) }}
+{% else %}
+<p id="zones-none">There are no other zones.</p>
+{% endif %}
+</section>
+</main>
+{% endblock %}

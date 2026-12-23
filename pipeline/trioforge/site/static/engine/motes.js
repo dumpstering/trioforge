@@ -11,7 +11,8 @@
 // highest rate (of equal rates the shorter run, then the place that comes first in the kit's order) and applies the whole of it: one line of the list, k motes spent. With a limit of motes a run
 // longer than the motes left is not eligible. The order ends when every item is at +10 ("top": an empty kit ends so too), when the motes asked for are spent or no eligible run fits in what is
 // left ("motes", with `nextRun` the fewest motes of the runs left, the shortest, or null when the limit was reached), or when no item has a run ("no-gain": nothing that is left gains anything, at any
-// length). It is greedy: the best run after the runs before it, not a proven best plan.
+// length: a stat past its cap, a haste that cannot pass the best worn one, an item whose negative stats grow with its tier (the catalog's `negatives`) and whose raise would cost value). A raise of such an item
+// can lower the kit's value, so that "a run has a gain above nothing" is not always met by a one-tier raise: a raise that costs is never a step. It is greedy: the best run after the runs before it, not a proven best plan.
 //
 // An item that cannot be upgraded (the tier rule `never`: its vector has `no_upgrade`, as ItemVec does) is never offered a step, whatever tier the kit is at, and is not counted in `left()`, as `mote_order` of
 // motes.py has it.

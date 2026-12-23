@@ -86,7 +86,7 @@ def catalogs(tmp_path_factory):
             path = folder / f"{prefix}{name}.json"
             path.write_text(json.dumps(document), encoding="utf-8")
             made[prefix + name] = SimpleNamespace(document=document, path=path, weapons=[item for item in document["items"] if item.get("weapon")])
-    assert len(made["clean"].weapons) == 1705 and sum(1 for item in made["clean"].weapons if item["weapon"].get("bonus")) == 91  # (the real catalog: 91 list a bonus, the rest list none)
+    assert len(made["clean"].weapons) == 1714 and sum(1 for item in made["clean"].weapons if item["weapon"].get("bonus")) == 93  # (the real catalog: 93 list a bonus, the rest list none; 1705 and 91 until the wiki pull of 2026-12-19)
     assert all(item["weapon"]["bonus"] == POISON for item in made["poison"].weapons)
     assert len(made["frozen-clean"].weapons) == 1673 and sum(1 for item in made["frozen-clean"].weapons if item["weapon"].get("bonus")) == 61  # (the frozen catalog: 61 list a bonus)
     assert all(item["weapon"]["bonus"] == POISON for item in made["frozen-poison"].weapons)

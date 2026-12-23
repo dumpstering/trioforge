@@ -551,7 +551,7 @@ def test_a_build_made_from_the_catalog_names_who_drops_an_item_on_its_page_and_o
     out = run(tmp_path, results, catalog=catalog, without_item_catalog=False)
     said = lambda key: page(out, f"item/{key}/index.html").by_id("sources").text()  # noqa: E731
     assert said(two) == f"Drops in: {zone_two} (a keeper, Tom 'the' & Jerry)"
-    assert said(many) == f"Drops in: {zone_many} (various)"
+    assert said(many) == f"Drops in: {zone_many} (a, b, c)"  # (the page of an item names every creature of the catalog, up to six of a zone: the summary of the table, which says various for more than two, is the table's)
     assert said(none) == f"Drops in: {zone_none}"  # (the catalog names no creature for it)
     assert said(note) == f"Drops in: {zone_note} (various)"  # (a note that says various)
     raw = (out / "item" / two / "index.html").read_text(encoding="utf-8")

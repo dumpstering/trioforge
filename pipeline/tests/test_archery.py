@@ -39,7 +39,8 @@ from trioforge.solver.solve import solve
 REPO = Path(__file__).resolve().parents[2]
 LIVE = rules_module.load()  # (the live rules: strict, level 55)
 FROZEN = frozen.rules()
-ARROW = {"item": "w34712", "name": "Shardwing Arrow", "dmg": 12, "tier": "untiered"}
+ARROW = {"item": "w34712", "name": "Shardwing Arrow", "dmg": 12, "tier": "bow"}
+SHARDWING = [12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 24, 25]  # the damage of that arrow at +0 to +11 (12 + 12 * n * 10 // 100): test_arrow_tier.py holds the rule
 QUIVER = {"item": "w53148", "name": "Fleeting Quiver", "weight_reduction_pct": 60, "delay_cut_per_pct": "1/400"}
 CUT = F(3, 20)  # 60 percent of weight reduction at a 400th of the delay for each percent
 FACTOR = F(20, 17)  # 1 / (1 - 3/20): what the quiver multiplies a bow shot by
@@ -95,12 +96,16 @@ def invented_bow(key, dmg, delay, *, stats=None):
 def test_the_live_rules_name_one_assumed_arrow_by_its_catalog_key():
     rule = rule_of(live_data(), "archery.arrow")
     assert rule["value"] == ARROW
-    assert rule["seal"] == "model" and rule["status"] == "active" and rule["date"] == "2026-12-14"
-    assert rule["source"] == [{"kind": "url", "ref": "https://eqlwiki.com/Shardwing_Arrow"}]
+    assert rule["seal"] == "model" and rule["status"] == "active" and rule["date"] == "2026-12-19"
+    assert rule["source"] == [
+        {"kind": "url", "ref": "https://eqlwiki.com/Shardwing_Arrow"},
+        {"kind": "url", "ref": "https://eqlwiki.com/Steel_Guardian_Arrows"},
+        {"kind": "private-player", "ref": "maintainer's private observation"},
+    ]
     assert LIVE.get("archery.arrow") == ARROW and LIVE.seal("archery.arrow") == "model"
     assert LIVE.class_of("archery.arrow") == "carried"
     notes = rule["notes"]
-    assert "judgment" in notes and "+0" in notes and "ammunition" in notes  # what it is, what the damage is counted at, and why one arrow is assumed
+    assert "judgment" in notes and "first tier" in notes and "ammunition" in notes  # what it is, what the damage is counted at (said without a digit: a rule with a private source has digit-free notes), and why one arrow is assumed
 
 
 def test_the_live_rules_hold_the_quiver_as_the_clients_calculation_and_say_what_it_leaves_out():
@@ -123,7 +128,7 @@ def test_the_quiver_multiplies_the_shot_by_one_over_one_minus_its_cut_and_that_i
 
 
 def test_the_version_of_the_rules_stays_the_unreleased_one():
-    assert LIVE.version == "2026-12-14"
+    assert LIVE.version == "2026-12-19"
 
 
 def test_the_note_of_the_bow_factor_no_longer_says_that_arrows_are_not_counted():
@@ -327,14 +332,18 @@ def test_a_bow_shot_counts_the_arrow_and_the_quiver_at_every_tier(key, tier, dam
     assert vec.weapon.dmg == damage and vec.weapon.delay == delay  # the numbers of the pins, by the model's own tier rule
     expected = F(damage + 12, delay) * FACTOR  # at haste 0 and a factor of 1
     assert weapons.damage_index_exact(vec, "range", "ranged", 0, ranged_factor=1, arrow_dmg=12, quiver_cut=CUT) == expected
-    assert weapons.damage_index_exact(vec, "range", "ranged", 0, LIVE) == expected  # (read from the rules)
-    assert weapons.damage_index(vec, "range", "ranged", 0, LIVE) == float(expected)
+    at_the_tier = F(damage + SHARDWING[tier], delay) * FACTOR  # (the arrow has the tier of the bow: 12 at +0, 24 at +10, 25 at +11)
+    assert weapons.damage_index_exact(vec, "range", "ranged", 0, LIVE) == at_the_tier  # (read from the rules)
+    assert weapons.damage_index(vec, "range", "ranged", 0, LIVE) == float(at_the_tier)
     assert fm.weapon_index(vec.weapon, "RANGE", "ranged", 0, 1, 1, 55, arrow_dmg=12, quiver_cut=CUT) == expected
 
 
 def test_the_pins_of_the_two_bows():
     expect = {(WINDSTRIKER, 0): F(19, 17), (WINDSTRIKER, 10): F(2), (WINDSTRIKER, 11): F(115, 51), (WIND_SABER, 10): F(380, 187), (WIND_SABER, 11): F(420, 187)}
-    for (key, tier), value in expect.items():
+    for (key, tier), value in expect.items():  # (an arrow of 12 at every tier, which a profile of an untiered arrow gives: the pins as they were)
+        assert weapons.damage_index_exact(bow_vec(key, tier), "range", "ranged", 0, LIVE, arrow_dmg=12) == value, (key, tier)
+    tiered = {(WINDSTRIKER, 0): F(19, 17), (WINDSTRIKER, 10): F(38, 17), (WINDSTRIKER, 11): F(128, 51), (WIND_SABER, 10): F(500, 187), (WIND_SABER, 11): F(50, 17)}  # (the arrow of the bow's tier: 24 at +10, 25 at +11)
+    for (key, tier), value in tiered.items():
         assert weapons.damage_index_exact(bow_vec(key, tier), "range", "ranged", 0, LIVE) == value, (key, tier)
     assert F(57, 60) * F(20, 17) == F(19, 17) and F(102, 60) * F(20, 17) == 2 and F(115, 60) * F(20, 17) == F(115, 51)  # (the arithmetic of the pins: the damage at the tier plus 12, over the delay, over 17 twentieths)
     assert F(38, 22) * F(20, 17) == F(380, 187) and F(42, 22) * F(20, 17) == F(420, 187)

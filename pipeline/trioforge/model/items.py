@@ -10,6 +10,11 @@ model sees when the item is worn at tier ``tier`` (0 to the top tier of the worl
   amount, ``max(n, floor(|base| * n / 10))``, and never passes zero (``tier.negatives_scale``, the game client's own
   calculation: -2 is -1 at +1 and 0 at +2, -20 is -12 at +4); a rules file that says anything else is refused. **Attack** (ATK) is
   not scaled at all (``tier.unscaled_stats``, the same source): an item's attack at +4 or +10 is its +0 value.
+  **Negatives that grow** (``tier.negatives_grow``): on an item that the catalog marks (``negatives`` is ``"grow"``: the wiki page says so, or the hand list does), under a document that holds the rule, a negative stat or resist moves
+  **away** from zero by the same amount instead, ``base - max(n, floor(|base| * n / 10))`` (the client's getter makes ``b - scale(-b)`` of a negative base of an item whose tierable flag is 2: -200 is -280 at +4, -400 at +10 and
+  -420 at +11, and the wiki's own example is -25 at -37 at +5, where an unmarked -25 is -13). Nothing else changes on a marked item: a positive stat is scaled by the stat rule, attack stays unscaled, negative regeneration and negative worn
+  haste stay fixed, a negative corruption resist (the wiki says it stays fixed; the model does not score the school) stays on the shrinking path, and the fifths of the Amplification are those of the untiered base, toward zero, as for any
+  item (-200 intelligence gives a heroic -40, -500 mana gains -100 on top of the tiered value). A document without the rule shrinks every negative, marked or not.
 * **Worn haste** and the three **regens**: a flat ``haste.worn_per_tier`` / ``regen.per_tier`` a tier when
   the base is above zero. Haste is a field of its own (``ItemVec.haste``), not one of the stats.
 * **Weight**, in tenths of a stone: ``max(floor10, w - w * pct * n // 100)`` for a weight ``w`` above zero, with
@@ -35,16 +40,17 @@ model sees when the item is worn at tier ``tier`` (0 to the top tier of the worl
   exaltation made from the item itself, which adds a fifth of each of its **untiered** stats as **heroic** stats (:attr:`ItemVec.heroic`): the donor's untiered value divided by the divisor of the rule, for each stat
   of the rule (``STR STA AGI DEX WIS INT``: the model has no heroic charisma, see below), in whole numbers as the game client divides (``int / 5``, which truncates toward zero): 9 gives 1, 24 gives 4, 3 gives none, and a negative base gives a
   negative point (-9 gives -1, -4 none). Below the tier, or in a document with no such rule (the frozen level-50 world), an item has no heroic stat. The client's getter adds a fifth of **every** field of the donor to
-  the same field of the host. Players have read the same fifth on the damage of a weapon, on resists, on charisma and on mana; armor class, hit points and endurance follow the same calculation and have no reading yet.
+  the same field of the host. Players have read the same fifth on the damage of a weapon, on resists, on charisma, on mana and on hit points (50 gains 10); armor class and endurance follow the same calculation and have no reading yet.
   The rule's ``plain`` lists the stats and resists (``AC HP MANA END CHA`` and the resists, :data:`PLAIN_KEYS`) that gain the donor's untiered value over the divisor, in the same whole numbers toward zero, **after** the
   tier scaling and in the same place of ``stats`` or ``sv`` (15 resist is 31 at +11 by the tier rule and 34 with the fifth; a base under 5 gains none; -500 mana, which the tiers have shrunk to nothing, gains -100).
   The game shows the fifth of charisma as a heroic stat of the item (15 charisma reads 31 with 3 heroic beside it at +11); this model has no heroic form for charisma and counts those points as plain charisma (34), so an item
-  page shows the sum where the game shows the two apart. The client rounds the weapon term half up and truncates the others, and the readings so far do not tell that from truncating all of them. Attack, the regenerations and the worn haste get no fifth (nobody has read
-  one), and a rule without ``plain`` (a document of an earlier release) adds none. The rule also holds two terms of the client's: ``damage`` (a **divisor**, not an amount: the untiered damage over it, rounded half up,
+  page shows the sum where the game shows the two apart. The client rounds the weapon term half up and truncates the others: a weapon of 13 damage reads 30 at +11, which only rounding half up gives (the tier rule makes 27 and the fifth is 2.6; cut down it would be 29), and no reading tells the
+  other fifths from rounding them half up. Attack, the regenerations and the worn haste get no fifth (nobody has read
+  one; the worn haste has a flat term of its own, below), and a rule without ``plain`` (a document of an earlier release) adds none. The rule also holds two terms of the client's: ``damage`` (a **divisor**, not an amount: the untiered damage over it, rounded half up,
   is added to the weapon's damage after the tier rule; 5 in the live rules, which players have read: 11 gives 25 at +11, 22 gives 50; 0 adds none) and ``haste`` (an amount of worn haste, added to an item whose base
-  haste is above zero; 0 in the live rules, nobody has read it). A rule whose ``stats`` name a stat that has no heroic form in the model (anything but :data:`HEROIC_KEYS`; the loader of the rules allows exactly those six), or whose ``plain`` names
-  anything but :data:`PLAIN_KEYS`, is refused, at the tier it opens and above. The backstab damage of a weapon is no part of the model (the catalog keeps it, and no vector, value or page reads it at a tier), so it gets no
-  fifth either. What a heroic point is worth is the module :mod:`trioforge.model.formulas`'s to say, with what that model still leaves out.
+  haste is above zero; 5 in the live rules, which players have read: a haste item of 20 is 31 at +11 by the tier step and 36 with it; an item with no haste, one that slows and one that cannot be upgraded gain none; 0 adds none). A rule whose ``stats`` name a stat that has no heroic form in the model (anything but :data:`HEROIC_KEYS`; the loader of the rules allows exactly those six), or whose ``plain`` names
+  anything but :data:`PLAIN_KEYS`, is refused, at the tier it opens and above. The backstab damage of a weapon is no part of the model (the catalog keeps it, and no vector, value or page reads it at a tier): the client adds a fifth of it too, and players have read it, but the model does not carry the
+  backstab number. What a heroic point is worth is the module :mod:`trioforge.model.formulas`'s to say, with what that model still leaves out.
 
 **An item that cannot be upgraded** (the catalog's tier rule ``never``: EQ Legends Tools and the wiki say so of a few items) stays at +0 in a kit of any tier: its stats, resists, haste, regeneration, weapon damage and weight are those of +0, and the
 Amplification gives it nothing at the top tier (no heroic stat, no fifth of a plain value, no weapon term). Its vector still says the tier of the kit it is worn in (``tier``), so that a pool is one tier as every pool is, and says ``no_upgrade``;
@@ -120,6 +126,8 @@ PLAIN_KEYS: tuple[str, ...] = (*PLAIN_STAT_KEYS, *SV_KEYS)
 MAX_TIER = 10  # the top tier of a document that does not say (the frozen level-50 world): :func:`at_tier` takes the world's own, ``trioforge.rules.top_tier(rules)``
 STAT_RULE_TEXT = "base + max(n, floor(base*n/10))"
 NEGATIVES_RULE_TEXT = "toward zero by max(n, floor(|base|*n/10)), never past zero"  # tier.negatives_scale
+NEGATIVES_GROW_RULE_TEXT = "on a marked item: away from zero by max(n, floor(|base|*n/10))"  # tier.negatives_grow
+GROW = "grow"  # the catalog field ``negatives`` of a marked item
 WEAPON_PCTS = (5, 10)
 DAMAGE_RULE_TEXT = "dmg + dmg * n * pct // 100"  # what the browser's bundle names, and items.js checks
 WEIGHT_RULE_TEXT = "max(floor, w - w * pct * n // 100)"
@@ -183,6 +191,7 @@ class _TierRules:
     unscaled: frozenset[str]
     listed_bonus: bool
     top: int = MAX_TIER  # the top tier of the world of these rules
+    grow: bool = False  # the document holds ``tier.negatives_grow`` (with the text this module implements): a marked item's negatives grow
 
 
 def _whole(value: Any, rule: str, minimum: int = 0) -> int:
@@ -209,6 +218,9 @@ def _tier_rules(rules: Any) -> _TierRules:
     unscaled = rules.get("tier.unscaled_stats")
     if not isinstance(unscaled, list) or not all(isinstance(key, str) and key in STAT_KEYS for key in unscaled):
         raise ValueError(f"tier.unscaled_stats must be a list of stats of the model ({', '.join(STAT_KEYS)}), not {unscaled!r}")
+    grow = rules.has("tier.negatives_grow")  # (the frozen level-50 document has none: it shrinks every negative)
+    if grow and rules.get("tier.negatives_grow") != NEGATIVES_GROW_RULE_TEXT:
+        raise ValueError(f"tier.negatives_grow is {rules.get('tier.negatives_grow')!r}, but trioforge.model.items implements {NEGATIVES_GROW_RULE_TEXT!r}")
     floor = Fraction(str(rules.get("tier.weight_floor"))) * 10
     if floor.denominator != 1 or floor < 1:
         raise ValueError(f"tier.weight_floor must be a whole number of tenths of a stone, not {floor / 10} stone")
@@ -221,6 +233,7 @@ def _tier_rules(rules: Any) -> _TierRules:
         unscaled=frozenset(unscaled),
         listed_bonus=rules_module.listed_bonus_counts(rules),
         top=rules_module.top_tier(rules),
+        grow=grow,
     )
 
 
@@ -296,6 +309,11 @@ def _scaled(base: int, n: int) -> int:
     return base
 
 
+def _grown(base: int, n: int) -> int:
+    """The rule of a marked item for a negative ``base``: ``base - max(n, |base| * n // 10)``, away from zero, with no limit (the number only moves away)."""
+    return base - max(n, -base * n // 10)
+
+
 def _divided(value: int, divisor: int) -> int:
     """``value / divisor`` in whole numbers the way the game client's integer division gives it (C: toward zero), so that -9 over 5 is -1 and 9 over 5 is 1."""
     quotient = abs(value) // divisor
@@ -365,12 +383,16 @@ def at_tier(item: dict[str, Any], tier: int, rules: Any, *, weapon_pct: int | No
     """The catalog ``item`` at upgrade ``tier`` (0 to the top tier of the world of ``rules``, :func:`trioforge.rules.top_tier`: 10, or 11 where the rules say so) under ``rules`` (a :class:`trioforge.rules.Rules`).
 
     ``weapon_pct`` replaces the rule ``tier.weapon_damage_pct`` (5 or 10), for the robustness runs that try the
-    other damage rule. At the tier of the rule ``tier.amplification`` the item also carries its heroic stats, the fifth of the plain values the rule names, the weapon term and the worn haste term (0 today): see the module docstring. Raises
+    other damage rule. At the tier of the rule ``tier.amplification`` the item also carries its heroic stats, the fifth of the plain values the rule names, the weapon term and the worn haste term (5 today): see the module docstring. Raises
     ``TypeError`` / ``ValueError`` for a tier that is not a whole number from 0 to the top of the world, a stat or school the model does not know, a ``races`` that is not a list of strings, or a rules file that
     this module does not implement.
     """
     rule = _tier_rules(rules)
     asked = _check_tier(tier, rule.top)
+    marker = item.get("negatives")
+    if marker is not None and marker != GROW:
+        raise ValueError(f"item {item['key']}: negatives is {marker!r}; the catalog says 'grow' of a marked item and has no field for the others")
+    grows = rule.grow and marker == GROW  # (a marked item under a document that holds the rule: its negative stats and resists grow with the tier)
     fixed = item.get("tier_rule") == "never"  # (an item that cannot be upgraded has its +0 numbers in a kit of any tier, and no Amplification: ``n`` is the tier its numbers are made at, ``asked`` the tier of the kit)
     n = 0 if fixed else asked
     amplified = _amplification(rules)
@@ -389,7 +411,7 @@ def at_tier(item: dict[str, Any], tier: int, rules: Any, *, weapon_pct: int | No
     stats: dict[str, int] = {}
     for key in STAT_KEYS:
         if raw.get(key):
-            value = raw[key] if key in rule.unscaled else _scaled(raw[key], n)
+            value = raw[key] if key in rule.unscaled else _grown(raw[key], n) if grows and raw[key] < 0 else _scaled(raw[key], n)
             if amplified is not None and key in amplified.plain:
                 fifth = _divided(raw[key], amplified.divisor)  # (the plain fifth: of the untiered base, after the tier rule)
                 value += fifth
@@ -418,7 +440,7 @@ def at_tier(item: dict[str, Any], tier: int, rules: Any, *, weapon_pct: int | No
     sv: dict[str, int] = {}
     for key in SV_KEYS:
         if raw_sv.get(key):
-            value = _scaled(raw_sv[key], n)
+            value = _grown(raw_sv[key], n) if grows and raw_sv[key] < 0 and key != "CORRUPTION" else _scaled(raw_sv[key], n)
             if amplified is not None and key in amplified.plain:
                 fifth = _divided(raw_sv[key], amplified.divisor)
                 value += fifth

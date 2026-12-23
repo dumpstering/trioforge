@@ -92,13 +92,13 @@ def _place(name: str, nth: int = 0) -> int:
 
 def _item(
     key: str, *, stats: Mapping[str, int] | None = None, sv: Mapping[str, int] | None = None, haste: int = 0, weight10: int = 10,
-    weapon: WeaponVec | None = None, shield: bool = False,
+    weapon: WeaponVec | None = None, shield: bool = False, tier: int = 0,
 ) -> ItemVec:
     """An invented item: a key that starts with ``it``, the fields the evaluator reads, the rest filled in."""
     return ItemVec(
         key=key, name=key, slots=frozenset({"ANY"}), classes=frozenset(CLASS_CODES), deity=None, lore=False,
         stats={name: value for name, value in (stats or {}).items() if value}, sv={k: v for k, v in (sv or {}).items() if v},
-        haste=haste, weight10=weight10, weapon=weapon, is_shield=shield, tier=0,
+        haste=haste, weight10=weight10, weapon=weapon, is_shield=shield, tier=tier,
     )  # fmt: skip
 
 
@@ -110,6 +110,7 @@ def _item_json(item: ItemVec) -> dict[str, Any]:
             "skill": weapon.skill, "dmg": weapon.dmg, "delay": weapon.delay, "bonus": weapon.bonus, "two_handed": weapon.two_handed
         },
         "is_shield": item.is_shield,
+        **({"tier": item.tier} if item.tier else {}),  # (the tier of the item, which the arrow of a bow follows: left out at +0, as the cases before it had none)
     }  # fmt: skip
 
 
@@ -454,7 +455,13 @@ def _weapon_cases(out: _Cases, base: Profile) -> None:
         out.add(["weapons"], _same(profile, ranged_factor=factor), ranged, setup="ranged", haste=25)
     if profile.arrow_dmg or profile.quiver_cut:  # (rules that count an arrow and a quiver: the shot with neither and with each alone, beside the cases above, which have both; the cases of the frozen world, whose rules hold neither, have none of these)
         for arrow, cut in ((0, 0), (profile.arrow_dmg, 0), (0, profile.quiver_cut)):
-            out.add(["weapons"], _same(profile, arrow_dmg=arrow, quiver_cut=cut), ranged, setup="ranged", haste=25)
+            out.add(["weapons"], _same(profile, arrow_dmg=arrow, arrow_tiers=profile.arrow_tiers if arrow else (), quiver_cut=cut), ranged, setup="ranged", haste=25)
+        if profile.arrow_tiers:  # (an arrow that has the tier of the bow: the shot of a bow at each tier of the table, and the table cut short, which the last entry fills)
+            for tier in range(len(profile.arrow_tiers)):
+                tiered = _item("itterm-bow-tier", weapon=WeaponVec("Archery", 30, 40, None, False), tier=tier)
+                out.add(["weapons"], profile, {_place("RANGE"): tiered}, setup="ranged", haste=25)
+            short = _item("itterm-bow-short", weapon=WeaponVec("Archery", 30, 40, None, False), tier=len(profile.arrow_tiers) + 2)
+            out.add(["weapons"], profile, {_place("RANGE"): short}, setup="ranged", haste=25)
         quick = _item("itterm-bow-quick", weapon=WeaponVec("Archery", 30, 12, None, False))
         for stance in (None, {"swing_factor": 2.1, "agi_share": 0}):  # the client's timer divides a bow's by the factor of the stance before the quiver's cut and never lets it fall under 7 tenths of a second: the quick bow meets the floor at a high haste and in the stance, the others do not
             for haste in (0, 25, 100):

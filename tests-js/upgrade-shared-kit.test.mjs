@@ -755,7 +755,7 @@ describe("the shared kit's own Share", () => {
     const { app } = open(fromLink(link({ slots })));
     await settled(app);
     expect(writeText).not.toHaveBeenCalled();
-    expect($("#shared-kit-share-words").textContent).toBe("This link lists the items in this kit.");
+    expect($("#shared-kit-share-words").textContent).toBe("This link lists the items in this kit and the settings you changed on this page: race, build, tier, weapons, buffs, sliders and priorities. It holds nothing else.");
     $("#shared-kit-share-button").click();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1), { timeout: 5000, interval: 10 });
     const copied = writeText.mock.calls[0][0];

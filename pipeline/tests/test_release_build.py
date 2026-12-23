@@ -44,6 +44,8 @@ from trioforge.model import archery
 from trioforge.precompute import assemble, release, shards
 from trioforge.precompute import service_parity as sp
 from trioforge.precompute.assemble import ReleaseRefused
+from trioforge.site import data as site_data
+from trioforge.site import reverse
 from trioforge.sources import eqlegendstools
 
 REPO = Path(__file__).resolve().parents[2]
@@ -1104,6 +1106,27 @@ def test_the_search_console_name_given_to_the_release_build_is_counted_in_the_ex
     monkeypatch.setenv("TRIOFORGE_GOOGLE_VERIFICATION", name)
     _copy, from_environment, _lines = build(world, tmp_path, name="environment")
     assert from_environment.site_files == plain.site_files + 1, "no option: the environment, as the site build does"
+
+
+def test_the_release_build_counts_the_files_of_the_kits_of_the_items_the_staged_kits_name_and_not_one_for_each_page(world, tmp_path, monkeypatch):
+    """The set the build gives the count is what the site build's own index (``reverse.build_index``) reads of the same results, and the count has a file of kits for each of those items that has a page and for no other."""
+    seen = []
+    real = release.check_file_count
+
+    def spy(*args, **kwargs):
+        count = real(*args, **kwargs)
+        seen.append((args[1], kwargs["item_use"], count, real(*args, **{**kwargs, "item_use": None})))  # (the count, and the ceiling of the same release)
+        return count
+
+    monkeypatch.setattr(release, "check_file_count", spy)
+    copy, result, lines = build(world, tmp_path)
+    evidence, named, count, ceiling = seen[0]
+    version = rules_module.load(copy.root / "rules" / "rules.json").version
+    index = reverse.build_index([site_data.load_trio(copy.results / slug, rules_version=version) for slug in TRIOS])
+    pages = {key for key, level in evidence.items() if level in ("strict", "wiki")}
+    assert named is not None and set(named) == set(index.use) and 0 < len(set(named) & pages) < len(pages), "the kits name some of the items that have a page, and not all of them"
+    assert ceiling - count == len(pages) - len(set(named) & pages) and result.site_files == count
+    assert any(f"{len(named):,} items are named by the kits of the {len(TRIOS)} trios" in line for line in lines)
 
 
 @pytest.mark.parametrize("check", ["check_grid", "check_invariants", "check_bundles", "check_pruning", "check_file_count", "privacy_gate"])

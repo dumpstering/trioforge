@@ -630,7 +630,7 @@ class LevelPrograms:
             for col, hand, item in builder._weapon_cols:
                 index_of = wp.damage_index_exact(
                     item, hand, builder.setup or "stick", level, dw_factor=builder.p.dw_factor, ranged_factor=builder.p.ranged_factor,
-                    swing_factor=wp.swing_factor_of(builder.p), level=builder.p.level, arrow_dmg=builder.p.arrow_dmg, quiver_cut=builder.p.quiver_cut,
+                    swing_factor=wp.swing_factor_of(builder.p), level=builder.p.level, arrow_dmg=builder.p.arrow_dmg, quiver_cut=builder.p.quiver_cut, arrow_tiers=builder.p.arrow_tiers,
                 )
                 if index_of:
                     c[col] = float(builder.obj.get(col, ZERO) + w * index_of)
@@ -1648,7 +1648,7 @@ class _Builder:
                 hand = group.lower()
                 index = wp.damage_index_exact(
                     item, hand, setup, self.haste_assumed, dw_factor=self.p.dw_factor, ranged_factor=self.p.ranged_factor,
-                    swing_factor=wp.swing_factor_of(self.p), level=self.p.level, arrow_dmg=self.p.arrow_dmg, quiver_cut=self.p.quiver_cut,
+                    swing_factor=wp.swing_factor_of(self.p), level=self.p.level, arrow_dmg=self.p.arrow_dmg, quiver_cut=self.p.quiver_cut, arrow_tiers=self.p.arrow_tiers,
                 )
                 if index:
                     self._add_obj(col, w * index)

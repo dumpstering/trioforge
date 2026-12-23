@@ -1,0 +1,67 @@
+{% extends "base.html.j2" %}
+{% from "base.html.j2" import rule_link, new_mark with context %}
+{#- The page of one zone: the items that come from it, grouped by what gives them (a creature, a vendor, a quest, foraging), the ones that published best kits wear first. Every item names its page, its places and its classes;
+an item that is new is marked for the spoiler filter (the whole row is out of the page while the filter is on, and a placeholder with a Show button stands in its place). What names a new item or a place that only new items have
+is marked too: the heading and the note of a creature, vendor or quest block (``data-new-also``, with the keys of the items: it is shown when they are), and, for a zone that only new items come from, the zone's name and the page
+(``data-new-page``, and a mark that is a word: ``zones.HIDDEN_PREFIX`` and the address). The control For my trio is in the markup, switched off, and
+the page script turns it on: what it keeps and what it asks of this site is described on the About page. A row that some kit names has an empty line (``mine``) for the mark of the visitor's trio, so that the page does not move when the mark comes. Every text
+is the catalog's or the build's and is escaped as it is printed; none is ever marked safe. -#}
+{% macro also(keys) -%}{% if keys %} data-new-also="{{ keys|join(" ") if keys is not string else keys }}"{% endif %}{%- endmacro %}
+{#- ``where`` names the place of a new item for the button that shows it, when the heading above it is hidden (the filter would name the button after that heading) -#}
+{% macro rows(list, where="") -%}
+<ul class="zone-items plain">
+{% for row in list %}
+<li{{ new_mark(row.facts.key if row.facts.new else "") }}{% if where and row.facts.new %} data-where="{{ where }}"{% endif %}><a href="{{ row.facts.href }}">{{ row.facts.name }}</a><span class="meta">{{ row.facts.slots }} &middot; {{ row.facts.classes }}</span>{% if row.worn %}<span class="worn">worn in {{ "{:,}".format(row.worn) }} published best kit{{ "" if row.worn == 1 else "s" }}</span>{% endif %}{% if row.marked %}<span class="mine"></span>{% endif %}</li>
+{% endfor %}
+</ul>
+{%- endmacro %}
+{% block main %}
+<main id="main" tabindex="-1" class="wrap zone" data-page="zone" data-kits-release="{{ release }}"{% if page.hidden %} data-new-page="{{ page.hidden }}"{% endif %}>
+<h1>{% if page.hidden %}<span{{ new_mark(page.hidden) }}>{{ page.name }}</span>{% else %}{{ page.name }}{% endif %}</h1>
+{{ ogres() -}}
+{% if page.raid or page.new %}
+<ul class="marks"{{ also(page.hidden) }}>
+{% if page.raid %}
+<li>{{ rule_link(raid_rule, "Raid zone") }}</li>
+{% endif %}
+{% for group in page.new %}
+<li>New with {{ group }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if page.also %}
+<p class="note" id="also"{{ also(page.hidden) }}>The wiki also writes this zone as {{ page.also|join(", ") }}; the items under each spelling are on this page.</p>
+{% endif %}
+<p id="zone-count" class="lead"{{ also(page.hidden) }}>{{ count }}</p>
+<section id="mine" aria-labelledby="mine-h">
+<h2 id="mine-h">For my trio</h2>
+<p id="mine-note" class="note">Pick your three classes to mark the items here that your trio's best kits wear, or have as a runner-up. This needs scripts. What you pick is kept in this browser. To mark the items, the page asks this site for the file of that trio, named by its three classes, as opening the page of your trio does; nothing else is sent.</p>
+<div class="mine-pick">
+{% for number in ("First", "Second", "Third") %}
+<select id="mine-c{{ loop.index }}" aria-label="{{ number }} class" disabled><option value="">{{ number }} class</option>{% for cls in classes %}<option value="{{ cls.code }}">{{ cls.name }}</option>{% endfor %}</select>
+{% endfor %}
+<button type="button" id="mine-clear" class="btn-quiet" disabled>Clear</button>
+</div>
+<p id="mine-status" role="status" aria-live="polite"></p>
+</section>
+{% for section in page.sections %}
+<section id="{{ section.ident }}" aria-labelledby="{{ section.ident }}-h">
+<h2 id="{{ section.ident }}-h">{{ section.heading }}</h2>
+{% if section.blocks %}
+{% for block in section.blocks %}
+<h3 id="{{ block.anchor }}"{{ also(block.hidden) }}>{{ block.heading }}</h3>
+{% if block.note %}
+<p class="note"{{ also(block.hidden) }}>Given by {{ block.note }}</p>
+{% endif %}
+{{ rows(block.rows, "this zone" if block.hidden else "") }}
+{% endfor %}
+{% else %}
+{{ rows(section.rows) }}
+{% endif %}
+</section>
+{% endfor %}
+{% if not page.sections %}
+<p id="zone-none">No item has a place here that this site lists.</p>
+{% endif %}
+</main>
+{% endblock %}

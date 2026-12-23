@@ -1147,7 +1147,7 @@ SCOPED_RULES = {
     "haste.unbound_alacrity", "weapons.ranged_factor", "archery.arrow", "archery.quiver", "roles.ranged_template", "defaults.race_close_pct",
     "tier.socket_open", "effects.proc_per_minute", "effects.proc_reference_dex", "effects.proc_landing", "effects.proc_own_cut", "effects.proc_score_kinds",
     "effects.proc_value", "effects.score_shape", "effects.haste_buff", "effects.restricted_targets", "effects.unverified_names",
-    "tier.amplification",
+    "tier.amplification", "tier.negatives_grow",
 }  # fmt: skip
 EVERY_PICK_RULES = {
     "level.current", "level.spell_knowledge", "level.spell_expansions", "mana.wis_bands", "mana.stat_by_class", "ac.softcap.combat_stability_pct", "ac.softcap.physical_enhancement_pct", "hp.natural_durability_pct",

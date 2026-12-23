@@ -230,7 +230,8 @@ const MARKS = [
  * to the service, and nothing else. A file that is not listed has none of these marks. A count is of every mention, in a comment as in code: the counts of `fetch` are mostly the page's fetch handed from one place to the next.
  */
 const SENDERS = {
-  "static/app.js": { fetch: 2 }, // (the page hands its fetch down to the sections)
+  "static/app.js": { fetch: 8, "import(": 3 }, // (the page hands its fetch down to the sections, and to the three modules of the pages of zones, of items and of the trio finder, which it loads by an import when they are needed: the control For my trio, the detail of the kits of an item and the finder)
+  "static/can-open.js": { fetch: 2, "import(": 1 }, // (the page's fetch, handed on to the section "What this trio can do", and the load of the section's code the first time it is opened)
   "static/counter.js": { "createElement(form|img|script|iframe|link|a)": 1, ".src": 1 }, // (the script element of the page counter, made by the page's own code, and the address it is given)
   "static/engine/client.js": { fetch: 3, fetchFn: 4, fetchTextWithin: 4, "Worker(": 2, Worker: 3 }, // (the browser engine's own fetch: the list of files and the data; the worker it starts from the file the manifest names, and two sentences and a test of the window that say how)
   "static/engine/download.js": { fetch: 2, fetchImpl: 2, "import(": 1, fetchBytes: 1 }, // (two sentences, the parameter and the one call)
@@ -244,23 +245,29 @@ const SENDERS = {
   "static/engine/worker.js": { fetch: 2, fetchImpl: 8, fetchTextWithin: 2, fetchBytes: 3, loadEngine: 4, "{ post": 2, "post:": 1, Worker: 1 }, // (the worker's own `post` is its handle on `postMessage`, not the transport's; a sentence says what it runs in; `loadEngine` is the worker core's own loader of the solver: a sentence, its parameter, its call and the key that gives it)
   "static/input/kitcode.js": { fetch: 1 }, // (a sentence)
   "static/notfound.js": { "createElement(form|img|script|iframe|link|a)": 1 }, // (the link of the 404 page)
-  "static/picker.js": { "createElement(form|img|script|iframe|link|a)": 1 }, // (a link of the picker)
+  "static/picker.js": { "createElement(form|img|script|iframe|link|a)": 2 }, // (a link of the picker, and the link to the search of the site that it offers for words that name no class)
+  "static/searchbox.js": { fetch: 3, "import(": 1 }, // (the one request of the search of the site: a get, with no body, of the page's own index of names (data/search.json), made the first time the box of the header is used, with the load of the code that works it)
   "static/spoil-on.js": { fetch: 1 }, // (the one request of the spoiler filter: a get, with no body, of the page's own list of the new items, and only while the filter is on; tests-js/spoil.test.mjs holds that it is the one)
   "static/spoil.js": { "import(": 1 }, // (the load of the module above, the first time the filter is on)
   "static/remote/client.js": { fetch: 4, '"fetch" as a string': 1, ".post": 1, ".stream": 1, "stream:": 1, "bestKitBody(": 1, "upgradeBody(": 1, bestKitBody: 2, upgradeBody: 2, "createService(": 1, createService: 3, Worker: 1 }, // (bestKit, upgrade, and the service the client makes when it is not given one, from the fetch it is handed; the import and a sentence name the maker, and a sentence names the worker it does without)
   "static/remote/kitvalue.js": { ".post": 1, "kitBody(": 1, kitBody: 2, "createService(": 1, createService: 3 }, // (ask: valueOfKit, bestBuffsOfKit, ratesOfKit and moteWalkOf; the import, a sentence and the call that makes the service)
   "static/remote/service.js": { "/v1": 7, "bestKitBody(": 1, "upgradeBody(": 1, "kitBody(": 1, bestKitBody: 2, upgradeBody: 2, kitBody: 2 }, // (the paths of the service and the builders of a body)
   "static/remote/transport.js": { fetch: 5, fetchFn: 3, fetchTextWithin: 2, "/v1": 2, 'method: "POST"': 1, ".post": 1, ".stream": 1, "{ stream": 1, ", post": 1, ", stream": 1, "stream:": 1, "createService(": 1, createService: 2 }, // (send: the one request with a body that leaves the page for the service; the read of the list of files; `{ stream: true }` is the option of the decoder that reads the stream, and `{ context, post, stream }` is the transport's own return)
-  "static/trio.js": { fetch: 10, fetchJson: 8, "import(": 3, loadJson: 3, loadEngine: 6, "createElement(form|img|script|iframe|link|a)": 3 }, // (the page's fetch, kept as `fetchJson` and handed to the sections; the rest are sentences)
+  "static/trio.js": { fetch: 12, fetchJson: 9, "import(": 7, loadJson: 4, loadEngine: 6, "createElement(form|img|script|iframe|link|a)": 3 }, // (the page's fetch, kept as `fetchJson` and handed to the sections, the section Pet gear's and the row of presets' among them, and the load of their code (and that of the glance block and its comparison); `loadJson` also reads the presets for the row; the rest are sentences)
   "static/tt-policy.js": { Worker: 1 }, // (a sentence: the policy's address of a script may be a worker's)
   "static/tt-record.js": { Worker: 2 }, // (two sentences of the same)
+  "static/ui/can.js": { fetch: 2 }, // (the one request of the section "What this trio can do": a get of the table of the trio finder, a file the page names; tests-js/can-section.test.mjs holds that it asks for that file alone)
   "static/ui/exalt.js": { fetch: 3, getJson: 5, ".src": 1 }, // (the two files of the effects, and a sentence; `.src` is the effects file's own table of sources, not an element's)
+  "static/ui/item-use.js": { fetch: 2, fetchJson: 2 }, // (the one request of the detail of an item: a get, with no body, of the page's own file of the kits that name the item, only when the detail is opened; the parameter and the call)
+  "static/ui/finder.js": { fetch: 2 }, // (the one request of the trio finder: a get of its table, a file the page names; tests-js/finder-page.test.mjs holds that it asks for that file alone)
   "static/ui/motes.js": { fetchImpl: 4, "import(": 1, fetchBytes: 2, importModule: 2, loadEngine: 2 }, // (handed on to the read of the evaluator's file; `importModule` is the wrapper of the one `import(`, given the engine loader the page hands down when there is one)
+  "static/ui/pets.js": { fetch: 3, getJson: 2 }, // (the one GET of the file of the section Pet gear, the trio's own, with no body: the page's fetch is handed in, and a sentence and the parameter name it)
   "static/ui/shared-kit.js": { fetch: 2, fetchImpl: 1, "import(": 1, fetchBytes: 2, importModule: 2, loadEngine: 3 },
   "static/ui/upgrade-answer.js": { "import(": 1, loadEngine: 5 }, // (the engine client, imported from the address the manifest names)
   "static/ui/upgrade-input.js": { fetch: 5, fetchImpl: 5, fetchTextWithin: 2, '"fetch" as a string': 1, "import(": 2, fetchBytes: 2, loadEngine: 5 },
   "static/ui/weights.js": { fetch: 2, fetchImpl: 6, fetchJson: 2, fetchTextWithin: 3, "import(": 1, loadJson: 1, fetchBytes: 4, importModule: 3, loadEngine: 2 }, // (`fetchImpl` is `app.fetchJson`: the list of files, the data of a trio and the item table)
-  "templates/base.html.j2": { "<img|script|iframe|link|embed|object (an address outside the site)": 2 }, // (the canonical link, which names the page, and the icon, which is a data address: neither loads anything from another place)
+  "static/ui/zone.js": { fetch: 2, fetchJson: 2 }, // (the one request of the control For my trio: a get, with no body, of the page's own file of the trio, only when a trio is chosen; the parameter and the call)
+  "templates/base.html.j2": { "<img|script|iframe|link|embed|object (an address outside the site)": 3, "<form": 1 }, // (the picture of the pair of ogres in the footer, whose address the template makes from the name of the site's own art file; the form of the search box in the header of every page: a get to /search/, which the policy (form-action 'self') lets go to this site and nowhere else; the canonical link, which names the page, and the icon, which is a data address: neither loads anything from another place)
   "worker/proxy.js": { fetch: 5, fetchFn: 7, '"fetch" as a string': 1, "/v1": 13, 'method: "POST"': 4, Request: 1 }, // (the proxy asks the service's origin, once, and the worker passes a path that is not the service's on to the site's files; a sentence names the class of what it is handed)
 };
 

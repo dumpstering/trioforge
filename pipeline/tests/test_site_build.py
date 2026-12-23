@@ -28,7 +28,7 @@ from site_helpers import extract_main, parse
 
 from trioforge import rules as rules_module
 from trioforge.classes import CLASS_CODES, CLASS_NAMES
-from trioforge.site import build, data
+from trioforge.site import art, build, data
 from trioforge.site import view as view_module
 
 REPO = Path(__file__).resolve().parents[2]
@@ -64,7 +64,7 @@ LICENCE_SENTENCE = (
 #: WebAssembly carries the first 16 hex digits of the SHA-256 of its content, the scripts and the stylesheet esbuild's hash) and its data
 #: files in assets/engine/data/ (the item table and the bundles, with the first 16 hex digits of their SHA-256)
 HASHED_ASSET = (
-    r"(?:(?:site|app|boot|notfound|upgrade-input|shared-kit|weights|exalt|spoil-on|chunk)-[A-Z0-9]{8}\.(?:css|js)|[a-z0-9]+(?:-[a-z0-9]+)*-[A-Z0-9]{8}\.png|engine/(?:client|worker|kitvalue)-[A-Z0-9]{8}\.js|engine/highs-[A-Z0-9]{16}\.wasm"
+    r"(?:(?:site|app|boot|notfound|upgrade-input|shared-kit|weights|exalt|pets|presets|glance|compare|spoil-on|search|zone|item-use|can|finder|chunk)-[A-Z0-9]{8}\.(?:css|js)|[a-z0-9]+(?:-[a-z0-9]+)*-[A-Z0-9]{8}\.png|engine/(?:client|worker|kitvalue)-[A-Z0-9]{8}\.js|engine/highs-[A-Z0-9]{16}\.wasm"
     r"|engine/data/(?:items|[a-z]{3}-[a-z]{3}-[a-z]{3}-l[0-9]{1,3})-[A-Z0-9]{16}\.json)"
 )
 #: the optimizer's list of files: one fixed address, outside /assets/, so that it is asked for again on every visit
@@ -73,7 +73,7 @@ MANIFEST_FILE = "engine-manifest.json"
 TRIO_MANIFEST_DIR = "engine-trios"
 CSP = (
     "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' data:; "
-    "style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; "
+    "style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; "
     "require-trusted-types-for 'script'; trusted-types trioforge"
 )
 
@@ -185,6 +185,7 @@ PAGES = {
     "sources": "sources/index.html",
     "about": "about/index.html",
     "changelog": "changelog/index.html",
+    "glossary": "glossary/index.html",
 }
 NOT_FOUND = "404.html"  # the page Pages serves, with a 404, for an address it has no file for
 
@@ -505,7 +506,7 @@ def test_why_this_kit_shows_totals_against_caps_with_seals_and_rules(site):
     html = page(out, PAGES["trio"])
     why = html.by_id("totals-body")
     text = {r.find("th").text(): [c.text() for c in r.find_all("td")] for r in why.find_all("tr")}
-    assert text["Sheet AC"][0] == "666"
+    assert text["Sheet AC"][0] == "666 over the softcap: the extra counts at a reduced rate"  # (666 is past the softcap, and the row says what that does)
     assert "439" in text["Sheet AC"][1]  # the softcap with Combat Stability and Physical Enhancement
     assert text["Haste"][0] == "57%" and "85" in text["Haste"][1]  # a Monk in the trio raises the cap to 85
     assert text["Magic resist"][0] == "86" and "1,000" in text["Magic resist"][1]  # (T4: the resist cap is 1000)
@@ -627,7 +628,9 @@ def test_no_inline_scripts_styles_event_handlers_or_javascript_urls(site):
         for node in html.find_all("a") + html.find_all("link"):
             assert not (node.get("href") or "").lower().startswith("javascript:")
     pages = len(build.item_page_keys(json.loads((RESULTS / "items.json").read_text(encoding="utf-8"))))
-    assert seen == len(PAGES) + 1 + pages  # the pages, 404.html and the page of each item (these are held to the same rules)
+    lists = 2 + len(list((out / "items").glob("*/index.html")))  # (the page of the search, the list of the items and a page for each letter of it)
+    zones = len(list((out / "zone").glob("*/index.html")))
+    assert zones > 0 and seen == len(PAGES) + 1 + 1 + pages + lists + 1 + zones  # the pages, 404.html, the page of the trio finder, the page of each item, the pages of the search and the list (these are held to the same rules), the index of the zones and the page of each zone
 
 
 def test_every_script_stylesheet_and_image_is_same_origin(site):
@@ -640,8 +643,8 @@ def test_every_script_stylesheet_and_image_is_same_origin(site):
                 continue
             href = node.get("href")
             assert href.startswith("/") or href.startswith("data:"), (name, node)
-        assert html.find_all("img") == [] and html.find_all("iframe") == [] and html.find_all("object") == []
-        assert html.find_all("form") == [], name  # form-action is 'none'
+        assert [n for n in html.find_all("img") if "foot-ogres" not in n.parent.classes] == [] and html.find_all("iframe") == [] and html.find_all("object") == []  # (the one picture of an img is the pair in the footer, which the browser loads late)
+        assert [form.get("action") for form in html.find_all("form")] == ["/search/"], name  # form-action is 'self': the one form of a page is the search box of its header, a GET to the page of the search
         for node in html.find_all("a"):
             href = node.get("href")
             if re.match(r"https?://", href):
@@ -704,7 +707,9 @@ def test_an_indexable_build_has_a_sitemap_and_allows_robots(site):
         assert f"<loc>{SITE_URL}/{path}</loc>" in sitemap
     robots = read(out, "robots.txt")
     assert "Allow: /" in robots and f"Sitemap: {SITE_URL}/sitemap.xml" in robots and "Disallow: /\n" not in robots
-    for _name, html in all_html(out):
+    for name, html in all_html(out):
+        if name == "search/index.html":
+            continue  # (the page of the search answers what was typed: it says noindex whatever the build, and is not in the sitemap)
         assert html.find_all("meta", name="robots") == []
     assert "noindex" not in read(out, "_headers")
 
@@ -904,7 +909,7 @@ def test_no_template_that_branches_on_the_build_falls_back_when_it_is_not_given_
 
 def test_no_template_turns_escaping_off():
     names = sorted(p.name for p in TEMPLATES.iterdir())
-    assert names == [f"{n}.html.j2" for n in ("about", "base", "changelog", "home", "item", "notfound", "rules", "sources", "trio", "upgrade")]
+    assert names == [f"{n}.html.j2" for n in ("about", "base", "changelog", "glossary", "home", "item", "items", "notfound", "rules", "search", "sources", "trio", "trios", "upgrade", "zone", "zones")]
     for path in TEMPLATES.iterdir():
         text = path.read_text(encoding="utf-8")
         assert "|safe" not in text and "| safe" not in text, path.name
@@ -1030,7 +1035,7 @@ def test_every_control_has_a_label_and_the_decorative_icons_are_hidden(site):
             if svg.parent.tag != "body":  # the sprite itself is hidden as a whole
                 assert svg.get("aria-hidden") == "true", (key, svg)
         for button in html.find_all("button"):
-            assert button.get("type") == "button" and button.text() != ""
+            assert button.text() != "" and (button.get("type") == "button" or (button.get("type") == "submit" and button.parent.parent.get("id") == "site-search"))  # (the one submit button is the search box's)
 
 
 def test_seals_are_icon_plus_text_never_colour_alone(site):
@@ -1132,7 +1137,7 @@ def test_the_boot_script_is_a_classic_script_and_the_app_a_module(site):
     boot = next((out / "assets").glob("boot-*.js")).read_text(encoding="utf-8")
     app = next((out / "assets").glob("app-*.js")).read_text(encoding="utf-8")
     assert not re.search(r"\b(import|export)\b", boot), "boot.js runs as a classic script in the head"
-    assert len(boot) < 1500
+    assert len(boot) < 2000  # (1,870 bytes with what every feature that runs before the first paint put in it: the theme, the spoiler filter, the trio of a zone page, the festive look, and the room of the priorities and of the presets)
     trio = page(out, PAGES["trio"])
     scripts = trio.find_all("script")
     assert [(s.get("src").split("-")[0], s.get("type")) for s in scripts] == [("/assets/boot", None), ("/assets/app", "module")]
@@ -1276,7 +1281,10 @@ def test_the_site_address_of_the_command_line_loses_every_trailing_slash(tmp_pat
 def test_the_sitemap_gives_the_data_date_as_the_date_of_every_page(site, results):
     out, _ = site
     entries = re.findall(r"<url><loc>([^<]*)</loc><lastmod>([^<]*)</lastmod></url>", read(out, "sitemap.xml"))
-    assert len(entries) == 6 and {date for _, date in entries} == {results.meta.data_date} == {"2026-10-14"}
+    pages = len(build.item_page_keys(json.loads((RESULTS / "items.json").read_text(encoding="utf-8"))))
+    letters = len(list((out / "items").glob("*/index.html")))
+    zones = len(list((out / "zone").glob("*/index.html")))  # (the index of the zones and a page for each zone are in the sitemap too)
+    assert zones > 0 and len(entries) == 9 + 1 + letters + pages + zones and {date for _, date in entries} == {results.meta.data_date} == {"2026-10-14"}  # (the home page, the trio finder, the four pages, the glossary, the list of the items and the index of the zones; the trio; a page for each letter of the list; a page for each item; a page for each zone)
 
 
 @pytest.mark.parametrize("not_a_date", ["2026-02-30", "2026-13-01", "20261014", "2026-10-14\n", "2026-1-4", "yesterday", "", " 2026-10-14", "２０２６-10-14"])
@@ -1515,27 +1523,27 @@ def gz(data_bytes: bytes) -> int:
 def test_the_page_budgets_hold(site):
     out, summary = site
     trio_html = (out / PAGES["trio"]).read_bytes()
-    assert len(trio_html) <= build.LIMITS["trio_html"] == 76 * 1024, len(trio_html)
+    assert len(trio_html) <= build.LIMITS["trio_html"] == 82 * 1024, len(trio_html)
     trio = page(out, PAGES["trio"])
     scripts = [out / s.get("src").lstrip("/") for s in trio.find_all("script")]
     sheets = [out / s.get("href").lstrip("/") for s in trio.find_all("link", rel="stylesheet")]
     assert scripts and sheets
     first_load_js = sum(gz(p.read_bytes()) for p in scripts)
-    assert first_load_js <= 30 * 1024, first_load_js
+    assert first_load_js <= 34 * 1024, first_load_js
     # the script is two budgets: what the page loads by itself, and what it loads on first use (the chunks of the Upgrade section: each has a budget of its own, and all of them one)
     first_load_raw = sum(p.stat().st_size for p in scripts)
     assert first_load_raw <= 100 * 1024, first_load_raw
     lazy = [p for p in (out / "assets").glob("*.js") if p not in scripts and not p.name.startswith("notfound-")]  # (the script of the 404 page is the first load of that page, not code loaded on first use)
-    assert {p.name.split("-")[0] for p in lazy} == {"upgrade", "shared", "weights", "exalt", "spoil", "chunk"}  # (the section's, the panel of a shared kit, the sliders', the effects', the spoiler filter's, and what they share: how many chunks esbuild makes of that is its own)
+    assert {p.name.split("-")[0] for p in lazy} == {"upgrade", "shared", "weights", "exalt", "pets", "presets", "glance", "compare", "spoil", "search", "zone", "item", "can", "finder", "chunk"}  # (the section's, the panel of a shared kit, the sliders', the effects', the pet gear's, the row of presets', the glance block's and its comparison's, the spoiler filter's, the search's, the control of a zone page's, the detail of an item page's, the trio finder's and the section What this trio can do's, and what they share: how many chunks esbuild makes of that is its own)
     for chunk in lazy:
         assert chunk.stat().st_size <= 100 * 1024, chunk.name
         assert gz(chunk.read_bytes()) <= 40 * 1024, chunk.name
-    assert sum(p.stat().st_size for p in lazy) <= 250 * 1024, lazy
+    assert sum(p.stat().st_size for p in lazy) <= 320 * 1024, lazy
     for shard in (out / "data" / "pal-mnk-ber").glob("*-*.json"):
         assert shard.stat().st_size <= build.LIMITS["shard"], shard.name  # a shard may be 240 KB raw ...
         assert gz(shard.read_bytes()) <= build.LIMITS["shard_gzip"], shard.name  # ... and 56 KB gzipped
     first_load = gz(trio_html) + first_load_js + sum(gz(p.read_bytes()) for p in sheets)
-    assert first_load <= 60 * 1024, first_load  # a trio page's first load, WebAssembly excluded
+    assert first_load <= 68 * 1024, first_load  # a trio page's first load, WebAssembly excluded
     assert summary.sizes["trio_html"] == len(trio_html)
     assert summary.sizes["first_load_js_gzip"] == first_load_js
     assert summary.sizes["first_load_js"] == first_load_raw
@@ -1556,7 +1564,7 @@ def test_the_section_get_these_first_is_a_closed_summary_and_an_empty_container_
     # It is below the answer, never above it: docs/DECISIONS.md says "Wear this" and its first row are on the first screen of a phone.
     out, _ = site
     html = read(out, PAGES["trio"])
-    block = '<details class="expander" id="common"><summary>Get these first</summary><div id="common-body"></div></details>'
+    block = '<details class="expander" id="common"><summary>Shared by the builds</summary><div id="common-body"></div></details>'
     assert html.count(block) == 1
     assert len(block.encode("utf-8")) < 250
     start = html.index(block)
@@ -1569,7 +1577,7 @@ def test_the_section_get_these_first_is_a_closed_summary_and_an_empty_container_
 def test_the_budget_check_reports_each_limit_that_is_broken():
     noise = random.Random(7)
     files = {
-        "trio/pal-mnk-ber/index.html": b"x" * (77 * 1024),
+        "trio/pal-mnk-ber/index.html": b"x" * (build.LIMITS["trio_html"] + 1024),  # (a kilobyte over the limit of the page)
         "assets/app-AAAAAAAA.js": noise.randbytes(40 * 1024),  # incompressible: 40 KB gzip on the first load
         "assets/other-BBBBBBBB.js": noise.randbytes(70 * 1024),  # 110 KB of JavaScript in all
         "data/pal-mnk-ber/strict-own.json": b"{" + b" " * (241 * 1024) + b"}",  # over 240 KB raw (but tiny gzipped)
@@ -1684,8 +1692,8 @@ def test_the_build_counts_the_files_it_wrote(site):
 # ---- the budget of the script is two: what the page loads by itself, and what it loads on first use -----------------------------------------------------
 # The page script and the boot script are the first load; the chunks under assets/ that no page loads by itself, the code of the Upgrade section and of a shared kit, are loaded on
 # first use. One budget of 100 KB for all of them left the section no room as it grew, and one budget for all the chunks together would be spent by the first that came: the first
-# load keeps its limits (30 KB gzip; 100 KB raw), each chunk of the code loaded on first use (its script and the styles esbuild writes beside it) has 100 KB raw and 40 KB gzip of
-# its own, and all of them together 250 KB raw.
+# load keeps its limits (34 KB gzip; 100 KB raw), each chunk of the code loaded on first use (its script and the styles esbuild writes beside it) has 100 KB raw and 40 KB gzip of
+# its own, and all of them together 320 KB raw.
 
 LAZY_NAME = "assets/upgrade-input-CCCCCCCC.js"
 FIRST_LOAD = ["assets/app-AAAAAAAA.js", "assets/boot-BBBBBBBB.js"]
@@ -1704,9 +1712,9 @@ def compressible(size: int) -> bytes:
 
 
 def test_the_script_has_a_budget_for_the_first_load_and_others_for_the_code_loaded_on_first_use():
-    assert (build.LIMITS["first_load_js"], build.LIMITS["first_load_js_gzip"]) == (100 * 1024, 30 * 1024)
+    assert (build.LIMITS["first_load_js"], build.LIMITS["first_load_js_gzip"]) == (100 * 1024, 34 * 1024)
     assert (build.LIMITS["lazy_chunk_js"], build.LIMITS["lazy_chunk_js_gzip"]) == (100 * 1024, 40 * 1024)  # each chunk
-    assert build.LIMITS["lazy_total_js"] == 250 * 1024  # and all of them together (raw)
+    assert build.LIMITS["lazy_total_js"] == 320 * 1024  # and all of them together (raw)
     assert "total_js" not in build.LIMITS  # one budget for both is what there was
     assert "lazy_js" not in build.LIMITS and "lazy_js_gzip" not in build.LIMITS  # (there was one budget for all the lazy code: it is a budget for each chunk now)
 
@@ -1766,25 +1774,25 @@ def test_each_chunk_that_no_page_loads_by_itself_has_a_budget_of_its_own_and_is_
     script_budgets({"assets/engine/worker-EEEEEEEE.js": big * 3})  # the optimizer's own folder has budgets of its own
 
 
-def test_all_the_code_loaded_on_first_use_is_held_to_250_kb_raw():
+def test_all_the_code_loaded_on_first_use_is_held_to_320_kb_raw():
     part = compressible(90 * 1024)
-    with pytest.raises(build.BudgetError) as caught:  # three chunks of 90 KB: each within its own budget, 270 KB between them
-        script_budgets({LAZY_NAME: part, "assets/shared-kit-DDDDDDDD.js": part, "assets/chunk-EEEEEEEE.js": part})
+    with pytest.raises(build.BudgetError) as caught:  # four chunks of 90 KB: each within its own budget, 360 KB between them
+        script_budgets({LAZY_NAME: part, "assets/shared-kit-DDDDDDDD.js": part, "assets/chunk-EEEEEEEE.js": part, "assets/chunk-FFFFFFFF.js": part})
     message = str(caught.value)
-    assert "the code loaded on first use is 270.0 KB raw in all its chunks (limit 250 KB)" in message, message
+    assert "the code loaded on first use is 360.0 KB raw in all its chunks (limit 320 KB)" in message, message
     assert "the chunk " not in message and "gzip" not in message and "first-load" not in message, message  # (no chunk is over its own budget)
 
 
 def test_the_total_of_the_code_loaded_on_first_use_is_held_to_the_byte():
     limit = build.LIMITS["lazy_total_js"]
-    files = {LAZY_NAME: compressible(100 * 1024), "assets/shared-kit-DDDDDDDD.js": compressible(100 * 1024), "assets/chunk-EEEEEEEE.js": compressible(limit - 200 * 1024)}
+    files = {LAZY_NAME: compressible(100 * 1024), "assets/shared-kit-DDDDDDDD.js": compressible(100 * 1024), "assets/chunk-EEEEEEEE.js": compressible(100 * 1024), "assets/chunk-FFFFFFFF.js": compressible(limit - 300 * 1024)}
     assert script_budgets(files)["lazy_js"] == limit
-    files["assets/chunk-EEEEEEEE.js"] = compressible(limit - 200 * 1024 + 1)
-    with pytest.raises(build.BudgetError, match=r"the code loaded on first use is 250\.0 KB raw in all its chunks \(limit 250 KB\)"):
+    files["assets/chunk-FFFFFFFF.js"] = compressible(limit - 300 * 1024 + 1)
+    with pytest.raises(build.BudgetError, match=r"the code loaded on first use is 320\.0 KB raw in all its chunks \(limit 320 KB\)"):
         script_budgets(files)
-    files["assets/chunk-EEEEEEEE.js"] = compressible(limit - 200 * 1024)
+    files["assets/chunk-FFFFFFFF.js"] = compressible(limit - 300 * 1024)
     with pytest.raises(build.BudgetError, match="in all its chunks"):
-        script_budgets({**files, "assets/chunk-EEEEEEEE.css": compressible(1)})  # (the styles beside a chunk count in the total as well: one byte more)
+        script_budgets({**files, "assets/chunk-FFFFFFFF.css": compressible(1)})  # (the styles beside a chunk count in the total as well: one byte more)
 
 
 def test_the_first_load_keeps_its_own_limits_whatever_the_chunks_weigh():
@@ -1794,8 +1802,8 @@ def test_the_first_load_keeps_its_own_limits_whatever_the_chunks_weigh():
     message = str(caught.value)
     assert f"first-load JS of {PAGE} is {(len(over_raw) + len(BOOT)) / 1024:.1f} KB raw (limit 100 KB)" in message, message
     assert "code loaded on first use" not in message, message
-    noise = random.Random(24).randbytes(31 * 1024)
-    with pytest.raises(build.BudgetError, match=r"first-load JS of .* KB gzip \(limit 30 KB\)"):
+    noise = random.Random(24).randbytes(35 * 1024)
+    with pytest.raises(build.BudgetError, match=r"first-load JS of .* KB gzip \(limit 34 KB\)"):
         script_budgets({FIRST_LOAD[0]: noise})
     with pytest.raises(build.BudgetError) as both:  # a build that breaks both says both
         script_budgets({FIRST_LOAD[0]: noise, LAZY_NAME: over_raw})
@@ -1830,7 +1838,7 @@ def test_the_gzip_of_the_first_load_is_held_to_the_byte():
     wanted = limit - gz(BOOT)  # the gzip of the page script and of the boot script, added, is the limit
     at = incompressible(wanted, seed=41)
     assert script_budgets({FIRST_LOAD[0]: at})["first_load_js_gzip"] == limit
-    with pytest.raises(build.BudgetError, match=r"first-load JS of \S+ is 30\.0 KB gzip \(limit 30 KB\)"):
+    with pytest.raises(build.BudgetError, match=r"first-load JS of \S+ is 34\.0 KB gzip \(limit 34 KB\)"):
         script_budgets({FIRST_LOAD[0]: incompressible(wanted + 1, seed=41)})
 
 
@@ -2344,7 +2352,7 @@ def test_the_markup_of_the_trio_page_stays_small():
     and the rules said again in every row, and the real page is a good 10 KB bigger. It stays under what the headers and the stylesheet's labels leave. (44 KB until p7kit put the stats and
     the why line of the 22 rows in the page: 5.8 KB more in the fixture, some 7 KB in a real page.)"""
     contract = (REPO / "fixtures" / "site" / "contract" / "trio-main.html").read_bytes()
-    assert len(contract) <= 52_000, len(contract)
+    assert len(contract) <= 54_600, len(contract)  # (the verdict, the buttons and the strip of the caps of the default view are in the markup now: about 3.2 KB of it)
 
 
 def test_the_flip_notes_are_three_at_most_and_say_how_many_more():
@@ -2378,7 +2386,7 @@ def test_the_tier_cells_the_arrival_cells_and_the_copies_follow_the_tier_rules(s
     assert rules_of(row.find(data_f="tier")) == {"tier.stat_rule"}
     assert rules_of(row.find(data_f="arrival")) == rules_of(row.find(data_f="reach")) == {"tier.arrival", "tier.exp_needed"}
     line = html.by_id("kit-rules")
-    assert [a.get("href") for a in line.find_all("a")] == ["/rules/#tier.stat_rule", "/rules/#tier.arrival", "/rules/#tier.exp_needed"]
+    assert [a.get("href") for a in line.find_all("a")] == ["/glossary/#tier", "/rules/#tier.stat_rule", "/rules/#tier.arrival", "/rules/#tier.exp_needed"]  # (the word Tiers leads to the glossary, the rules follow)
     assert [s.text() for s in line.find_all(cls="seal")] == ["Measured", "Developer", "Player reports"]  # (T1: the stat rule is the client's calculation too)
     assert html.find("caption", id_="kit-caption").find(data_f="v-tier").get("data-rules") == "tier.stat_rule"
 
@@ -2606,8 +2614,9 @@ def test_license_data_has_the_attribution_and_the_licence_sentence_of_the_site()
 
 def test_every_data_file_carries_the_release_the_licence_and_the_attribution(site):
     out, _ = site
-    files = sorted((out / "data").rglob("*.json"))
-    assert len(files) == 4 + 2 + 1 + 1 + 1  # four shards, two runner-up files (one for each build, every tier in it), the robust file, the list of the pictures of the items, the list of the new items
+    files = sorted(path for path in (out / "data").rglob("*.json") if path.name != build.ZONE_PAGES_NAME)  # (the list of the zone pages is a bare array: its own test reads it)
+    kits = len(list((out / "data" / "item").glob("*.json")))
+    assert kits > 0 and len(files) == 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + kits  # four shards, two runner-up files (one for each build, every tier in it), the robust file, the list of the pictures of the items, the list of the new items, the index of the search, the table of the trio finder, the list of the presets, the file of the items the kits of the trio name, and a file of the kits for each item that some kit names
     for path in files:
         document = json.loads(path.read_text(encoding="utf-8"))
         assert list(document)[:4] == ["v", "release", "license", "attribution"], path.name
@@ -2629,10 +2638,11 @@ def test_the_art_in_the_pages_is_decoration_and_at_most_three_things_move_on_any
         arts = [node for node in html.find_all("span") if "art" in node.classes]
         assert arts, name  # the brand has its emblem and torches on every page
         for node in arts:
-            assert node.get("aria-hidden") == "true" and node.text(skip_hidden=False) == "" and node.get("style") is None, (name, node)
+            hidden = node.get("aria-hidden") == "true" or any(parent.get("aria-hidden") == "true" for parent in node.ancestors())  # (a layer of the string of lights is in a band that is hidden itself)
+            assert hidden and node.text(skip_hidden=False) == "" and node.get("style") is None, (name, node)
         moving = [node for node in arts if node.classes & set(MOVING)]
         assert len(moving) <= 3, (name, [sorted(node.classes) for node in moving])
-        assert html.find_all("img") == [] and all(node.get("style") is None for node in html.iter()), name  # style-src 'self': no style attribute anywhere
+        assert [n for n in html.find_all("img") if "foot-ogres" not in n.parent.classes] == [] and all(node.get("style") is None for node in html.iter()), name  # style-src 'self': no style attribute anywhere
     trio, home = page(out, PAGES["trio"]), page(out, PAGES["home"])
     assert len([n for n in trio.find_all("span") if n.classes & set(MOVING)]) == 3  # two torches and the coin
     assert [sorted(n.classes) for n in trio.find_all("span") if "art-mail" in n.classes] == [["art", "art-mail"]]  # the mail rests until the link is hovered
@@ -2659,7 +2669,7 @@ def test_the_rows_of_the_kit_have_the_icon_of_their_item_or_their_place_and_the_
 def test_the_404_page_has_the_treetop_village_in_a_frame_with_a_caption_as_decoration_and_keeps_its_text_and_links(site):
     out, _ = site
     html = page(out, NOT_FOUND)
-    frames = html.find_all("figure", cls="shot")
+    frames = [f for f in html.find_all("figure", cls="shot") if not any(c.startswith("shot-yule-") for c in f.classes)]  # (the festive city is one more scene in the weeks: tests/test_site_season_pages.py)
     assert [sorted(f.classes) for f in frames] == [["shot", "shot-treetop-village"], ["shot", "shot-hyenamen"]]  # the hyena-men joined in the second art round
     for frame, name, caption in zip(frames, ["treetop-village", "hyenamen"], ["You fell off the platform.", "The locals have not seen this page either."]):
         picture = frame.find_all("span", cls=f"art-{name}")
@@ -2694,9 +2704,9 @@ def test_the_icon_of_every_page_is_the_emblem_as_a_png_address(site):
 
 def test_the_art_of_the_site_stays_under_215_kb_and_the_build_refuses_more(site):
     out, summary = site
-    total = sum(p.stat().st_size for p in (out / "assets").glob("*.png"))
+    total, festive = art.art_bytes({build._ART_FILE_HASH.sub("", p.stem): p.stat().st_size for p in (out / "assets").glob("*.png")})  # (the plain art: the festive art, if the site has any, is held to a budget of its own, art.SEASON_BUDGET_BYTES)
     assert 0 < total <= build.LIMITS["art"] == 215 * 1024  # (was 120 KB: the set pieces raised it to 200, the icons of the items to 210 and the held things to 215, DECISIONS.md; what a phone fetches stays under 120 KB, tests-e2e/art-phone.spec.mjs)
-    assert summary.sizes["art"] == total
+    assert summary.sizes["art"] == total and summary.sizes["season_art"] == festive <= build.LIMITS["season_art"]
     page_name = "trio/pal-mnk-ber/index.html"
     files = {page_name: b"<html></html>", "assets/app-AAAAAAAA.js": b"let a=1;", "assets/boot-BBBBBBBB.js": b"let b=2;", "assets/tile-AAAAAAAA.png": b"x" * build.LIMITS["art"]}
     kwargs = dict(trio_pages=[page_name], first_load_assets={page_name: ["assets/app-AAAAAAAA.js", "assets/boot-BBBBBBBB.js"]})
@@ -3701,11 +3711,20 @@ def test_the_command_line_builds_and_reports_sizes(tmp_path):
 # and the JavaScript tests then show whether the page code still agrees.
 
 
+def without_festive(text: str) -> str:
+    """The markup of a page without the festive art's: the contract is what the page code reads, and the festive pictures (decoration that is there only when the site has some: ``aria-hidden`` spans and a frame, and
+    the marks of their containers) are no part of it, so that adding the art takes no new contract."""
+    text = re.sub(r'<span class="art art-yule-[a-z-]+(?: art-mirror)?" aria-hidden="true"></span>', "", text)
+    text = re.sub(r'<figure class="shot shot-yule-(?:hero|city)" aria-hidden="true">.*?</figure>\n?', "", text, flags=re.DOTALL)
+    text = re.sub(r'<div class="yule-banner[^"]*" role="img" aria-label="[^"]*"></div>', "", text)  # (the title banner: lettering with a text alternative, drawn only in the weeks of the festival, and no part of what the page code reads)
+    return text.replace(" has-yule-hero", "")
+
+
 def contract_files(out: Path) -> dict[str, str]:
     files = {
-        "trio-main.html": extract_main(read(out, PAGES["trio"])),
-        "home-main.html": extract_main(read(out, PAGES["home"])),
-        "notfound-main.html": extract_main(read(out, NOT_FOUND)),
+        "trio-main.html": without_festive(extract_main(read(out, PAGES["trio"]))),
+        "home-main.html": without_festive(extract_main(read(out, PAGES["home"]))),
+        "notfound-main.html": without_festive(extract_main(read(out, NOT_FOUND))),
         "trio-report-link.txt": page(out, PAGES["trio"]).by_id("report-link").get("href") + "\n",
     }
     for name in ("strict-own", "strict-group", "wiki-own", "wiki-group", "robust"):
@@ -3772,7 +3791,7 @@ def test_decisions_records_the_two_budgets_of_the_script_the_build_enforces():
 
 
 def test_the_rules_loader_still_accepts_the_repository_rules():
-    assert rules_module.load().version == "2026-12-14"
+    assert rules_module.load().version == "2026-12-19"
 
 
 # ---- the optimizer's files: client, worker, WebAssembly and the manifest ----------------------------------------------------------------
@@ -4570,7 +4589,7 @@ def test_a_build_reports_the_code_loaded_on_first_use_in_all_and_for_its_largest
     assert code == 0
     report = capsys.readouterr().out
     assert re.search(
-        r"code loaded on first use \([0-9]+ chunks\): [0-9.]+ KB raw in all \(limit 250 KB\); the largest chunk [0-9.]+ KB raw \(limit 100 KB\), [0-9.]+ KB gzip \(limit 40 KB\)", report
+        r"code loaded on first use \([0-9]+ chunks\): [0-9.]+ KB raw in all \(limit 320 KB\); the largest chunk [0-9.]+ KB raw \(limit 100 KB\), [0-9.]+ KB gzip \(limit 40 KB\)", report
     ), report
 
 
@@ -4905,14 +4924,14 @@ def test_the_page_script_loads_the_upgrade_chunk_by_a_dynamic_import_and_imports
     # no chunk shared by the page script and the section: the files under assets/ are the page's, its stylesheet, the section's, the code of a shared kit (a chunk of its own, which the
     # section loads by a dynamic import), the sliders' (a chunk of its own as well) and the modules that those share (the chunks that esbuild makes of them), and the optimizer's folder
     names = sorted({p.name.split("-")[0] for p in (out / "assets").iterdir() if p.is_file() and p.suffix != ".png"})  # (the pictures of the theme are PNGs beside the stylesheet)
-    assert names == ["app", "boot", "chunk", "exalt", "notfound", "shared", "site", "spoil", "upgrade", "weights"]  # (notfound: the 404 page's own script, a bundle that shares nothing with the page script)
+    assert names == ["app", "boot", "can", "chunk", "compare", "exalt", "finder", "glance", "item", "notfound", "pets", "presets", "search", "shared", "site", "spoil", "upgrade", "weights", "zone"]  # (the search's chunk is the code of the box in the header, loaded the first time it is used; can and finder: the section What this trio can do and the trio finder; pets: the section Pet gear; presets: the row of presets; glance and compare: the block under the controls with the verdict on the weapons and the caps, and its comparison; item and zone: the detail of an item page and the control of a zone page; notfound: the 404 page's own script, a bundle that shares nothing with the page script)
     chunk = chunks[0].read_text(encoding="utf-8")
     assert "initUpgrade" in chunk and "createGearInput" in chunk and "createGearInput" not in app
 
 
 def test_what_the_section_adds_is_counted_apart_from_the_first_load(site):
     out, summary = site
-    lazy = [p.read_bytes() for p in sorted((out / "assets").glob("*.js")) if p.name.split("-")[0] in ("upgrade", "shared", "weights", "exalt", "spoil", "chunk")]
+    lazy = [p.read_bytes() for p in sorted((out / "assets").glob("*.js")) if p.name.split("-")[0] in ("upgrade", "shared", "weights", "exalt", "spoil", "pets", "presets", "glance", "compare", "search", "zone", "item", "can", "finder", "chunk")]
     assert len(lazy) == len(list((out / "assets").glob("*.js"))) - 3  # (every script but the page script, the boot script and the 404 page's own script is loaded on first use)
     assert summary.sizes["lazy_js"] == sum(len(c) for c in lazy) and summary.sizes["lazy_js_gzip"] == sum(gz(c) for c in lazy)  # (all the code loaded on first use: the sum of its chunks)
     app = next((out / "assets").glob("app-*.js")).read_bytes()
@@ -5197,7 +5216,7 @@ def test_no_number_of_the_trio_page_is_one_that_natural_durability_changes(site)
     out, _ = site
     html = page(out, PAGES["trio"])
     values = {r.find("th").text(): [c.text() for c in r.find_all("td")[:2]] for r in html.by_id("totals-body").find_all("tr")}
-    assert values["Hit points"] == ["2,880", "no cap"] and values["Sheet AC"][0] == "666" and values["Haste"][0] == "57%" and values["Magic resist"][0] == "86"
+    assert values["Hit points"] == ["2,880", "no cap"] and values["Sheet AC"][0] == "666 over the softcap: the extra counts at a reduced rate" and values["Haste"][0] == "57%" and values["Magic resist"][0] == "86"
     assert html.by_id("kit-value").text() == "10,720"
     assert "Natural Durability 4" not in html.by_id("totals-body").text(), "the row names the rule, and the percent is in no cell"
 

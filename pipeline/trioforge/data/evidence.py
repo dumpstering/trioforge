@@ -125,7 +125,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from trioforge.data.jsonio import JsonFileError, load_strict
-from trioforge.data.normalize import weapon_incomplete
+from trioforge.data.normalize import CLASS_CODES, weapon_incomplete
 from trioforge.rules import SCHEMA_PATH as RULES_SCHEMA_PATH
 
 __all__ = [
@@ -431,8 +431,17 @@ def _override_problems(where: str, sources: Any) -> list[str]:
     return problems
 
 
-def _keyed_section(data: dict, section: str, problems: list[str], *, with_sources: bool = False, with_of: bool = False) -> dict[str, dict]:
-    """The entries of a list of items picked by catalog key, by key: ``{key, name, note, seal, source, date}`` (and ``sources`` for ``with_sources``, the lists that replace the item's own, and ``of`` for ``with_of``, the key of the row that the item repeats).
+def _class_list_problem(classes: Any) -> bool:
+    """Whether ``classes`` is no class list: not ``["ALL"]`` and not a non-empty list of distinct class codes (``WAR`` and the others of :data:`~trioforge.data.normalize.CLASS_CODES`)."""
+    if classes == ["ALL"]:
+        return False
+    return not (isinstance(classes, list) and bool(classes) and all(isinstance(code, str) and code in CLASS_CODES for code in classes) and len(set(classes)) == len(classes))
+
+
+def _keyed_section(
+    data: dict, section: str, problems: list[str], *, with_sources: bool = False, with_of: bool = False, with_classes: bool = False
+) -> dict[str, dict]:
+    """The entries of a list of items picked by catalog key, by key: ``{key, name, note, seal, source, date}`` (and ``sources`` for ``with_sources``, the lists that replace the item's own, ``of`` for ``with_of``, the key of the row that the item repeats, and ``classes`` for ``with_classes``, the classes the item has: ``["ALL"]`` or a list of class codes).
 
     The name is for the reader (the builder counts an entry whose name is not the item's as stale, and refuses one of the decision lists); the note says
     why the maintainer judged as the list does. Every problem goes to ``problems``.
@@ -443,7 +452,7 @@ def _keyed_section(data: dict, section: str, problems: list[str], *, with_source
         problems.append(f"{section}: must be a list")
         return found
     for index, entry in enumerate(entries):
-        problems.extend(_entry_problems(section, index, entry, {"key", "name", "note", "seal", "source", "date", *(("sources",) if with_sources else ()), *(("of",) if with_of else ())}))
+        problems.extend(_entry_problems(section, index, entry, {"key", "name", "note", "seal", "source", "date", *(("sources",) if with_sources else ()), *(("of",) if with_of else ()), *(("classes",) if with_classes else ())}))
         if not isinstance(entry, dict):
             continue
         where = f"{section}[{index}]"
@@ -452,6 +461,8 @@ def _keyed_section(data: dict, section: str, problems: list[str], *, with_source
         for field_name in ("name", "note"):
             if field_name in entry and not _text(entry[field_name]):
                 problems.append(f"{where}: {field_name} must be non-blank text")
+        if with_classes and "classes" in entry and _class_list_problem(entry["classes"]):
+            problems.append(f"{where}: classes must be [\"ALL\"] or a non-empty list of distinct class codes ({' '.join(CLASS_CODES)})")
         if with_of and "of" not in entry:
             problems.append(f"{where}: of is missing (the key of the row that this row repeats)")
         elif with_of and (not isinstance(entry["of"], str) or _ITEM_KEY.fullmatch(entry["of"]) is None):
@@ -474,10 +485,12 @@ class HandLists:
     ``removed`` and ``research_removals`` map :func:`title_key` of a page title to its entry. The zone
     lists hold wiki spellings (:func:`zkey`) and client ids. ``cultural_containers`` holds
     :func:`container_key` values; ``in_era`` and ``out_of_era`` hold :func:`era_key` values (the lists may
-    write an era in any case). ``shields``, ``not_shields`` and ``no_upgrade`` (the items that cannot be upgraded with motes: the catalog gives them the tier rule ``never``) map an item key (``"w52912"``) to its entry; all three
+    write an era in any case). ``shields``, ``not_shields``, ``no_upgrade`` (the items that cannot be upgraded with motes: the catalog gives them the tier rule ``never``) and ``negatives_grow`` (the items whose negative stats grow with their tier:
+    the catalog marks them ``negatives`` = ``grow``, for the ones whose wiki pages do not say it) map an item key (``"w52912"``) to its entry; all four
     sections are optional in the file (absent means empty). So are the three lists of decisions about single items, which map an item key to its entry too: ``kept_quest_items`` (a quest asks for the item,
     but it is kept and worn: the ladder leaves out the ``not-for-bis`` mark that the quest gives it), ``in_era_items`` (the wiki tags the item out of era, but it is in the game: the tag is no reason to dispute or hide it, and
-    the other reasons stay) and ``source_overrides`` (the entry's ``sources`` replace the item's, which the wiki has wrong; the builder applies them, :func:`trioforge.data.catalog.apply_source_overrides`).
+    the other reasons stay) and ``source_overrides`` (the entry's ``sources`` replace the item's, which the wiki has wrong; the builder applies them, :func:`trioforge.data.catalog.apply_source_overrides`). ``class_restore`` is a keyed list as well, with a ``classes``
+    list in each entry (``["ALL"]`` or class codes): the items whose wiki class line lost Beastlord and Berserker in a rewrite, which keep the classes of their earlier line (:func:`trioforge.data.catalog.apply_class_restore`).
     """
 
     removed: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
@@ -498,7 +511,9 @@ class HandLists:
     in_era_items: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     source_overrides: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     no_upgrade: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    negatives_grow: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     duplicate_rows: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)  # a row that repeats another (its ``of``): the same item under another spelling of its name, hidden so that a kit wears it once
+    class_restore: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)  # an item whose wiki class line lost Beastlord and Berserker in a rewrite: its ``classes`` are the earlier line's (:func:`trioforge.data.catalog.apply_class_restore`)
 
     @classmethod
     def from_data(cls, data: Any, source: str = "<memory>") -> HandLists:
@@ -508,10 +523,10 @@ class HandLists:
         problems: list[str] = []
         allowed = {
             "version", "notes", "removed", "research_removals", "unreleased_zones", "exists_unflagged_zones",
-            "eql_only_zones", "cultural_containers", "in_era_tags", "out_of_era_tags", "shields", "not_shields", "no_upgrade", "kept_quest_items", "in_era_items", "source_overrides", "duplicate_rows",
+            "eql_only_zones", "cultural_containers", "in_era_tags", "out_of_era_tags", "shields", "not_shields", "no_upgrade", "negatives_grow", "kept_quest_items", "in_era_items", "source_overrides", "duplicate_rows", "class_restore",
         }  # fmt: skip
         problems += [f"unknown key {key!r}" for key in data if key not in allowed]
-        for key in sorted(allowed - {"notes", "shields", "not_shields", "no_upgrade", "kept_quest_items", "in_era_items", "source_overrides", "duplicate_rows"} - set(data)):
+        for key in sorted(allowed - {"notes", "shields", "not_shields", "no_upgrade", "negatives_grow", "kept_quest_items", "in_era_items", "source_overrides", "duplicate_rows", "class_restore"} - set(data)):
             problems.append(f"{key}: missing")
         if "version" in data and not _valid_date(data["version"]):
             problems.append("version: must be a calendar date, YYYY-MM-DD")
@@ -566,12 +581,14 @@ class HandLists:
         shields = _keyed_section(data, "shields", problems) if "shields" in data else {}
         not_shields = _keyed_section(data, "not_shields", problems) if "not_shields" in data else {}
         no_upgrade = _keyed_section(data, "no_upgrade", problems) if "no_upgrade" in data else {}
+        negatives_grow = _keyed_section(data, "negatives_grow", problems) if "negatives_grow" in data else {}
         for key in sorted(set(shields) & set(not_shields)):
             problems.append(f"{key!r} is in both shields and not_shields")
         kept = _keyed_section(data, "kept_quest_items", problems) if "kept_quest_items" in data else {}
         in_era_items = _keyed_section(data, "in_era_items", problems) if "in_era_items" in data else {}
         overrides = _keyed_section(data, "source_overrides", problems, with_sources=True) if "source_overrides" in data else {}
         duplicates = _keyed_section(data, "duplicate_rows", problems, with_of=True) if "duplicate_rows" in data else {}
+        class_restore = _keyed_section(data, "class_restore", problems, with_classes=True) if "class_restore" in data else {}
         if problems:
             raise EvidenceError(problems, source)
         return cls(
@@ -593,7 +610,9 @@ class HandLists:
             in_era_items=in_era_items,
             source_overrides=overrides,
             no_upgrade=no_upgrade,
+            negatives_grow=negatives_grow,
             duplicate_rows=duplicates,
+            class_restore=class_restore,
         )
 
 
@@ -758,7 +777,7 @@ def load_aliases(
 
 @dataclass(frozen=True)
 class Quest:
-    """One quest from ``derived/quests.json``: its title, giver, the giver's zone and the page's era tag."""
+    """One quest from ``derived/quests.json``: its title, giver, the giver's zone and the page's era tag. ``redirects`` are the titles of recorded wiki pages that redirect to it: an item page may link such a title."""
 
     title: str
     giver: str | None
@@ -767,6 +786,7 @@ class Quest:
     rewards: tuple[str, ...] = ()
     wants: tuple[str, ...] = ()
     wiki_title: str | None = None
+    redirects: tuple[str, ...] = ()
 
 
 class QuestTable:
@@ -782,7 +802,7 @@ class QuestTable:
         rewards: dict[str, list[Quest]] = {}
         consumed: set[str] = set()
         for quest in quests:
-            for title in (quest.title, quest.wiki_title):
+            for title in (quest.title, quest.wiki_title, *quest.redirects):
                 if title:
                     self.by_title.setdefault(title_key(title), quest)
             for reward in dict.fromkeys(title_key(name) for name in quest.rewards):
@@ -814,6 +834,8 @@ class QuestTable:
             for key in ("rewards", "wants"):
                 if not isinstance(entry.get(key), list) or not all(_text(name) for name in entry[key]):
                     found.append(f"{where}: {key} must be a list of text")
+            if "redirects" in entry and (not isinstance(entry["redirects"], list) or not all(_text(name) for name in entry["redirects"])):
+                found.append(f"{where}: redirects must be a list of text")
             if found:
                 problems.extend(found)
                 continue
@@ -826,6 +848,7 @@ class QuestTable:
                     rewards=tuple(entry["rewards"]),
                     wants=tuple(entry["wants"]),
                     wiki_title=entry.get("wiki_title"),
+                    redirects=tuple(entry.get("redirects") or ()),
                 )
             )
         if problems:

@@ -55,7 +55,7 @@ its own level (:func:`learn_limit`); ``level.spell_expansions`` says which expan
 (:func:`top_tier`; the loader refuses a value that is not a whole number from 10 to :data:`TOP_TIER_CEILING`); ``tier.amplification`` is the slot that top tier opens, an object of five terms the loader
 checks (its tier is the document's top tier) and a sixth, ``plain``, that a document of an earlier release may lack, and a document without the rule has no such slot (:func:`amplification`).
 
-``archery.arrow`` and ``archery.quiver`` are the arrow and the quiver of a bow shot (:mod:`trioforge.model.archery` reads them): the first is an object of the catalog key, the name, the damage (a whole number from 0) and the tier (``untiered``: the damage is counted at +0) of the one assumed arrow, the second an object of the key, the name, the weight reduction of the quiver in percent (a whole number from 1 to 100) and the part of a bow's delay that the client cuts for each percent of it (``delay_cut_per_pct``, a fraction ``p/q`` written as a text, whose denominator has no prime factor but 2 and 5, so that the cut a profile carries is the decimal it is written as, and which cuts less than the whole delay). A document that holds neither (the frozen level-50 one) scores a bow with no arrow and no quiver (the stance and the floor of the timer hold it all the same), and the loader refuses a value of another shape and, in a document that is not strict, values by level on either. That the item is in the catalog and is what the rule says is checked against the catalog, which the loader does not read (:func:`trioforge.model.archery.check`).
+``archery.arrow`` and ``archery.quiver`` are the arrow and the quiver of a bow shot (:mod:`trioforge.model.archery` reads them): the first is an object of the catalog key, the name, the damage (a whole number from 0) and the tier (``bow``: the damage at +0 is counted at the tier of the bow that shoots it; ``untiered``, which the documents of the releases before it say: at +0 at every tier) of the one assumed arrow, the second an object of the key, the name, the weight reduction of the quiver in percent (a whole number from 1 to 100) and the part of a bow's delay that the client cuts for each percent of it (``delay_cut_per_pct``, a fraction ``p/q`` written as a text, whose denominator has no prime factor but 2 and 5, so that the cut a profile carries is the decimal it is written as, and which cuts less than the whole delay). A document that holds neither (the frozen level-50 one) scores a bow with no arrow and no quiver (the stance and the floor of the timer hold it all the same), and the loader refuses a value of another shape and, in a document that is not strict, values by level on either. That the item is in the catalog and is what the rule says is checked against the catalog, which the loader does not read (:func:`trioforge.model.archery.check`).
 
 It also keeps superseded rules out of :meth:`Rules.get`, :meth:`Rules.seal` and
 :meth:`Rules.sources`.
@@ -81,7 +81,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 __all__ = [
-    "AMPLIFICATION", "AMPLIFICATION_PLAIN_KEYS", "AMPLIFICATION_STAT_KEYS", "ARROW", "ARROW_TIER", "CLASSES", "DEFAULT_LEVEL", "DEFAULT_TOP_TIER", "LEVELS_PATH", "LEVELS_SCHEMA_PATH", "LISTED_BONUS", "QUIVER", "REGEN_RESOURCES", "REGEN_VALUE_MINUTES", "REGEN_WINDOW_CEILING", "RULES_PATH", "SCHEMA_PATH", "SPELL_EXPANSIONS", "TOP_TIER", "TOP_TIER_CEILING", "WEAR_BEST_HASTE", "Rules", "RulesError", "RulesLevelError", "SpellExpansions", "amplification", "learn_limit", "listed_bonus_counts", "load", "load_classes", "spell_expansions", "top_tier", "wears_best_haste", "world_difference",
+    "AMPLIFICATION", "AMPLIFICATION_PLAIN_KEYS", "AMPLIFICATION_STAT_KEYS", "ARROW", "ARROW_TIERS", "CLASSES", "DEFAULT_LEVEL", "DEFAULT_TOP_TIER", "LEVELS_PATH", "LEVELS_SCHEMA_PATH", "LISTED_BONUS", "NEGATIVES_GROW", "NEGATIVES_GROW_TEXT", "QUIVER", "REGEN_RESOURCES", "REGEN_VALUE_MINUTES", "REGEN_WINDOW_CEILING", "RULES_PATH", "SCHEMA_PATH", "SPELL_EXPANSIONS", "TOP_TIER", "TOP_TIER_CEILING", "WEAR_BEST_HASTE", "Rules", "RulesError", "RulesLevelError", "SpellExpansions", "amplification", "learn_limit", "listed_bonus_counts", "load", "load_classes", "spell_expansions", "top_tier", "wears_best_haste", "world_difference",
 ]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -115,11 +115,15 @@ _SPELL_EXPANSION_CEILING = 99
 #: the rule that says the highest tier an item reaches in the world of a document (see :func:`top_tier`), and the rule of the slot that tier opens (see :func:`amplification`)
 TOP_TIER = "tier.top"
 AMPLIFICATION = "tier.amplification"
+#: the rule that says a negative stat of an item that the catalog marks moves away from zero with the tier (see :mod:`trioforge.model.items`), and the one text the loader takes for it: a value the model does not implement is refused
+NEGATIVES_GROW = "tier.negatives_grow"
+NEGATIVES_GROW_TEXT = "on a marked item: away from zero by max(n, floor(|base|*n/10))"
 
 #: the rules of the arrow and the quiver of a bow shot (see :mod:`trioforge.model.archery`), and the one tier an arrow's damage may be counted at
 ARROW = "archery.arrow"
 QUIVER = "archery.quiver"
-ARROW_TIER = "untiered"
+#: the two terms of the ``tier`` of the arrow: ``untiered`` (its damage at +0 is counted at every tier: the documents of the releases before the arrow was read) and ``bow`` (it is counted at the tier of the bow that shoots it)
+ARROW_TIERS = ("untiered", "bow")
 _ARROW_TERMS = ("item", "name", "dmg", "tier")
 _QUIVER_TERMS = ("item", "name", "weight_reduction_pct", "delay_cut_per_pct")
 #: the weight reduction of a quiver in percent, from the least to the most there can be
@@ -470,7 +474,7 @@ def amplification(rules: "Rules") -> dict[str, Any] | None:
     """The slot that the top tier of ``rules`` opens, or None when the document has no such rule (the frozen level-50 world has none, and a retired rule is no slot). A dict of five terms and, where the document holds it, a sixth, a copy the caller may change:
     ``tier`` (the tier that opens the slot: the document's top tier), ``divisor`` (the item's own exaltation adds the untiered value of each of its ``stats`` divided by this, as heroic stats), ``stats`` (a list of the six
     attributes that have a heroic form in the model: it has none for charisma, whose fifth is the ``plain`` term's), ``haste`` (an **amount** of worn haste the slot adds to an item with haste) and ``damage`` (a **divisor**, not an amount: the untiered damage of a weapon over it, rounded half up,
-    is added to the weapon's damage: 5 in the live rules, the client's term for an item that is its own donor, which players have read), and ``haste`` held at 0 (nothing added) until it is read in the game; the sixth term, ``plain``
+    is added to the weapon's damage: 5 in the live rules, the client's term for an item that is its own donor, which players have read; ``haste`` is 5 in the live rules, which players have read as well, and 0 adds none); the sixth term, ``plain``
     (a list of the stats and resists of :data:`AMPLIFICATION_PLAIN_KEYS`, in any order), says which plain values of the item also gain the untiered value over ``divisor``; a document without it adds none. The loader refuses a value of another shape."""
     if not rules.has("tier.amplification"):
         return None
@@ -633,11 +637,14 @@ def _tier_problems(data: Any) -> list[str]:
             problems.append(f"{TOP_TIER} is {value!r}: the highest tier of an item is a whole number from {DEFAULT_TOP_TIER} to {TOP_TIER_CEILING}")
     if AMPLIFICATION in live:
         problems.extend(_amplification_problems(live[AMPLIFICATION].get("value"), top))
+    for index, rule in enumerate(rules):
+        if isinstance(rule, dict) and rule.get("id") == NEGATIVES_GROW and rule.get("status") != "superseded" and rule.get("value") != NEGATIVES_GROW_TEXT:
+            problems.append(f"{_label(data, ('rules', index))}: {NEGATIVES_GROW} is {rule.get('value')!r}, but the model implements exactly {NEGATIVES_GROW_TEXT!r}")
     return problems
 
 
 def _archery_problems(data: Any) -> list[str]:
-    """What the two rules of a bow shot ask of a document, strict or not: ``archery.arrow`` is an object of exactly an ``item`` (the catalog key, text), a ``name`` (text), a ``dmg`` (a whole number from 0) and a ``tier`` that says ``untiered``;
+    """What the two rules of a bow shot ask of a document, strict or not: ``archery.arrow`` is an object of exactly an ``item`` (the catalog key, text), a ``name`` (text), a ``dmg`` (a whole number from 0, the damage at +0) and a ``tier`` that says ``untiered`` or ``bow``;
     ``archery.quiver`` an object of exactly an ``item`` and a ``name`` (text), a ``weight_reduction_pct`` (a whole number from 1 to 100) and a ``delay_cut_per_pct`` (a text ``p/q``, positive, whose denominator has no prime factor but 2 and 5, and whose product with the weight reduction is under 1: a quiver never cuts the whole delay); and neither has ``levels`` in a document that is not strict (a read with no level takes the entry for level
     50, which no check of the value would see). A rule that is superseded is history and is not held to it. Malformed shapes are skipped here; the schema reports them."""
     rules = data.get("rules") if isinstance(data, dict) else None
@@ -664,8 +671,8 @@ def _archery_problems(data: Any) -> list[str]:
         if rule["id"] == ARROW:
             if "dmg" in value and not (_is_whole(value["dmg"]) and value["dmg"] >= 0):
                 problems.append(f"{head}: dmg is {value['dmg']!r}, a whole number from 0 (the damage of the arrow at +0)")
-            if "tier" in value and value["tier"] != ARROW_TIER:
-                problems.append(f"{head}: tier is {value['tier']!r}, but the damage of the arrow is counted at +0 and the value says {ARROW_TIER!r} (whether an arrow can be upgraded has not been read in the game)")
+            if "tier" in value and value["tier"] not in ARROW_TIERS:
+                problems.append(f"{head}: tier is {value['tier']!r}, but the model counts the arrow's damage either at +0 at every tier ('untiered') or at the tier of the bow that shoots it ('bow')")
         else:
             low, high = QUIVER_WEIGHT_REDUCTION
             reduction, cut = value.get("weight_reduction_pct"), value.get("delay_cut_per_pct")
@@ -744,7 +751,7 @@ def _amplification_problems(value: Any, top: int | None) -> list[str]:
     for term, meaning in (("haste", "the amount of worn haste the slot adds"), ("damage", "the divisor of the weapon damage term: the untiered damage over it is added")):
         number = value.get(term)
         if term in value and not (_is_whole(number) and number >= 0):
-            problems.append(f"{head}: {term} is {number!r}, a whole number from 0 ({meaning}; 0 until it is read in the game)")
+            problems.append(f"{head}: {term} is {number!r}, a whole number from 0 ({meaning}; 0 adds none)")
     return problems
 
 

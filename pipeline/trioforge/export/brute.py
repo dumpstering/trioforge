@@ -693,7 +693,7 @@ class Space:
                     if (g in HANDS or g == "RANGE") and item.weapon is not None:
                         table["WEAPON"][oi] += float(
                             fm.weapon_index(
-                                item.weapon, g, inst.setup, inst.haste_assumed or 0, p.dw_factor, p.ranged_factor, p.level, arrow_dmg=p.arrow_dmg, quiver_cut=p.quiver_cut,
+                                item.weapon, g, inst.setup, inst.haste_assumed or 0, p.dw_factor, p.ranged_factor, p.level, arrow_dmg=p.arrow_dmg, quiver_cut=p.quiver_cut, arrow_tiers=p.arrow_tiers, tier=item.tier,
                                 swing_factor=p.stance["swing_factor"] if p.stance is not None else 1,
                             )
                             * (p.stance["swing_factor"] if p.stance is not None and g in HANDS else 1)

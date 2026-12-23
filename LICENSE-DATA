@@ -34,6 +34,11 @@ attribution below).
 as it was patched on 2026-12-01; it is a game fact of the same kind as the files
 named above and falls outside this grant in the same way.
 
+`rules/capabilities.json` says what each class can do and holds the spell and the skill
+behind each cell, as they stand in the spell and skill tables of the game client; it is
+a game fact of the same kind as the files named above and falls outside this grant in
+the same way.
+
 Attribution
 -----------
 

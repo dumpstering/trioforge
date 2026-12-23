@@ -177,6 +177,7 @@ RULE_SCOPES: dict[str, Callable[[Scope], bool]] = {
     "tier.weight_floor": _tiered,
     "tier.weight_pct": _tiered,
     "tier.negatives_scale": _tiered,
+    "tier.negatives_grow": _tiered,  # (a marked item can sit in any place of any build, so no setup narrows it; at +0 nothing grows)
     "tier.unscaled_stats": _tiered,
     "tier.amplification": _amplified,  # (the item at the top tier carries the exaltation of its own slot: a pick at +4 or +10 never reads the rule)
     # the weapon procs of the score (trioforge.effects.score reads these when the inputs of a run are read, and the weapon term counts what they make)

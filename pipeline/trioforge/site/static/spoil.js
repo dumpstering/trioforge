@@ -59,9 +59,11 @@ function putControl(doc, main) {
 }
 
 /**
- * Start the filter on the page. `env.load` gives the module that hides (default: the one beside this file, by a dynamic import). Returns `{hides, reveal, active, loaded, turnOn, turnOff}`: the sections of the page ask
+ * Start the filter on the page. `env.load` gives the module that hides (default: the one beside this file, by a dynamic import). Returns `{hides, reveal, active, loaded, turnOn, turnOff, onChange}`: the sections of the page ask
  * `hides(key)` whether an item may be named (while the module is not loaded, none may), tell `reveal(key)` of an item that the visitor named, and ask `active()` whether the filter is on at all; `loaded()` is the
- * promise of the module for the filter as it is now (it is there when the filter is off too).
+ * promise of the module for the filter as it is now (it is there when the filter is off too). `onChange(listener)` has `listener()` called whenever the filter turns on or off, however it came to (the switch, the storage
+ * event of another tab, a page that comes back from the cache): a section that draws names by script (the page of the search) draws them again then, and does not wait for an event of the checkbox, which a script
+ * that ticks the box never makes.
  */
 export function initSpoil(env = {}) {
   const doc = env.document ?? document;
@@ -74,6 +76,8 @@ export function initSpoil(env = {}) {
   const storage = getStorage(win);
   const load = env.load ?? (() => import("./spoil-on.js"));
   const state = { on: false, filter: null, token: 0, named: new Set(), ready: Promise.resolve() };
+  const told = []; // (what asked to be told when the filter turns on or off, by whatever made it: the switch, another tab, a page that comes back from the cache)
+  const tell = () => told.forEach((listener) => listener());
 
   /** Said when the module that hides could not be had: in the line of the switch and through the page's own live region. */
   function failed() {
@@ -104,6 +108,7 @@ export function initSpoil(env = {}) {
     state.named.clear();
     applySpoilFlag(doc, true);
     state.ready = start();
+    tell();
     return state.ready;
   }
 
@@ -115,6 +120,7 @@ export function initSpoil(env = {}) {
     applySpoilFlag(doc, false);
     if (all) all.hidden = true;
     if (note) note.textContent = "";
+    tell();
   }
 
   /** Does the filter keep the item of this key from being shown now? While the module is on its way, it keeps every one. */
@@ -156,5 +162,5 @@ export function initSpoil(env = {}) {
   win.addEventListener("pageshow", (event) => {
     if (event.persisted) follow();
   });
-  return { hides, reveal, active: () => state.on, loaded: () => state.ready, turnOn, turnOff };
+  return { hides, reveal, active: () => state.on, loaded: () => state.ready, turnOn, turnOff, onChange: (listener) => told.push(listener) };
 }

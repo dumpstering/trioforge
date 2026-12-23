@@ -275,6 +275,14 @@
       "description": "Present on an item whose tier_rule is never (it cannot be upgraded: it stays at +0 in a kit of any tier), and only then: where the sentence that says so was read. wiki: the notes of the wiki page; eqlegendstools: the restriction note of the item page of EQ Legends Tools; hand-list: the hand list of items that cannot be upgraded (rules/hand-lists.json).",
       "enum": ["wiki", "eqlegendstools", "hand-list"]
     },
+    "negatives": {
+      "description": "Present on an item whose negative stats and resists grow with its tier (away from zero, by the amount a positive stat of that size would gain: rule tier.negatives_grow), and only then; absent means they shrink toward zero as every other item's do. Always comes with negatives_source.",
+      "const": "grow"
+    },
+    "negatives_source": {
+      "description": "Present with negatives, and only then: where the marker was read. wiki: the template parameter Neg of the wiki page; hand-list: the hand list negatives_grow (rules/hand-lists.json).",
+      "enum": ["wiki", "hand-list"]
+    },
     "parse_warnings": {
       "type": "array",
       "maxItems": 20,
@@ -309,6 +317,12 @@
       "if": { "properties": { "tier_rule": { "const": "never" } }, "required": ["tier_rule"] },
       "then": { "required": ["no_upgrade_source"] },
       "else": { "not": { "required": ["no_upgrade_source"] } }
+    },
+    {
+      "description": "The marker and its reason go together: an item whose negatives grow says where that was read, and no other item has a reason.",
+      "if": { "required": ["negatives"] },
+      "then": { "required": ["negatives_source"] },
+      "else": { "not": { "required": ["negatives_source"] } }
     }
   ],
   "$defs": {
@@ -341,7 +355,7 @@
       "properties": {
         "code": {
           "enum": [
-            "multiple-itempage", "duplicate-param", "nested-template", "bad-lucy-id", "unparsed-line", "bad-value",
+            "multiple-itempage", "duplicate-param", "nested-template", "bad-lucy-id", "neg-unknown", "unparsed-line", "bad-value",
             "non-integer", "out-of-range", "duplicate-key", "unknown-slot", "augment-slot", "unknown-code",
             "unknown-deity", "unknown-flag", "unknown-sv", "empty-value", "list-truncated", "line-limit",
             "unknown-warning", "trailing-text", "no-classes", "orphan-continuation", "weapon-incomplete"

@@ -132,6 +132,7 @@ from fractions import Fraction
 from typing import Any, NamedTuple
 
 from trioforge.classes import CLASS_CODES
+from trioforge.model import archery
 from trioforge.model import procs as procs_module
 from trioforge.model import reincarnation as reincarnation_module
 from trioforge.model.items import HEROIC_AGI_AVOIDANCE, HEROIC_AGI_EVASION, HEROIC_AVOIDANCE_LIMIT, HEROIC_KEYS, HEROIC_POOL_POINTS, SLOT_INSTANCES, ItemVec, WeaponVec
@@ -730,7 +731,8 @@ def fallback_bonus(damage: Any, delay: Any, two_handed: bool, level: int) -> Fra
 
 
 def weapon_index(
-    weapon: WeaponVec, hand: str, setup: str | None, haste_assumed: Any, dw_factor: Any, ranged_factor: Any = 1, level: int = 50, *, arrow_dmg: Any = 0, quiver_cut: Any = 0, swing_factor: Any = 1
+    weapon: WeaponVec, hand: str, setup: str | None, haste_assumed: Any, dw_factor: Any, ranged_factor: Any = 1, level: int = 50, *, arrow_dmg: Any = 0, quiver_cut: Any = 0, swing_factor: Any = 1,
+    arrow_tiers: Sequence[Any] = (), tier: int = 0,
 ) -> Fraction:
     """One hand's damage index under a setup, the definition of :mod:`trioforge.model.weapons` written out again.
 
@@ -745,7 +747,7 @@ def weapon_index(
       weapon damage at all. A weapon with no damage or no delay scores 0.
     * The **range** place scores under the ``ranged`` setup alone, and only a bow (a weapon of the archery skill) in it: its shot,
       ``(dmg + arrow_dmg) / max(delay x (1 - quiver_cut) / ((1 + haste/100) x swing_factor), 7)`` times ``ranged_factor`` (the rule ``weapons.ranged_factor``), with no damage bonus (a bonus
-      is a main hand's, and nothing says archery gets it). ``arrow_dmg`` is the damage of the assumed arrow (the rule ``archery.arrow``, counted at +0) and ``quiver_cut`` the part of the bow's delay that the quiver cuts
+      is a main hand's, and nothing says archery gets it). ``arrow_dmg`` is the damage of the assumed arrow (the rule ``archery.arrow``, at +0) and ``arrow_tiers`` its damage at every tier, of which the entry for ``tier`` (the tier of the bow: ``ItemVec.tier``) counts where there is a table (:func:`trioforge.model.archery.arrow_at_tier`); and ``quiver_cut`` the part of the bow's delay that the quiver cuts
       (``archery.quiver``: 3/20 for the Fleeting Quiver, which makes the shot worth 20/17 times as much unless the floor holds it), a part of the timer that the client's swing timer cuts after the haste cap; ``swing_factor`` is the factor of the stance (1 outside it), which the timer applies to a bow as to every weapon, before the cut and the floor of 7 tenths of a second; both are 0 for a profile that says nothing of them (the frozen level-50 world), which then scores the bow with no arrow and no cut, and under the stance and the
       floor all the same (the correction of the timer is not gated). Under ``ranged`` the two hands score nothing.
     """
@@ -770,7 +772,7 @@ def weapon_index(
         return fr(weapon.dmg) / weapon.delay * haste * fr(dw_factor)
     if hand == _RANGE_PLACE:  # a bow's shot: its damage and the arrow's per delay, the quiver's factor on it; no damage bonus (a main hand's)
         timer = fr(weapon.delay) * (1 - fr(quiver_cut)) / (haste * fr(swing_factor))
-        return (fr(weapon.dmg) + fr(arrow_dmg)) / max(timer, _SWING_FLOOR) * fr(ranged_factor)
+        return (fr(weapon.dmg) + fr(archery.arrow_at_tier(arrow_dmg, arrow_tiers, tier))) / max(timer, _SWING_FLOOR) * fr(ranged_factor)
     bonus = fr(weapon.bonus) if weapon.bonus else fallback_bonus(weapon.dmg, weapon.delay, weapon.two_handed, level)
     return (fr(weapon.dmg) + bonus) / weapon.delay * haste
 
@@ -826,6 +828,7 @@ class EvalProfile:
     None for the rule default), ``dw_factor`` (the multiplier of the second hand under dual wield), ``ranged_factor`` (the
     multiplier of a bow in the range place under the ``ranged`` setup; 1 by default),
     ``arrow_dmg`` and ``quiver_cut`` (the damage of the assumed arrow, added to the bow's, and the part of the bow's delay that the quiver cuts, which makes the shot worth ``1 / (1 - quiver_cut)`` times as much; 0 by default),
+    ``arrow_tiers`` (the damage of that arrow at +0, +1 and so on, of which the entry for the tier of the bow counts instead of ``arrow_dmg``; empty by default, where the arrow is counted at +0),
     ``haste_bonus`` (the flat haste of Unbound Alacrity, added to the buff haste; 0 by default) and ``stance`` (None, or ``{"swing_factor", "agi_share"}``: the Berserker stance,
     whose factor multiplies the swing of the two hands after the haste cap, and whose share of AGI is what counts of it in the sheet armor class and the evasion) and ``reincarnations`` (how many
     times the player has reincarnated a full trio at level 50: 0 by default, the hard stat cap of 510; see :mod:`trioforge.model.reincarnation`, and :func:`stat_cap_at` for what it does to the cap).
@@ -856,6 +859,7 @@ class EvalProfile:
     arrow_dmg: Any = 0
     quiver_cut: Any = 0
     reincarnations_55: int = 0
+    arrow_tiers: Any = ()
 
     def __post_init__(self) -> None:
         def put(name: str, value: Any) -> None:
@@ -887,6 +891,9 @@ class EvalProfile:
             put(name, _non_negative(name, getattr(self, name)))
         if not self.quiver_cut < 1:
             raise ValueError(f"quiver_cut must be under 1, the whole delay of the bow, not {self.quiver_cut!r}")
+        if not isinstance(self.arrow_tiers, (list, tuple)):
+            raise ValueError(f"arrow_tiers is a list of the arrow's damage at +0, +1 and so on, not {self.arrow_tiers!r}")
+        put("arrow_tiers", tuple(_non_negative(f"arrow_tiers[{tier}]", value) for tier, value in enumerate(self.arrow_tiers)))
         if self.stance is not None:
             stance = self.stance
             if not isinstance(stance, Mapping) or set(stance) != {"swing_factor", "agi_share"}:
@@ -1187,7 +1194,7 @@ def evaluate(
     swinging: dict[str, ItemVec] = {}
     for place, entry in hands.items():
         if entry.weapon is not None:
-            index = weapon_index(entry.weapon, place, setup, haste_assumed, p.dw_factor, p.ranged_factor, p.level, arrow_dmg=p.arrow_dmg, quiver_cut=p.quiver_cut, swing_factor=swing)
+            index = weapon_index(entry.weapon, place, setup, haste_assumed, p.dw_factor, p.ranged_factor, p.level, arrow_dmg=p.arrow_dmg, quiver_cut=p.quiver_cut, swing_factor=swing, arrow_tiers=p.arrow_tiers, tier=entry.tier)
             if place in HAND_PLACES:
                 index *= swing  # (the stance's factor: after the haste, on the hands that swing; a bow's timer takes it itself, before the quiver's cut and the floor)
             parts["WEAPON"] += w.get("DMG", 0) * index

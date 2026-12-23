@@ -57,9 +57,12 @@ setups         the weapon setups of the role (:func:`~trioforge.model.weapons.se
 deity          None: items locked to a deity are left out. A name admits that deity's items
 reincarnations how many times the player has reincarnated a full trio at level 50 (0, a whole number): it raises the stat cap (:mod:`trioforge.model.reincarnation`). The field comes last,
                after ``quiver_cut``, with a default of 0, and it is left out of :meth:`Profile.to_dict` while it is 0, so that the text and the hash of every profile that has none are what they were
-arrow_dmg      the damage of the one assumed arrow, which the shot of a bow in the range place of the ``ranged`` setup adds to the bow's own damage at its tier (``archery.arrow``, counted at +0); the field comes
+arrow_dmg      the damage of the one assumed arrow, which the shot of a bow in the range place of the ``ranged`` setup adds to the bow's own damage at its tier (``archery.arrow``, at +0); the field comes
                after ``stance``, with a default of 0, and is left out of :meth:`Profile.to_dict` while it is 0, as is ``quiver_cut``: a profile made under rules that hold neither rule (the frozen level-50 world)
                has neither key, and its text and its hash are what they were
+arrow_tiers    the damage of that arrow at +0, +1 and so on up to the top tier (the rule ``archery.arrow`` says ``bow``: the arrow has the tier of the bow that shoots it, ``dmg + dmg * n * pct // 100``), of which the shot of a bow
+               counts the entry of the bow's own tier (``ItemVec.tier``); the first entry is ``arrow_dmg``. The field comes after ``arrow_dmg``, with a default of nothing, and is left out of :meth:`Profile.to_dict` while it is empty: a profile made under rules
+               that count the arrow at +0 (the frozen level-50 world has no arrow) is what it was, and a bundle that lacks the table scores the one ``arrow_dmg`` at every tier
 quiver_cut     the part of the bow's delay that the quiver cuts (``archery.quiver``, the client's calculation: the weight reduction in percent times a 400th, 0.15 for the Fleeting Quiver), which makes the shot of a bow worth
                ``1 / (1 - quiver_cut)`` times as much (20/17), after the haste cap; the field comes after ``arrow_dmg``, with a default of 0, and is held under 1 (a quiver that cut the whole delay would be an infinite shot). It is written as the decimal it is
                (the loader holds the rule's cut to a terminating decimal), which every reader takes for the same fraction
@@ -151,7 +154,7 @@ __all__ = [
 
 FORMAT = 1  # the version of the JSON shape
 #: the fields that :meth:`Profile.to_dict` leaves out while they are 0, and that :meth:`Profile.from_dict` may find missing (so that the text of a profile that has none is what it always was)
-OPTIONAL_FIELDS = ("reincarnations", "arrow_dmg", "quiver_cut", "reincarnations_55")
+OPTIONAL_FIELDS = ("reincarnations", "arrow_dmg", "arrow_tiers", "quiver_cut", "reincarnations_55")
 EVIDENCE_LEVELS = ("strict", "wiki")
 AA_CHOICES = ("combat_stability", "natural_durability", "physical_enhancement")
 FAMILIES = ("HP", "MANA", "END")
@@ -390,6 +393,7 @@ class Profile:
     ranged_factor: Any = 1
     stance: Mapping[str, Any] | None = None
     arrow_dmg: Any = 0
+    arrow_tiers: Any = ()
     quiver_cut: Any = 0
     reincarnations: int = 0
     reincarnations_55: int = 0
@@ -434,6 +438,12 @@ class Profile:
                 raise ValueError(f"{name} must be at least 0, not {getattr(self, name)!r}")
         if self.quiver_cut >= 1:
             raise ValueError(f"quiver_cut must be under 1, the whole delay of the bow, not {self.quiver_cut!r}")
+        tiers = self.arrow_tiers
+        if not isinstance(tiers, (list, tuple)) or any(type(entry) is not int or entry < 0 for entry in tiers):
+            raise ValueError(f"arrow_tiers is a list of whole numbers from 0, the damage of the arrow at +0, +1 and so on, not {tiers!r}")
+        if tiers and tiers[0] != self.arrow_dmg:
+            raise ValueError(f"arrow_tiers starts with the arrow's damage at +0, which is arrow_dmg ({self.arrow_dmg!r}), not {tiers[0]!r}")
+        put("arrow_tiers", tuple(tiers))
         put("reincarnations", reincarnation_module.check_plain_count(self.reincarnations))
         put("reincarnations_55", reincarnation_module.check_plain_count(self.reincarnations_55))
         if self.stance is not None:
@@ -511,12 +521,12 @@ class Profile:
     # -- JSON, equality, hash -------------------------------------------------------------------------------
 
     def to_dict(self) -> dict[str, Any]:
-        """Plain JSON data: a ``format`` number, then every field in field order (pools as objects). ``reincarnations``, ``arrow_dmg`` and ``quiver_cut`` (:data:`OPTIONAL_FIELDS`) are there only when they are not 0: the
+        """Plain JSON data: a ``format`` number, then every field in field order (pools as objects). ``reincarnations``, ``arrow_dmg``, ``arrow_tiers`` and ``quiver_cut`` (:data:`OPTIONAL_FIELDS`) are there only when they are not 0 (or empty): the
         precomputed answers and the bundle are for a player who has not reincarnated, and a profile made under rules that hold no arrow and no quiver says nothing of them, so the text and the hash of such profiles are what they were."""
         data: dict[str, Any] = {"format": FORMAT}
         for item in fields(self):
             value = getattr(self, item.name)
-            if item.name in OPTIONAL_FIELDS and value == 0:
+            if item.name in OPTIONAL_FIELDS and not value:
                 continue
             if item.name == "pools":
                 data["pools"] = {family: [_spec_json(spec) for spec in value[family]] for family in value}
@@ -536,7 +546,7 @@ class Profile:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Profile:
-        """The profile of :meth:`to_dict` data. Strict: a missing or unknown key or another format is refused (``reincarnations``, ``arrow_dmg`` and ``quiver_cut`` may be missing: they are 0 then)."""
+        """The profile of :meth:`to_dict` data. Strict: a missing or unknown key or another format is refused (``reincarnations``, ``arrow_dmg``, ``arrow_tiers`` and ``quiver_cut`` may be missing: they are 0 or empty then)."""
         if not isinstance(data, Mapping):
             raise ValueError(f"a profile is a JSON object, not {type(data).__name__}")
         names = [item.name for item in fields(cls)]
@@ -577,6 +587,12 @@ def placements(rules: Any, level: int) -> dict[str, str]:
         "monk": _placement(rules, "monk.bonus_placement", level),
         "iksar": _placement(rules, "race.iksar_ac_placement", level),
     }
+
+
+def _arrow_tiers(rules: Any) -> tuple[int, ...]:
+    """The arrow's damage at every tier (:func:`trioforge.model.archery.arrow_table`) where the rules count the arrow at the tier of the bow, else nothing: a document with no arrow or an untiered one scores the arrow at +0, which is ``arrow_dmg``."""
+    value = archery.arrow(rules)
+    return archery.arrow_table(rules) if value is not None and value["tier"] == "bow" else ()
 
 
 def _unbound_alacrity(rules: Any, level: int, codes: Sequence[str]) -> int:
@@ -766,6 +782,7 @@ def make_profile(
         reincarnations=reincarnations,
         reincarnations_55=reincarnations_55,
         arrow_dmg=archery.arrow_damage(rules),
+        arrow_tiers=_arrow_tiers(rules),
         quiver_cut=_decimal(archery.quiver_cut(rules), "archery.quiver"),
     )
 

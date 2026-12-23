@@ -1090,10 +1090,10 @@ def test_the_committed_manifest_matches_the_installed_files():
 
 
 @real_client
-def test_the_real_zone_names_have_at_least_700_rows_and_exactly_107_flagged():
+def test_the_real_zone_names_have_at_least_700_rows_and_exactly_106_flagged():
     data = ct.read_zones(CLIENT_DIR / ct.ZONES_FILE)
     assert len(data["zones"]) >= 700
-    assert data["flagged_count"] == 107  # 78 until the patch of 2026-11-09 flagged Nektropos Castle (id 28) and added Permafrost Keep (id 888), 80 until the client of 2026-12-09, which flags 27 more (the Kunark zones)
+    assert data["flagged_count"] == 106  # 78 until the patch of 2026-11-09 flagged Nektropos Castle (id 28) and added Permafrost Keep (id 888), 80 until the client of 2026-12-09, which flags 27 more (the Kunark zones), 107 until the client of 2026-12-14, which reads 0 and 0 for Veeshan's Peak (id 108): the zone is open all the same, and rules/hand-lists.json says so
     assert len({zone["id"] for zone in data["zones"]}) == len(data["zones"])
 
 

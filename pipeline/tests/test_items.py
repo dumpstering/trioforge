@@ -564,7 +564,7 @@ def test_a_buckler_with_a_focus_effect_is_a_shield_and_the_held_items_around_it_
     buckler = by_key["w57374"]  # Spiked Buckler: AC 10 and an Improved Damage I focus, so the wiki files it under Focus Items
     assert buckler["name"] == "Spiked Buckler" and "Focus Items" in buckler["categories"]
     assert at_tier(buckler, 0, RULES).is_shield
-    held = [raw for raw in by_key.values() if set(raw["categories"]) & {"Focus Items", "Bard Instrument"} and raw["slots"] == ["SECONDARY"]]
+    held = [raw for raw in by_key.values() if set(raw["categories"]) & {"Focus Items", "Bard Instrument"} and raw["slots"] == ["SECONDARY"] and raw.get("item_type_source") != "hand-list"]  # (a shield that the maintainers' list types stays one when the wiki files it under Focus Items too, as it did for one of them on 2026-12-19)
     assert {raw["name"] for raw in held if (raw["stats"].get("AC") or 0) > 0 and not SHIELD_WORD.search(raw["name"])} >= {
         "A Shimmering Orb", "Rokyls Channelling Crystal", "Lyendlln's Lute",
     }  # fmt: skip
@@ -579,7 +579,7 @@ def test_in_the_real_catalog_exactly_the_items_typed_as_shields_are_shields(caps
         vec = at_tier(raw, 0, RULES)
         assert vec.is_shield is typed, raw["key"]
         assert not (vec.is_shield and vec.weapon is not None), raw["key"]
-        if set(raw["categories"]) & {"Focus Items", "Bard Instrument"} and not SHIELD_WORD.search(raw["name"]):
+        if set(raw["categories"]) & {"Focus Items", "Bard Instrument"} and not SHIELD_WORD.search(raw["name"]) and raw.get("item_type_source") != "hand-list":
             # held items are no shields, whatever their armor class; a buckler with a focus effect is a shield
             assert not vec.is_shield, raw["key"]
         shields.append(raw["evidence"]["level"]) if vec.is_shield else None

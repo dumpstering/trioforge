@@ -1,0 +1,25 @@
+{% extends "base.html.j2" %}
+{#- The glossary: one or two plain sentences for each term the pages use without explaining it (site/glossary.py). A term has an address of its own, /glossary/#<id>, which the pages link to. The kinds of seal are
+    listed from the one table of the site (content.SEALS), so that they say what the rest of the site says. -#}
+{% block main %}
+<main id="main" tabindex="-1" class="wrap prose" data-page="glossary">
+<h1>Glossary</h1>
+{{ ogres() -}}
+<p class="lead">Plain words for the terms the pages use. A page links here for the ones it does not explain.</p>
+<dl class="glossary">
+{% for term in terms %}
+<dt id="{{ term.id }}"><dfn>{{ term.name }}</dfn></dt>
+<dd>{{ term.text }}
+{% if term.seals %}
+<ul>
+{% for label, meaning in seals %}
+<li><strong>{{ label }}</strong>: {{ meaning }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+</dd>
+{% endfor %}
+</dl>
+<p>The numbers behind these words, and where each one comes from, are on the <a href="/rules/">rules page</a>.</p>
+</main>
+{% endblock %}

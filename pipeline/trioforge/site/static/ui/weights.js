@@ -47,6 +47,11 @@
 // a view that has priorities, so that the request, and the Upgrade section, have the weights of the choice. While the kit is the optimizer's for a choice, the answer area says so in one line near
 // the kit, with a Reset, and the heading and the kit value say what they say for any other answer.
 //
+// The presets. A preset (ui/presets.js) is a view like any other: its sliders and priorities are in `settings`, and this code works it out the same way. The answers of presets are kept for the life of the page
+// (`answers`: the result of the request and the records of its items, by the settings that were asked), so that choosing a preset again, after Balanced or another, asks the server for nothing: the answer is drawn
+// at once, with no question, no Stop and no wait. `valueUnderOwn(answer)` is what the row of presets adds to an answer: the value of its kit under the role's own weights (one short call, a kit's value), which the
+// row sets against the balanced kit's.
+//
 // The exchange rates. `showRates()` is what the button under the control asks for: one line, under the control, of what one more point of stamina, strength, WIS or INT, armor class and a resist is worth
 // on the kit that Wear this draws now (the page says which kit: `kitForRates`), in the hit points the kit value is counted in. They are the evaluator's own (engine/kitvalue.js, `ratesOfKit`, the script a
 // shared kit is valued with: fetched by the path, size and SHA-256 of the manifest, checked before it is run) over the bundle and the item table, which the page has not loaded until the visitor asks, so
@@ -296,6 +301,7 @@ export function initWeights(app, words) {
 
   // ---- what is wanted --------------------------------------------------------------------------------------------------------------------
   let wanted = null; // {key, settings, kind, stopped, over, attempt, ask, resent, parked}: the latest settings that no shard answers, while there are any
+  const answers = new Map(); // the answers of presets, by the settings asked: {result, records}
   let timer = null;
   let asking = false; // the question is asked again (Load the optimizer after a no) and not answered: a request made now would be refused, so one waits for the answer
   let looking = null; // the timer that looks at the answer to the question while the line says that it is awaited
@@ -342,6 +348,11 @@ export function initWeights(app, words) {
     root.classList.add("solving");
     setNote(settings.priorities !== app.ownP);
     app.setExaltStandIn(true); // (the kit in the table stands in for the one this request works out: the lines and the plan wait for it, whichever way this was started)
+    const kept = kind === "preset" ? answers.get(keyOf(settings)) : undefined;
+    if (kept !== undefined) {
+      show(one, kept.result, kept.records, kept.totals); // (an answer of this preset for this view was worked out before: it is drawn, and nothing is asked)
+      return;
+    }
     if (declined) {
       say(waitingText()); // (the question is open: this request is made when it is answered yes, in `load`)
       return;
@@ -478,6 +489,13 @@ export function initWeights(app, words) {
     return recordsPromise;
   }
 
+  /** The worn haste the Amplification adds to an item with haste at the tier that opens its slot (the page's `data-amp-haste` and `-tier`, from the rule `tier.amplification`; the engine's `atTier` has no Amplification), else 0. */
+  function amplifiedHaste(base, tier) {
+    const bonus = Number.isSafeInteger(app.ampHaste) ? app.ampHaste : 0;
+    const opens = Number.isSafeInteger(app.ampHasteTier) ? app.ampHasteTier : 0;
+    return base > 0 && bonus > 0 && opens > 0 && tier >= opens ? bonus : 0;
+  }
+
   /** An item of the kit in the shape the page draws a shard's items in (shard.js), from its record in the item table; `haste` is its worn haste at the tier of the answer (0 for none). */
   function itemOf(records, ident, tier) {
     const key = ident.slice(0, ident.lastIndexOf("@"));
@@ -495,7 +513,7 @@ export function initWeights(app, words) {
       source: sourceText(record),
       evidence: typeof record.evidence?.level === "string" ? record.evidence.level : "unknown",
       deity,
-      haste: wornHaste(base, rule === "never" ? 0 : tier, step), // (an item that cannot be upgraded has its +0 haste in a kit of any tier)
+      haste: wornHaste(base, rule === "never" ? 0 : tier, step) + amplifiedHaste(base, rule === "never" ? 0 : tier), // (an item that cannot be upgraded has its +0 haste in a kit of any tier: nothing of the Amplification either)
       icon: typeof record.icon === "string" ? record.icon : null,
       pierce: record.pierce === true,
     };
@@ -537,9 +555,13 @@ export function initWeights(app, words) {
       // while the visitor's answer to the question is awaited nothing is being worked out: no Stop for a request that has not begun, and a line that says what is awaited
       if (engine.consentState?.() === "unknown") waiting(one, attempt);
       else say(working(one), { label: "Stop", action: () => stop(one) });
+      let totals = null; // (the totals of the kit, which a remote client gives apart from the result: the row of presets says what a preset's kit gave up and gained with them)
       const result = await engine.runScenario(requestFor(one.settings), {
         replaceWaiting: true,
         signal: ask.controller.signal,
+        onTotals: (said) => {
+          totals = said;
+        },
         onSent: () => {
           ask.sent = true;
         },
@@ -551,7 +573,7 @@ export function initWeights(app, words) {
       if (result.kit === null) throw new Failure(result.status === "infeasible" && one.settings.stab !== "" ? NO_KIT_MEETS : `${optimizer} found no kit (${result.label ?? "not found in time"}).`); // (for a view with a requirement the proof is that none meets it; the words of a view with none are what they were)
       const records = await track(getRecords());
       if (!live()) return;
-      show(one, result, records);
+      show(one, result, records, totals);
     } catch (error) {
       if (!live()) return;
       if (!one.resent && cancelledByOthers(error, ask.controller)) {
@@ -569,13 +591,14 @@ export function initWeights(app, words) {
   }
 
   /** The answer, in the rows of Wear this and in the answer area. When the page cannot draw it now (another view is on its way) it is kept for `release()`. */
-  function show(one, result, records) {
+  function show(one, result, records, totals = null) {
     const items = result.kit.map((ident) => (ident === null ? null : itemOf(records, ident, one.settings.tier)));
-    if (app.drawSolved({ items, tier: one.settings.tier, hasteAssumed: result.hasteAssumed, value: result.value, kind: one.kind, stats: result.stats }) === false) {
-      one.parked = () => show(one, result, records);
+    if (app.drawSolved({ items, tier: one.settings.tier, hasteAssumed: result.hasteAssumed, value: result.value, kind: one.kind, stats: result.stats, totals }) === false) {
+      one.parked = () => show(one, result, records, totals);
       return;
     }
     one.over = true;
+    if (one.kind === "preset" && result.label === null) answers.set(keyOf(one.settings), { result, records, totals }); // (kept only when it is proven: an answer that ran out of time is not the answer to keep)
     root.classList.remove("solving");
     const label = result.label === null || result.label === undefined ? "" : ` (${result.label})`;
     say(`Kit value ${words.fmtInt(words.displayInt(result.value))}${label}. Exact value (F): ${result.F}.`, { title: true, label: BACK, action: back });
@@ -974,6 +997,25 @@ export function initWeights(app, words) {
     }
   }
 
+  /**
+   * The value of an answered kit under the role's own weights (the sliders and priorities left out), for the row of presets, which sets it against the balanced kit's value: `answer` is `{items, tier}` as the page
+   * drew it. The same evaluator as the rates (a short call in a remote build, after the visitor has agreed to the one that worked the kit out); null when it cannot be had or the visitor has not agreed (nothing is
+   * asked here: the line of the row simply goes without the figure).
+   */
+  async function valueUnderOwn(answer) {
+    const shown = app.displayed;
+    const places = answer.items.flatMap((item, slotIndex) => (item ? [{ slotIndex, key: item.key, tier: answer.tier }] : []));
+    if (places.length === 0) return null;
+    try {
+      const [bundle, engine, records] = await track(Promise.all([getBundle(), getEvaluator(), recordsFor(places)]));
+      if (!readGate(engine, remote).go) return null;
+      const done = await engine.valueOfKit({ bundle, records, race: shown.race, role: shown.role, buffs: shown.buffs, evidence: shown.ev, deity: null, places, ...(shown.setup === "ranged" ? { madeFor: "ranged" } : {}) });
+      return typeof done?.value === "number" && Number.isFinite(done.value) ? done.value : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** The button of the rates, a disclosure: the first press opens the line and works the rates out, the next closes it and stops following the kit. The focus stays on the button. */
   function showRates() {
     if (ratesOn) {
@@ -1003,5 +1045,5 @@ export function initWeights(app, words) {
   }
 
   sync(app.displayed.weights);
-  return { sync, text, settle, release, cancel, loadOwn, hasOwn: () => owns !== null, custom, counted, normalize, allOff, showRates, ratesChanged };
+  return { sync, text, settle, release, cancel, loadOwn, hasOwn: () => owns !== null, custom, counted, normalize, allOff, showRates, ratesChanged, valueUnderOwn };
 }

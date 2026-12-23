@@ -81,7 +81,7 @@ test("the search says how many classes are left, names a word that is no class, 
   await open(page, "/");
   await type(page, "pal");
   await expect(page.locator("#picker-status")).toHaveText("Pick 2 more classes.");
-  await type(page, "pal mnk bers");
+  await type(page, "pal mnk berse"); // ("bers" is a nickname of the Berserker now, and finishes the three: a word that is only a start is still being typed)
   await expect(page.locator("#picker-status")).toHaveText("Pick 1 more class.");
   await type(page, "pal mnk xyz");
   await expect(page.locator("#picker-status")).toHaveText("Pick 1 more class. Not a class: xyz.");
@@ -284,7 +284,8 @@ test("the home page asks for the page, the stylesheet, the boot script and the p
   await page.waitForLoadState("networkidle");
   expect(asked.filter((path) => !path.startsWith("/assets/"))).toEqual(["/"]);
   const home = await (await request.get("/")).text();
-  const assets = [...home.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((m) => m[1]).sort();
+  // (the pair of ogres at the foot of a page is an img of the festival, "yule-" in its name, which the browser loads late and only in its weeks: out of them it has no box and is never asked for, so it is no file of the page here)
+  const assets = [...home.matchAll(/(?:href|src)="(\/assets\/(?!yule-)[^"]+)"/g)].map((m) => m[1]).sort();
   expect(assets, "a stylesheet and two scripts").toHaveLength(3);
   // the files the page names, and besides them the pictures of the theme that its stylesheet asks for: hashed PNGs of this site
   const wanted = asked.filter((path) => path.startsWith("/assets/"));
@@ -292,7 +293,7 @@ test("the home page asks for the page, the stylesheet, the boot script and the p
   for (const path of wanted.filter((path) => path.endsWith(".png"))) expect(path, "a picture of the theme").toMatch(/^\/assets\/[a-z0-9-]+-[A-Z0-9]{8}\.png$/);
   const [slug] = await builtTrios(request);
   const trio = await (await request.get(`/trio/${slug}/`)).text();
-  expect([...trio.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((m) => m[1]).sort(), "the same three files as a trio page").toEqual(assets);
+  expect([...trio.matchAll(/(?:href|src)="(\/assets\/(?!yule-)[^"]+)"/g)].map((m) => m[1]).sort(), "the same three files as a trio page").toEqual(assets);
 });
 
 // ---- accessibility and layout ---------------------------------------------------------------------------------------------------------------

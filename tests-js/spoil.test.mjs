@@ -499,6 +499,32 @@ describe("the setting", () => {
     expect($("#spoil-toggle").checked).toBe(true);
   });
 
+  it("tells what asked to be told when the filter turns on or off, by the switch, by another tab and by a page that comes back from the cache, and not when nothing changes", async () => {
+    start();
+    const told = vi.fn(() => spoil.active());
+    spoil.onChange(told);
+    await toggle(true);
+    expect(told).toHaveBeenLastCalledWith();
+    expect(told).toHaveReturnedWith(true);
+    await toggle(false);
+    expect(told).toHaveReturnedWith(false);
+    expect(told).toHaveBeenCalledTimes(2);
+    window.localStorage.setItem(SPOIL_KEY, "1");
+    window.dispatchEvent(new window.StorageEvent("storage", { key: SPOIL_KEY, newValue: "1" }));
+    await settle();
+    expect(told).toHaveBeenCalledTimes(3);
+    expect(told).toHaveLastReturnedWith(true);
+    window.localStorage.removeItem(SPOIL_KEY);
+    window.dispatchEvent(new window.PageTransitionEvent("pageshow", { persisted: true }));
+    await settle();
+    expect(told).toHaveBeenCalledTimes(4);
+    expect(told).toHaveLastReturnedWith(false);
+    window.dispatchEvent(new window.StorageEvent("storage", { key: "another-key", newValue: "1" }));
+    window.dispatchEvent(new window.PageTransitionEvent("pageshow", { persisted: false }));
+    await settle();
+    expect(told).toHaveBeenCalledTimes(4);
+  });
+
   it("reads the setting again when a page comes back from the cache of the browser (the Back button), and only then", async () => {
     start();
     window.localStorage.setItem(SPOIL_KEY, "1"); // (the visitor ticked the box on another page, and came Back to this one, which the browser kept as it was)

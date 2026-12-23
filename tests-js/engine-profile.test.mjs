@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BundleError, assembleProfile, readBundle } from "../pipeline/trioforge/site/static/engine/profile.js";
+import { BundleError, ChoiceError, assembleProfile, readBundle } from "../pipeline/trioforge/site/static/engine/profile.js";
 import { FULL, SAMPLE, describeFull } from "./engine-fixtures.mjs";
 import { expectWithin, stopwatch } from "./timing.mjs";
 
@@ -9,6 +9,8 @@ import { expectWithin, stopwatch } from "./timing.mjs";
 
 const BUNDLE = "profiles/pal-mnk-ber-l50.bundle.json";
 const GOOD = { race: "HUM", role: "tank", buffs: "own" };
+/** The roles that only a pool offers (`POOL_ROLES` of model/roles.py): a profile of one is made at an evidence level alone. */
+const POOL_ROLES = new Set(["ranged"]);
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const sampleBundle = () => clone(SAMPLE.read(BUNDLE));
 
@@ -82,12 +84,18 @@ function parityTests(set) {
         for (const role of Object.keys(bundle.roles)) {
           for (const buffs of Object.keys(bundle.buffs)) {
             for (const options of [{}, ...levels.map((evidence) => ({ evidence }))]) {
-              expect(found.has(JSON.stringify([race, role, buffs, options])), `${race} ${role} ${buffs} ${JSON.stringify(options)}`).toBe(true);
+              // (the ways that can be made, as ways_for of export/fixture_tables.py has them: a role that a pool alone offers has no profile with no level, and no role has one at a level whose pool gives it no setup;
+              // the listing has exactly those: a way that cannot be made is not in it)
+              const makeable = !(POOL_ROLES.has(role) && options.evidence === undefined) && !(options.evidence !== undefined && bundle.roles[role].setups_by_evidence[options.evidence].length === 0);
+              expect(found.has(JSON.stringify([race, role, buffs, options])), `${race} ${role} ${buffs} ${JSON.stringify(options)}`).toBe(makeable);
             }
           }
         }
       }
-      expect([...found].filter((way) => way.includes('"deity"')).length).toBeGreaterThanOrEqual(3);
+      // (the deity profiles are exactly one in the last role and one at each level of the middle role that can be made, as fixture_tables.py makes them: three, unless the middle role is the Ranged one, which the strict level gives no setup)
+      const roleNames = Object.keys(bundle.roles);
+      const middle = bundle.roles[roleNames[Math.floor(roleNames.length / 2)]];
+      expect([...found].filter((way) => way.includes('"deity"')).length).toBe(1 + levels.filter((evidence) => middle.setups_by_evidence[evidence].length > 0).length);
     });
 
     it(`${slug}: the setups of a profile are those of its evidence level, and with none those of the role`, () => {
@@ -97,14 +105,23 @@ function parityTests(set) {
       let different = 0;
       for (const role of Object.keys(raw.roles)) {
         const row = raw.roles[role];
-        const none = assembleProfile(bundle, { race: "HUM", role, buffs: "own" });
-        expect(none.setups).toEqual(row.setups);
-        expect(none.evidence).toBe(raw.profile_common.evidence);
+        let none = null;
+        if (POOL_ROLES.has(role)) {
+          expect(() => assembleProfile(bundle, { race: "HUM", role, buffs: "own" }), role).toThrow(ChoiceError); // (a bow is never assumed: no profile with no level)
+        } else {
+          none = assembleProfile(bundle, { race: "HUM", role, buffs: "own" });
+          expect(none.setups).toEqual(row.setups);
+          expect(none.evidence).toBe(raw.profile_common.evidence);
+        }
         for (const evidence of raw.evidence_levels) {
+          if (row.setups_by_evidence[evidence].length === 0) {
+            expect(() => assembleProfile(bundle, { race: "HUM", role, buffs: "own", evidence }), `${role} at ${evidence}`).toThrow(ChoiceError); // (the pool of that level gives the role no setup: it has no profile there)
+            continue;
+          }
           const at = assembleProfile(bundle, { race: "HUM", role, buffs: "own", evidence });
           expect(at.setups).toEqual(row.setups_by_evidence[evidence]);
           expect(at.evidence).toBe(evidence);
-          different += JSON.stringify(at.setups) !== JSON.stringify(none.setups);
+          if (none !== null) different += JSON.stringify(at.setups) !== JSON.stringify(none.setups);
         }
       }
       expect(different).toBeGreaterThan(0); // the public catalog has no strict shield: strict lacks the setup the fallback has

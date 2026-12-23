@@ -31,6 +31,7 @@ from trioforge.data.jsonio import load_strict
 
 LIVE = REPO / "rules" / "held.json"
 KEPT = ("w41", "w42")
+VEESHANS_PEAK = 108  # (the client's zone id)
 FIVE_TAGS = EXPANSION_ERAS + EPIC_ERAS + CHARDOK_ERAS
 
 
@@ -95,19 +96,34 @@ def test_the_note_of_a_kept_key_is_true_of_its_item(live_world, live_held, key):
 #: notes as they would be if a claim were false, each with the fault that the test must find
 FALSE_KEPT_NOTES = [
     ("w41", "Reward of the Warrior Epic Quest. Without its key it would be in the default kits with the numbers of its page, and no number for it is confirmed since the expansion: its wiki page is at revision 162950, an edit of July, and EQ Legends Tools does not list it.", "the revision is another"),
-    ("w41", "Reward of the Druid Epic Quest. Without its key it would be in the default kits with the numbers of its page, and no number for it is confirmed since the expansion: its wiki page is at revision 162951, an edit of July, and EQ Legends Tools does not list it.", "the item is no reward of that quest"),
-    ("w41", "Reward of the Warrior Epic Quest, which also gives Blade of Tactics and Jagged Blade of War. Without its key it would be in the default kits with the numbers of its page, and no number for it is confirmed since the expansion: its wiki page is at revision 162951, an edit of July, and EQ Legends Tools does not list it.", "the second blade is the held item itself, not a newer page"),
-    ("w41", "Reward of the Warrior Epic Quest, which also gives Blade of Tactics and Blade of Memory. Without its key it would be in the default kits with the numbers of its page, and no number for it is confirmed since the expansion: its wiki page is at revision 162951, an edit of July, and EQ Legends Tools does not list it.", "the quest table does not list that blade"),
-    ("w42", "Reward of the Druid Epic Quest, whose giver stands in Erudin. Without its key it would be in the default kits with the numbers of its page, and no number for it is confirmed since the expansion: its wiki page is at revision 162935, an edit of July, and EQ Legends Tools does not list it.", "the giver stands in another zone"),
-    ("w42", "Reward of the Druid Epic Quest, whose giver stands in Burning Woods. No number for it is confirmed since the expansion: its wiki page is at revision 162935, an edit of July, and EQ Legends Tools does not list it.", "it says nothing the ladder can hold it to"),
-    ("w42", "Reward of the Druid Epic Quest, whose giver stands in Burning Woods. Without its key it would be in the default kits with the numbers of its page, and no number for it is confirmed since the expansion: its wiki page is at revision 162935, an edit of July.", "it names no word on EQ Legends Tools"),
+    ("w41", "Reward of the Druid Epic Quest. Without its key it would be in the default kits with the numbers of its page, and no number for it is confirmed since the expansion: its wiki page is at revision 210918, an edit of 2026-12-18, and EQ Legends Tools does not list it.", "the item is no reward of that quest"),
+    ("w41", "Reward of the Warrior Epic Quest, which also gives Blade of Tactics and Jagged Blade of War. Without its key it would be in the default kits with the numbers of its page, and no number for it is confirmed since the expansion: its wiki page is at revision 210918, an edit of 2026-12-18, and EQ Legends Tools does not list it.", "the second blade is the held item itself, not a newer page"),
+    ("w41", "Reward of the Warrior Epic Quest, which also gives Blade of Tactics and Blade of Memory. Without its key it would be in the default kits with the numbers of its page, and no number for it is confirmed since the expansion: its wiki page is at revision 210918, an edit of 2026-12-18, and EQ Legends Tools does not list it.", "the quest table does not list that blade"),
+    ("w42", "Reward of the Druid Epic Quest, whose giver stands in Erudin. Without its key it would be in the default kits with the numbers of its page, and no number for it is confirmed since the expansion: its wiki page is at revision 210919, an edit of 2026-12-18, and EQ Legends Tools does not list it.", "the giver stands in another zone"),
+    ("w42", "Reward of the Druid Epic Quest, whose giver stands in Burning Woods. No number for it is confirmed since the expansion: its wiki page is at revision 210919, an edit of 2026-12-18, and EQ Legends Tools does not list it.", "it says nothing the ladder can hold it to"),
+    ("w42", "Reward of the Druid Epic Quest, whose giver stands in Burning Woods. Without its key it would be in the default kits with the numbers of its page, and no number for it is confirmed since the expansion: its wiki page is at revision 210919, an edit of 2026-12-18.", "it names no word on EQ Legends Tools"),
     ("w42", "Reward of the Druid Epic Quest, whose giver stands in Burning Woods. Without its key it would be in the default kits with the numbers of its page, and no number for it is confirmed since the expansion: EQ Legends Tools does not list it.", "it names no revision"),
+    ("w41", "Reward of the Warrior Epic Quest. Without its key it would be in the default kits with the numbers of its page, and no number for it is confirmed since the expansion: its wiki page is at revision 210918, an edit of 2026-12-18 that only changed how its flags are written (its numbers are those of revision 162950, an edit of July), and EQ Legends Tools does not list it.", "the base recorded another revision for the numbers"),
+    ("w42", "Reward of the Druid Epic Quest, whose giver stands in Burning Woods. Without its key it would be in the default kits with the numbers of its page, and no number for it is confirmed since the expansion: its wiki page is at revision 210919, an edit of 2026-12-18 that only changed how its flags are written (its numbers are those of revision 162951, an edit of July), and EQ Legends Tools does not list it.", "the base recorded another revision, that of the other item"),
 ]
 
 
 @pytest.mark.parametrize(("key", "note", "why"), FALSE_KEPT_NOTES)
 def test_a_note_that_the_ladder_and_the_catalog_do_not_bear_out_is_found(live_world, key, note, why):
     assert kept_note_problems(live_world, key, note), why
+
+
+def test_a_note_that_names_the_revision_of_the_numbers_is_held_to_the_catalog_of_the_base_and_the_blades_to_that_revision(live_world, live_held):
+    """The wiki rewrote the flags of every page on 2026-12-18, so the page of a kept key is a newer revision than the reworked blades that its quest also gives, with the numbers of July: the note says the revision of the numbers
+    (``its numbers are those of revision N``), the catalog of the base must have recorded that revision for the item, and the blades are compared to it."""
+    note = live_held.items["w41"]["note"]
+    assert "its numbers are those of revision 162951" in note and kept_note_problems(live_world, "w41", note) == []
+    wrong = kept_note_problems(live_world, "w41", note.replace("those of revision 162951", "those of revision 162950"))
+    assert any("the numbers are those of revision 162950" in problem and "the base has 162951" in problem for problem in wrong), wrong
+    other = kept_note_problems(live_world, "w41", note.replace("those of revision 162951", "those of revision 162935"))
+    assert any("the base has 162951" in problem for problem in other), other  # (the revision of the other kept item)
+    bare = kept_note_problems(live_world, "w41", note.replace(" (its numbers are those of revision 162951, an edit of July)", ""))
+    assert any("a reworked blade" in problem for problem in bare), bare  # (without it the blades are compared to the page's own revision, which the wiki's rewrite of the flags made the newest)
 
 
 def test_a_note_is_found_false_of_an_item_that_the_pool_leaves_out_whether_or_not_its_key_is_on_the_list(live_world, live_catalog):  # noqa: F811
@@ -150,4 +166,5 @@ def test_the_live_rules_offer_the_expansion_and_hold_only_the_two_keys(live_worl
     assert levels["strict"] == 0 and levels["wiki"] > 6000  # (5,335 at the level wiki on the catalog of 2026-12-09 when the expansion was held)
     assert sorted(key for key, evidence in given.items() if any(reason["code"] == "held-until-real" for reason in evidence["reasons"])) == list(KEPT)
     assert {given[key]["level"] for key in KEPT} == {"hidden"}
-    assert live_world.flagged >= flagged_of(frozen.ROOT / "derived" / "client" / "zones.json") | set(EXPANSION_ZONES)  # (the client flags the zones of the expansion)
+    assert live_world.flagged >= flagged_of(frozen.ROOT / "derived" / "client" / "zones.json") | (set(EXPANSION_ZONES) - {VEESHANS_PEAK})  # (the client flags the zones of the expansion but Veeshan's Peak: the client of 2026-12-14 reads 0 and 0 for it)
+    assert VEESHANS_PEAK not in live_world.flagged and VEESHANS_PEAK in ev.HandLists.from_data(live_world.ladder["hand"], "the live hand lists").exists_unflagged_ids  # (it is open all the same, and the hand lists say so)

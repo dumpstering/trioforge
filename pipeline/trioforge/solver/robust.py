@@ -29,8 +29,8 @@ The variants (:func:`perturbations`)
   reading, ``top`` (after the cap), and no in-game test is named for them. The numbers in the labels are the alternative's own.
   The Iksar rule lists no alternative of its own; it has the same two readings as the Monk bonus, so it takes the Monk
   rule's alternative placement unless the rules file gives it one.
-  The weapon rate changes the item views, not the profile, so its profile is the base profile and its
-  :attr:`Perturbation.item_options` carry ``{"weapon_pct": 5}`` (the rule is 10 now and 5 its alternative).
+  The weapon rate changes the item views, and the arrow of a profile whose arrow has the tier of the bow (its ``arrow_tiers``, made again at the other rate); :attr:`Perturbation.item_options`
+  carry ``{"weapon_pct": 5}`` (the rule is 10 now and 5 its alternative).
 
 A variant is listed only if it can change the answer: a weight group needs a weight above zero (the mana group also a
 mana pool), the band needs a mana pool with a mana weight, the Monk variants a Monk and an armor class weight, the Iksar
@@ -55,6 +55,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from trioforge.model import archery
 from trioforge.model.buffs import BuffSet
 from trioforge.model.items import SLOT_GROUPS, SLOT_INSTANCES, ItemVec, at_tier
 from trioforge.model.profile import Profile
@@ -197,7 +198,10 @@ def describe_perturbations(profile: Profile, rules: Any, *, setup: str | None = 
         for alternative in rules.alternatives("tier.weapon_damage_pct"):
             percent = alternative["value"]
             if percent != current:
-                add(f"Weapon damage +{percent}%", profile, "tier.weapon_damage_pct", {"weapon_pct": percent})
+                variant = profile  # (the items take the rate through ``weapon_pct``; an arrow that has the tier of the bow takes it as well: Shardwing Arrow at +11 is 18, not 25)
+                if profile.arrow_tiers:
+                    variant = dataclasses.replace(profile, arrow_tiers=archery.arrow_table(rules, weapon_pct=percent))
+                add(f"Weapon damage +{percent}%", variant, "tier.weapon_damage_pct", {"weapon_pct": percent})
     return out
 
 

@@ -2044,3 +2044,41 @@ describe("the page code", () => {
     }
   });
 });
+
+// ---- the view that a link to a shared kit carries ------------------------------------------------------------------------------------------------------
+// The Share buttons make their link from the switches of the view the page shows (`shareQuery`: what the page writes in its own address), and from nothing else of the address.
+
+describe("shareQuery: the switches of the view the page shows, for the link of a shared kit", () => {
+  it("is empty while the page shows the view it was made with", async () => {
+    const { app } = mount("?utm_source=somewhere");
+    await app.whenIdle();
+    expect(app.shareQuery()).toBe("");
+  });
+
+  it("holds the race, the build and the tier of a view that was asked for, and nothing else of the address", async () => {
+    const { app } = mount("?race=TRL&role=melee&tier=0&utm_source=somewhere&junk=1");
+    await app.whenIdle();
+    const query = new URLSearchParams(app.shareQuery());
+    expect(Object.fromEntries(query)).toMatchObject({ race: "TRL", role: "melee", tier: "0" });
+    expect([...query.keys()].every((key) => ["race", "role", "tier", "setup", "buffs", "haste", "reinc", "stab", "w", "p"].includes(key))).toBe(true);
+    expect(query.has("utm_source")).toBe(false);
+    expect(query.has("junk")).toBe(false);
+  });
+
+  it("keeps both reincarnation counts, the ones done at level 50 and the ones done at level 55, and nothing else of the address", async () => {
+    const { app } = mount("?reinc=3&reinc55=2&utm_source=somewhere");
+    await app.whenIdle();
+    const query = new URLSearchParams(app.shareQuery());
+    expect(Object.fromEntries(query)).toMatchObject({ reinc: "3", reinc55: "2" });
+    expect(query.has("utm_source")).toBe(false);
+  });
+
+  it("follows a switch that is moved: the link of the new view is the new address", async () => {
+    const { app } = mount();
+    await app.whenIdle();
+    choose("#role-melee");
+    await app.whenIdle();
+    expect(new URLSearchParams(app.shareQuery()).get("role")).toBe("melee");
+    expect(app.shareQuery()).toBe(window.location.search.slice(1));
+  });
+});

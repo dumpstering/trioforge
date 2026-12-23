@@ -38,7 +38,7 @@
 // tier limit is MAX_TIER of tiers.js, and the source of this file holds no number but 0 and 1 (tests-js/engine-literals.test.mjs scans it).
 // Lookups of a name from the data go through a Map or a Set. A list that is given is read whole: a hole in one is a ModelError.
 
-import { BOW_SKILL, CONSTANTS, DEFAULT_LEVEL, RANGE_GROUP, RANGED_SKILL, SWING_FLOOR, UNITS, fallbackBonus, monkTable, profileOf } from "./evaluate.js";
+import { BOW_SKILL, CONSTANTS, DEFAULT_LEVEL, RANGE_GROUP, RANGED_SKILL, SWING_FLOOR, UNITS, arrowAtTier, fallbackBonus, monkTable, profileOf } from "./evaluate.js";
 import { CLASS_CODES } from "./items.js";
 import { PER_MINUTE_TO_INDEX, ProcTable } from "./procs.js";
 import { BACKSTAB_MODES, LIMITS, NO_PIERCER_WORDS, isPlainObject as isPlain } from "./protocol.js";
@@ -428,7 +428,7 @@ export function procCandidates(table, item, hand) {
 }
 
 /** What the item adds in the hand under the setup at the percent haste, exactly (`damage_index_exact` in weapons.py). */
-export function damageIndex(item, hand, setup, hastePercent, dwFactor, rangedFactor = ONE, swingFactor = ONE, level = DEFAULT_LEVEL, arrowDmg = ZERO, quiverCut = ZERO) {
+export function damageIndex(item, hand, setup, hastePercent, dwFactor, rangedFactor = ONE, swingFactor = ONE, level = DEFAULT_LEVEL, arrowDmg = ZERO, quiverCut = ZERO, arrowTiers = []) {
   if (setup === "stick" || !allowedInHand(item, hand, setup) || !isWeapon(item)) return ZERO;
   if ((setup === "ranged") !== (hand === RANGE_GROUP)) return ZERO; // the hands of the bow setup are stat sticks, and the range place scores in no other setup
   const { weapon } = item;
@@ -439,7 +439,7 @@ export function damageIndex(item, hand, setup, hastePercent, dwFactor, rangedFac
   if (hand === RANGE_GROUP) {
     // a bow's shot as the client's timer makes it: the delay over the haste and the stance's factor, the quiver's cut of it, never under 7 tenths of a second; no bonus, which is a main hand's
     const timer = delay.mul(ONE.sub(quiverCut)).div(haste.mul(swingFactor));
-    return damage.add(arrowDmg).div(timer.compare(SWING_FLOOR) < 0 ? SWING_FLOOR : timer).mul(rangedFactor);
+    return damage.add(arrowAtTier(arrowDmg, arrowTiers, item.tier)).div(timer.compare(SWING_FLOOR) < 0 ? SWING_FLOOR : timer).mul(rangedFactor); // (the arrow of the bow's own tier)
   }
   const bonus = weapon.bonus !== null && weapon.bonus !== 0 ? whole(weapon.bonus) : fallbackBonus(weapon.twoHanded, delay, damage, level);
   return damage.add(bonus).div(delay).mul(haste).mul(swingFactor);
@@ -1556,7 +1556,7 @@ class Builder {
     }
     for (const { col, group, item } of this.itemCols) {
       if (!WEAPON_GROUPS.has(group)) continue;
-      const index = damageIndex(item, group, setup, this.hasteAssumed, this.p.dwFactor, this.p.rangedFactor, this.p.swing, this.p.level, this.p.arrowDmg, this.p.quiverCut);
+      const index = damageIndex(item, group, setup, this.hasteAssumed, this.p.dwFactor, this.p.rangedFactor, this.p.swing, this.p.level, this.p.arrowDmg, this.p.quiverCut, this.p.arrowTiers);
       if (index.sign() !== 0) this.addObj(col, w.mul(index));
     }
   }
@@ -1723,7 +1723,7 @@ export class LevelPrograms {
     if (w.sign() !== 0) {
       const setup = builder.setup ?? "stick";
       for (const { col, group, item } of builder.weaponCols) {
-        const weapon = damageIndex(item, group, setup, level, builder.p.dwFactor, builder.p.rangedFactor, builder.p.swing, builder.p.level, builder.p.arrowDmg, builder.p.quiverCut);
+        const weapon = damageIndex(item, group, setup, level, builder.p.dwFactor, builder.p.rangedFactor, builder.p.swing, builder.p.level, builder.p.arrowDmg, builder.p.quiverCut, builder.p.arrowTiers);
         if (weapon.sign() !== 0) c[col] = real((builder.obj.get(col) ?? ZERO).add(w.mul(weapon)));
       }
     }

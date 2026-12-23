@@ -154,6 +154,25 @@ def test_a_field_the_tooltip_leaves_out_keeps_the_wiki_value_and_the_report_says
     assert {"weight", "size", "races", "deity"} <= set(unknown["fields"])
 
 
+def test_a_wiki_line_left_blank_that_the_tooltip_does_not_replace_keeps_its_warning_so_the_note_says_left_blank():
+    """The wiki wrote pages with blank Class and Race lines on 2026-12-18. A tooltip that states the class and no race leaves the race of the wiki in place, an empty list: its warning stays too, or the note would say
+    that the page states race NONE, which it does not. The warning of a line the tooltip replaced (the class here) goes, as ever: the parse warnings are those of the tooltip for what it states."""
+    from trioforge.data import evidence
+
+    blank = WIKI_CHECKMATE.replace("Class: WAR MNK ROG BER<br>", "Class: <br>").replace("Race: ALL<br>", "Race: <br>")
+    wiki = wiki_item(content=blank)
+    assert wiki["classes"] == [] and wiki["races"] == [] and {"code": "bad-value", "field": "race"} in wiki["parse_warnings"]
+    page = tooltip(["Slot: EAR", "AC: 6", "Class: BER"])
+    (merged,), report = eqlt_merge.merge_eqlegendstools([wiki], [page])
+    assert merged["classes"] == ["BER"] and merged["races"] == []
+    assert {"code": "bad-value", "field": "race"} in merged["parse_warnings"] and {"code": "bad-value", "field": "class"} not in merged["parse_warnings"]
+    assert evidence._empty_list(merged, "races", "race") == "left blank"
+    assert "races" in report["left_unknown"][0]["fields"]
+    stated = tooltip(["Slot: EAR", "AC: 6", "Class: BER", "Race: HUM ERU"])  # a tooltip that states the race replaces the wiki's list and its warning
+    (merged,), _ = eqlt_merge.merge_eqlegendstools([wiki], [stated])
+    assert merged["races"] and {"code": "bad-value", "field": "race"} not in merged["parse_warnings"]
+
+
 def test_a_new_item_with_no_weight_has_none_not_zero():
     (added,), _ = eqlt_merge.merge_eqlegendstools([], [tooltip(["Slot: EAR", "Class: ALL"])])
     assert added["weight"] is None and added["size"] is None and added["stats"] == {}

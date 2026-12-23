@@ -390,7 +390,7 @@ def test_assemble_hands_out_copies_so_that_a_caller_cannot_change_the_bundle(pmb
 
 
 def test_the_profile_parts_are_split_by_what_varies_and_nothing_is_in_two_places(pmb):
-    fields = [item.name for item in dataclasses.fields(Profile) if item.name not in ("reincarnations", "arrow_dmg", "quiver_cut", "reincarnations_55")]  # (the fields are left out of the JSON of a profile that has none, which every profile of this bundle, made under the frozen rules, is: test_archery_export.py holds the bundle of the live rules)
+    fields = [item.name for item in dataclasses.fields(Profile) if item.name not in ("reincarnations", "arrow_dmg", "arrow_tiers", "quiver_cut", "reincarnations_55")]  # (the fields are left out of the JSON of a profile that has none, which every profile of this bundle, made under the frozen rules, is: test_archery_export.py holds the bundle of the live rules)
     common, race_part, role_part, buff_part = (
         set(pmb["profile_common"]),
         {"race", "naked", "iksar_ac"},

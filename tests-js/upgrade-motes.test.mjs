@@ -522,6 +522,20 @@ describe("the gear", () => {
     expect(text("#upgrade-motes-for")).toMatch(/^For your gear \(the kit Equip now wears\): kit value now [\d,]+\.$/);
   });
 
+  it("says of the arrow, for a kit that shoots a bow where the page's arrow has the tier of the bow, that it is an item of its own, and says nothing for any other kit", async () => {
+    const { panel } = opened({ ...EQUIP, scenario: { ...EQUIP.scenario, setup: "ranged" } });
+    document.getElementById("weapons").setAttribute("data-arrow", "Shardwing Arrow|12 13 14 15 16 18 19 20 21 22 24 25"); // (read when the list is drawn)
+    type($("#upgrade-motes-n"), "3");
+    await waitFor(() => expect(lines()).toHaveLength(3));
+    expect(text("#upgrade-motes-arrow")).toBe("A step on the bow counts the arrow at the bow's new tier. The arrow is an item of its own: bring it up with the bow. Its motes are not in this list.");
+    expect($("#upgrade-motes-arrow").hidden).toBe(false);
+    panel.setGear(gearOf(EQUIP)); // (the same kit, counted for the setup of its own)
+    type($("#upgrade-motes-n"), "4");
+    await waitFor(() => expect(lines()).toHaveLength(4));
+    expect($("#upgrade-motes-arrow").hidden).toBe(true);
+    expect($("#upgrade-motes-arrow").textContent).toBe("");
+  });
+
   it("takes the weights of the request Equip now was made for", async () => {
     opened(WEIGHTED);
     type($("#upgrade-motes-n"), String(WEIGHTED.motes));

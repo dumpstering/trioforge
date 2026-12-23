@@ -237,7 +237,8 @@ test("a page of an item asks for the page, the stylesheet, the boot script and t
   expect(asked.filter((path) => !path.startsWith("/assets/"))).toEqual([`/item/${key}/`]);
   // the three files every page loads first: the same as the trio page's
   const trio = await (await request.get(TRIO)).text();
-  const trioAssets = [...trio.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((m) => m[1]).sort();
+  // (the pair of ogres at the foot of a page is an img of the festival, "yule-" in its name, which the browser loads late and only in its weeks: out of them it has no box and is never asked for, so it is no file of the page here)
+  const trioAssets = [...trio.matchAll(/(?:href|src)="(\/assets\/(?!yule-)[^"]+)"/g)].map((m) => m[1]).sort();
   expect(trioAssets, "a stylesheet and two scripts").toHaveLength(3);
   // the files the page names, and besides them the pictures of the theme that its stylesheet asks for: hashed PNGs of this site
   const wanted = asked.filter((path) => path.startsWith("/assets/"));

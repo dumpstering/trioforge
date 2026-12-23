@@ -313,20 +313,28 @@ def landmark_names(html) -> list[str]:
     return names
 
 
+#: the landmarks that the sentence about the kits adds to a page (``test_site_zone_pages.py`` holds them): the older ones are held as they were
+KITS_LANDMARKS = ("Is this good, and for whom", "In the published best kits")
+
+
+def without_kits(names):
+    return [name for name in names if name not in KITS_LANDMARKS and not name.startswith("Number of kits that")]
+
+
 def test_no_two_landmarks_of_an_item_page_have_the_same_name_the_section_and_the_scrolling_region_in_it_included(built, table):
     for key in build.item_page_keys(table):
         names = landmark_names(item_html(built.out, key))
         assert len(names) == len(set(names)), (key, names)  # (axe: landmark-unique)
-    weapon = landmark_names(item_html(built.out, "w80524"))
+    weapon = without_kits(landmark_names(item_html(built.out, "w80524")))
     assert weapon[:4] == ["Stats by tier", "Stats of Gristmill Maul at each tier, +0 to +10", "Weapon", "Damage and delay of Gristmill Maul at each tier, +0 to +10"]
-    assert landmark_names(item_html(built.out, "w90001"))[:2] == ["Stats by tier", "Stats of Helm of the Stoneward at each tier, +0 to +10"]
+    assert without_kits(landmark_names(item_html(built.out, "w90001")))[:2] == ["Stats by tier", "Stats of Helm of the Stoneward at each tier, +0 to +10"]
 
 
 # ---- facts, sources, evidence, best for and the credit -----------------------------------------------------------------------------------
 
 
 def test_the_sections_of_a_page_are_the_ones_the_page_promises_in_order(built):
-    headings = lambda key: [h.text() for h in item_html(built.out, key).find("main").find_all("h2")]  # noqa: E731
+    headings = lambda key: without_kits([h.text() for h in item_html(built.out, key).find("main").find_all("h2")])  # noqa: E731
     assert headings("w90001") == ["Stats by tier", "Sources", "Best for these trios", "Wiki credit"]  # (no section on the evidence level: wiki is the one level)
     assert headings("w80524") == ["Stats by tier", "Weapon", "Sources", "Best for these trios", "Wiki credit"]
     assert headings("w90046") == ["Stats by tier", "Sources", "Notes", "Best for these trios", "Wiki credit"]  # (an item with a note about it has that section)
@@ -417,7 +425,7 @@ def test_the_name_the_sources_the_quest_and_the_wiki_title_of_a_page_are_text_wh
     assert HOSTILE_TITLE in html.by_id("credit").text()
     # and nothing it holds became an element: the page has the scripts, the images and the elements of the template, and no others
     assert [(s.get("src") or "").split("-")[0] for s in html.find_all("script")] == ["/assets/boot", "/assets/app"]
-    assert html.find_all("img") == [] and html.find_all("u") == [] and html.find_all("i") == [] and html.find_all("b") == [] and html.find_all("svg", onload=True) == []
+    assert [n for n in html.find_all("img") if "foot-ogres" not in n.parent.classes] == [] and html.find_all("u") == [] and html.find_all("i") == [] and html.find_all("b") == [] and html.find_all("svg", onload=True) == []
     outside = [a.get("href") for a in html.find("main").find_all("a") if not a.get("href").startswith(("/", "https://eqlwiki.com/", "https://creativecommons.org/"))]
     assert outside == []  # (no link made of the quest's markup)
 
@@ -434,7 +442,7 @@ def test_the_page_of_an_item_that_a_seen_flag_made_strict_shows_the_note_about_t
 
 def test_in_the_html_of_the_page_every_mark_of_that_text_is_a_character_reference(variant):
     raw = variant.raw
-    for marks in ("<script>alert", "<img", "<svg onload", "<u>", "<i>", "<b>", "<a href=\"javascript"):
+    for marks in ("<script>alert", "<img src=x", "<svg onload", "<u>", "<i>", "<b>", "<a href=\"javascript"):
         assert marks not in raw, marks
     assert "&lt;script&gt;alert(&#39;name&#39;)&lt;/script&gt; &amp; &#34;Cap&#34; &lt;b&gt;of&lt;/b&gt; &#39;Doom&#39;" in raw
     assert "&lt;a href=&#34;javascript:alert(1)&#34;&gt;x&lt;/a&gt;" in raw
@@ -480,7 +488,7 @@ def test_an_item_with_no_stat_and_no_weight_has_no_table_of_tiers_and_says_so(va
     html = item_html(variant.out, "w90027")
     assert html.find_all("table", id_="tiers") == [] and html.find_all(None, id_="tier-rules") == []
     assert html.by_id("no-stats").text() == "No stat or weight is listed for this item."
-    assert [h.text() for h in html.find("main").find_all("h2")][:2] == ["Stats by tier", "Sources"]
+    assert without_kits([h.text() for h in html.find("main").find_all("h2")])[:2] == ["Stats by tier", "Sources"]
 
 
 def test_an_item_with_no_source_in_the_table_says_so_and_has_no_list(variant):
@@ -729,11 +737,11 @@ def test_a_page_that_names_twenty_trios_is_measured_and_is_within_the_budget(bui
     assert sizes["largest_item"] <= build.LIMITS["item_html"] and sizes["largest_item_gzip"] <= build.LIMITS["item_html_gzip"]
 
 
-def test_an_item_page_has_16_kb_raw_and_5_kb_gzip(built, table):
-    assert build.LIMITS["item_html"] == 16 * 1024 and build.LIMITS["item_html_gzip"] == 5 * 1024  # (raw: with twenty trios named the largest real pages reach 12.6 KB, and 12 KB left no room; gzip: the tier +11 adds a row to each table of tiers, and the largest pages of the production build reach about 4.1 KB)
+def test_an_item_page_has_24_kb_raw_and_7_kb_gzip(built, table):
+    assert build.LIMITS["item_html"] == 24 * 1024 and build.LIMITS["item_html_gzip"] == 7 * 1024  # (raw: 16 KB and gzip 5 KB until the page said every place the item comes from, DECISIONS.md; before that, raw: with twenty trios named the largest real pages reach 12.6 KB, and 12 KB left no room; gzip: the tier +11 adds a row to each table of tiers, and the largest pages of the production build reach about 4.1 KB)
     sizes = [(len(raw := (built.out / f"item/{key}/index.html").read_bytes()), len(gzip.compress(raw, 9, mtime=0))) for key in build.item_page_keys(table)]
-    assert max(r for r, _ in sizes) == built.summary.sizes["largest_item"] <= 16 * 1024
-    assert max(g for _, g in sizes) == built.summary.sizes["largest_item_gzip"] <= 5 * 1024
+    assert max(r for r, _ in sizes) == built.summary.sizes["largest_item"] <= 24 * 1024
+    assert max(g for _, g in sizes) == built.summary.sizes["largest_item_gzip"] <= 7 * 1024
 
 
 def files_with_item_pages(sizes: dict[str, int]):
@@ -756,9 +764,9 @@ def check(files, first, items):
 def test_the_budget_check_measures_the_item_pages_and_names_the_page_that_is_over(monkeypatch):
     files, first = files_with_item_pages({"w1": 1000, "w2": 5000})
     sizes = check(files, first, ["item/w1/index.html", "item/w2/index.html"])
-    assert sizes["item_pages"] == 2 and 5000 < sizes["largest_item"] < 16 * 1024 and sizes["largest_item_gzip"] < 5 * 1024
-    files, first = files_with_item_pages({"w1": 1000, "w2": 16 * 1024})
-    with pytest.raises(build.BudgetError, match=r"item page item/w2/index.html is 16\.\d KB \(limit 16 KB\)"):
+    assert sizes["item_pages"] == 2 and 5000 < sizes["largest_item"] < 24 * 1024 and sizes["largest_item_gzip"] < 7 * 1024
+    files, first = files_with_item_pages({"w1": 1000, "w2": 24 * 1024})
+    with pytest.raises(build.BudgetError, match=r"item page item/w2/index.html is 24\.\d KB \(limit 24 KB\)"):
         check(files, first, ["item/w1/index.html", "item/w2/index.html"])
 
 
@@ -766,22 +774,22 @@ def test_the_budget_check_holds_the_gzip_size_of_an_item_page_apart_from_its_raw
     import os
 
     files, first = files_with_item_pages({"w1": 0})
-    files["item/w1/index.html"] += os.urandom(6000)  # bytes that do not compress: 6 KB raw and about as much gzipped
-    with pytest.raises(build.BudgetError, match=r"item page item/w1/index.html is \d\.\d KB gzip \(limit 5 KB\)"):
+    files["item/w1/index.html"] += os.urandom(8000)  # bytes that do not compress: 8 KB raw and about as much gzipped
+    with pytest.raises(build.BudgetError, match=r"item page item/w1/index.html is \d\.\d KB gzip \(limit 7 KB\)"):
         check(files, first, ["item/w1/index.html"])
 
 
-def test_an_item_page_of_4_5_kb_gzip_is_within_the_budget_and_one_over_5_kb_is_not():
+def test_an_item_page_of_6_kb_gzip_is_within_the_budget_and_one_over_7_kb_is_not():
     import random
 
-    # the tier +11 adds a row to each table of tiers: the largest pages of the production build are about 4.1 KB gzipped, over the 4 KB they were held to
+    # the page says every place the item comes from, each zone and creature linked: the largest pages of the production build are about 5.8 KB gzipped, over the 5 KB they were held to
     files, first = files_with_item_pages({"w1": 0})
-    files["item/w1/index.html"] += random.Random(5).randbytes(4500)  # bytes that do not compress: 4.5 KB raw and about as much gzipped
+    files["item/w1/index.html"] += random.Random(5).randbytes(6200)  # bytes that do not compress: 6.2 KB raw and about as much gzipped
     sizes = check(files, first, ["item/w1/index.html"])
-    assert 4 * 1024 < sizes["largest_item_gzip"] <= 5 * 1024 and sizes["largest_item"] < 16 * 1024
+    assert 5 * 1024 < sizes["largest_item_gzip"] <= 7 * 1024 and sizes["largest_item"] < 24 * 1024
     files, first = files_with_item_pages({"w1": 0})
-    files["item/w1/index.html"] += random.Random(5).randbytes(5700)
-    with pytest.raises(build.BudgetError, match=r"item page item/w1/index.html is 5\.\d KB gzip \(limit 5 KB\)"):
+    files["item/w1/index.html"] += random.Random(5).randbytes(7700)
+    with pytest.raises(build.BudgetError, match=r"item page item/w1/index.html is 7\.\d KB gzip \(limit 7 KB\)"):
         check(files, first, ["item/w1/index.html"])
 
 
@@ -822,7 +830,7 @@ def test_the_command_line_reports_the_item_pages_with_the_largest_and_its_limits
     code = build.main(["--results", str(RESULTS), "--out", str(tmp_path / "dist"), "--noindex", "--sources-manifest", str(MANIFEST), "--rules", str(frozen.RULES_FILE), "--racials", str(frozen.RACIALS)])
     assert code == 0
     line = next(l for l in capsys.readouterr().out.splitlines() if l.startswith("item pages:"))
-    assert re.fullmatch(r"item pages: 47, the largest \d+\.\d KB raw \(limit 16 KB\), \d+\.\d KB gzip \(limit 5 KB\)", line), line
+    assert re.fullmatch(r"item pages: 47, the largest \d+\.\d KB raw \(limit 24 KB\), \d+\.\d KB gzip \(limit 7 KB\)", line), line
 
 
 def test_the_page_code_links_by_the_base_and_the_key_pattern_of_the_build():

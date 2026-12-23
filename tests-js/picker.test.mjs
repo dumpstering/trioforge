@@ -243,7 +243,7 @@ describe("the picker on the page the generator writes", () => {
   });
 
   it("does not call the word still being typed a mistake", () => {
-    type("pal mnk bers");
+    type("pal mnk berse"); // ("bers" is a nickname of the Berserker now, and finishes the three: a word that is only a start is used)
     expect(say()).toBe("Pick 1 more class.");
     type("pal mnk berserker");
     expect(link().getAttribute("href")).toBe("/trio/pal-mnk-ber/");

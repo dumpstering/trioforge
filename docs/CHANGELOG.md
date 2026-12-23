@@ -1,18 +1,39 @@
 # Changelog
 
-## 2026-12-14: A fifth on plain values and on weapon damage at +11
+## 2026-12-19: Worn haste at +11, the game's files of 14 December and fresh wiki pages
 
+- **Negative stats that grow.** A few items: their negative stats now grow with the tier, as they do in the game. Kits that wore them as nearly free items changed.
+- **Arrow tier.** A bow's shot now counts the arrow at the bow's tier (Shardwing Arrow: 24 damage at +10, 25 at +11, was 12). Fast bows gain most: Ranger kits that shoot now take a faster bow, and some other trios change their bow too.
+- **Buff slots.** A character now holds up to 30 buffs, not 15, as players report it and the game's window shows; no developer has confirmed it. A buff that costs nothing is always on where the limit no longer binds.
+- **Proc pacing.** Procs are now read at a DEX of 255, where players measured the rate to stop rising, not 200: every proc is worth 19.3 percent more against swings, so weapons with a proc gain and some kits change their weapon.
+- **Worn haste at +11.** An item with worn haste gains 5 more at +11, as players have read: 20 becomes 36, not 31. An item with none, a slowing one, or one that cannot be upgraded gains none. The haste cap still applies.
+- **Hit points and rounding.** Players have read the fifth of hit points too (50 gains 10). A weapon of 13 damage reads 30 at +11, so its fifth rounds half up; the others are cut down. Armor class and endurance have no reading yet.
+- **Spells of later expansions, corrected.** 15 spells that belong to expansions the game lacks stop counting. Seven more own buffs of a class go, among them Heroic Bond, Feral Pack and Familiar. A kit takes the next version of the line, or none.
+- **Which kits.** The own buffs of 525 trios can change, where 395 were named before: every trio with a Paladin, Shaman, Shadow Knight, Magician, Enchanter, Cleric, Druid, Ranger or Wizard. Full raid has 7 fewer buffs than the game's files give it, not 4.
+- **Spiritual Radiance.** The Beastlord's buff of level 52 now gives 5 endurance regeneration as well, as the game's file says.
+- **Effects to exalt.** 35 more spells of later expansions are left out of its lists, 133 in all.
+- **Veeshan's Peak.** The game's zone file no longer marks the zone, but it is open: the developers' notes of 15 December speak of it as part of the game. Its drops stay in kits, as before.
+- **Fresh data.** The wiki's pages of 19 December (11,634, 53 more than on 14 December) give 11,639 items, 7,285 at the level wiki (114 more), 3,877 of them wearable (51 more). EQ Legends Tools pages are still those of 14 December.
+- **Newly offered.** 121 items join the pool: 45 new wiki pages and 76 that were hidden or in dispute before. 7 offered items left the wiki. Kits that wear them can change.
+- **Wiki corrections.** The wiki changed the classes of 27 wearable items (26 of them gain Beastlord or Berserker or both), the stats of 20 and the weapon details of 8. 50 items now have a drop, so they can be upgraded.
+- **Beastlord claw quest.** The six claws of the Cabilis quest, Cub to Spiritual Elder, were hidden because the quest table lacked the quest. They are offered now, with 9 items the quest takes or gives. Kits of trios with a Beastlord can change.
+- **Six more quests.** Quest pages the list lacked are read now, and the titles the wiki redirects: 30 more items are offered, among them five Beastlord Patriarch pieces, a Sebilis bracer and a knife. Kits can change.
+- **Beastlord and Berserker kept.** 668 items whose wiki class line lost Beastlord and Berserker in a rewrite keep the classes of their earlier line, unless the game's tooltip says otherwise. Kits of trios with a Beastlord or a Berserker can change.
+- **Which pages.** Only pages whose earlier line was "ALL except ..." and whose new line is the same classes without the two. The 13 pages the wiki changed in any other way keep what the wiki says.
+- **One page left blank.** The wiki wrote an item page with no race, and EQ Legends Tools gives only its class. The item stays out of the kits, and its note now says that the race line was left blank.
+
+## 2026-12-16: A fifth on plain values and on weapon damage at +11
+
+- **A fifth on plain values.** At +11 the Amplification also adds a fifth of an item's untiered resists, charisma and mana, as players have read in the game. Armor class and endurance follow the same calculation, with no reading yet.
+- **A fifth on weapon damage.** A weapon also gains a fifth of its untiered damage at +11, as players have read: a damage of 22 reads 50, not 46. A resist of 15 reads 34, not 31.
+- **Regeneration.** A point of hit point or endurance regeneration is now valued over one minute, ten ticks, where it was three. At three minutes a point of hit point regeneration counted as 30 hit points, which put items that regenerate above what they are worth.
 - **Items that cannot be upgraded.** Some items cannot be upgraded with motes, so a kit counts their +0 stats. Three are known so far, among the items of Rulers of Kunark. At +11 a trinket of 75 armor class is 75, not 150.
 - **Where they show.** Their row on a trio page says "Cannot be upgraded" and has no tier. Their page has the +0 column and a sentence. The Upgrade tool never brings one up a tier, and the order of motes skips it.
 - **Where it is read.** From the EQ Legends Tools page of the item or the wiki page, which say it in words.
 - **Fresh data.** The wiki and EQ Legends Tools pages of 14 December (11,581 wiki pages, 42 more than on 12 December): 11,595 items, 7,171 at the level wiki (42 more), 3,826 of them wearable (23 more).
 - **Berserker and Beastlord epics.** The wiki wrote both quests on 13 December. Their rewards now have a quest source and count in kits. The Shaman epic still has no source that can be checked.
-- **Class lists.** Following the wiki's own corrections of 13 and 14 December, 588 old items no longer list Beastlord and Berserker as classes that can use them. Kits of trios with those two classes change the most.
-- **A fifth on plain values.** At +11 the Amplification also adds a fifth of an item's untiered resists, charisma and mana, as players have read in the game. Armor class, hit points and endurance follow the same calculation, with no reading yet.
-- **A fifth on weapon damage.** A weapon also gains a fifth of its untiered damage at +11, as players have read: a damage of 22 reads 50, not 46. A resist of 15 reads 34, not 31.
 - **Charisma.** The game shows the fifth of charisma as a heroic stat. The site has no heroic charisma and adds those points to the charisma, so an item page shows the sum where the game shows the two apart.
-- **Rounding.** The game rounds the fifth of a weapon's damage half up and cuts the others down. The readings so far do not tell this from cutting all of them down.
-- **Regeneration.** A point of hit point or endurance regeneration is now valued over one minute, ten ticks, where it was three. At three minutes a point of hit point regeneration counted as 30 hit points, which put items that regenerate above what they are worth.
+- **Rounding.** The game rounds the fifth of a weapon's damage half up and cuts the others down. (A weapon has been read since: see the entry of 2026-12-19.)
 - **Mana regeneration.** A point of mana regeneration is still valued over three minutes. A caster spends mana over a whole fight, and at one minute most caster kits dropped every item with mana regeneration.
 - **Spells of later expansions.** At levels 51 to 55 the game's files give classes spells of expansions the game lacks, such as teleports to zones that do not exist here. Kits no longer count them. Spells learned at level 50 or below are as before.
 - **What goes.** Seven own buffs stop counting: Divine Glory and Austerity (Paladin), Primal Essence and Form of the Great Bear (Shaman), Call of Darkness (Shadow Knight), Phantasmal Armor (Magician) and Gift of Insight (Enchanter). Austerity counted as 800 hit points and 160 armor class.
@@ -33,9 +54,46 @@
 - **Reincarnations.** A developer has stated that the cap rises by a fifth of the levels given up: 11 points for a reincarnation done at level 55, 10 for one done at level 50. The page has a count for each.
 - **Bows and the Berserker stance.** The game's timer speeds a bow's shot up in the stance as it does the hands, before the quiver's cut, never below 0.7 seconds. Melee damage Bow rows of Berserker trios rise, in the older level-50 data too.
 - **Where a moved proc counts.** A proc moved onto a weapon counts only in a hand that the proc's own item can be worn in, as the exalt plan holds it. Kits that counted an off-hand item's proc in the main hand change.
-- **Not counted yet.** +11 kits do not count a fifth of attack or of the regenerations, nor the worn haste that the game may add at +11. Nobody has read any of them in the game.
+- **Not counted yet.** +11 kits do not count a fifth of attack or of the regenerations. Nobody has read either in the game. (The worn haste that the game adds at +11 has been read since: see the entry of 2026-12-19.)
 - **Where an item is worn.** The exalt plan no longer puts a hand item's effect on an item worn at the neck, and puts a proc only on a weapon in a hand that swings. It leaves out the three items that cannot be upgraded.
 - **Which proc it shows.** Among procs worth a full proc or more, the plan shows the one the kit counts.
+
+## 2026-12-15: Search, zone pages, the trio finder, pet gear, presets, weapons and a festive look
+
+- **Search box.** Every page has a box in the header that looks for trios, items, zones and creatures as you type. Enter opens the one clear answer, or a page with all of them. Without a script it is a plain form.
+- **Items A to Z.** A new list at /items/ links every item that has a page, with a page for each letter. New items stay out of it while "Hide new items (spoilers)" is on.
+- **What is sent.** The box looks names up in your browser, in a list the page fetches from this site the first time you use it. Typing sends nothing; only the page of the search, opened with your words in its address, is a request.
+- **Zone pages.** Every zone that gives, sells or starts the quest for an item has a page with its items by creature, vendor and quest, the ones best kits wear first. /zones/ lists them, with the best-kit zones first and the raid zones marked.
+- **For my trio.** Pick three classes on a zone page to mark the items your trio's best kits wear or have as a runner-up, with the build and tier. Kept in your browser only; Clear erases it.
+- **Is this item good?** The page of an item opens with one sentence on how many best kits wear it and for whom, a count by build and tier, and a list of every trio on request.
+- **Sources in full.** Every zone, creature, vendor, quest and recipe of an item, with zones and creatures linked, plus the item's effects.
+- **Find a trio.** A new page, /trios/, lists every trio and filters them by what they can do (heals, haste, slows, mesmerise, resurrection, teleports, feign death, pets, taunt, tracking, snares, cures, backstab, mana for others and more) and by class.
+- **Sort by gear.** Sort the list by hit points or armour class of the best Tank kit, attack of the best Melee damage kit, or mana of the best Caster kit. These are kit totals, not a ranking of trios.
+- **Shared views.** What you choose is kept in the address. Nothing is stored in your browser.
+- **What this trio can do.** Each trio page has a closed section with what the trio covers and lacks, the class behind each, the spell or skill on a button, and up to three swaps for each class.
+- **Where it comes from.** The facts are read from the game's own spell and skill data at level 55. Spells learned from 51 to 55 are left out until their sources are confirmed. Twelve classes not yet compared with the wiki carry a mark.
+- **Pet gear.** A trio page with a class that has a pet has a closed section, "Pet gear", that says what every pet of the trio can use. 476 of the 560 trios have it.
+- **Easier to get.** A weapon is offered as easier to get only when a vendor, a recipe, foraging, a drop outside a raid zone or a plane, or a quest that asks for nothing from one gives it.
+- **How sure.** The Rules page lists the facts behind the section, each with its seal, sources and date. A fact that is not settled is marked open, and the page never shows it as fact.
+- **Link previews.** A link to the site shows a card with the page's title and description. A trio page has its own picture with its classes and level.
+- **Shared kits keep the view.** The link from Share opens on your race, build and tier, and says what it holds: the kit's items and the settings you changed, nothing else.
+- **Home page.** Cards under the picker lead to the main tools, and "New this patch" says what changed. On a phone the picture is small and the third class puts a button to the trio at the bottom.
+- **Glossary.** A new page explains the terms the pages use. Trio pages link to it.
+- **Races.** One line says how close the races are in the view shown and names the best, with the list in the expander.
+- **Shared by the builds.** "Get these first" is renamed, and names the slot most builds use.
+- **Arrives at.** A row at a low tier says the tier a drop arrives at and from which difficulty.
+- **Armour class over the softcap.** The total says so, and that the extra counts at a reduced rate.
+- **What should this kit be good at?** A row of choices under the build: Balanced, Survive hard hits, Hard-instance resists, Hit harder and More mana. A build sees only the ones that change its kit, each with a sentence on what it favours.
+- **What it gave up and gained.** After a choice, the page says how many slots differ from the Balanced kit and marks them in the list, then says what the kit gains and gives up in totals and what it is worth next to Balanced.
+- **Worked out once.** A choice has its kit worked out on the server, with the usual Stop, and then what it is worth next to Balanced: one calculation for each, kept while the page is open. Balanced asks for nothing.
+- **Links keep the choice.** A link to a choice is an ordinary weights link, so the kit it shows and the priorities in "Adjust the weights yourself" are the same ones. An address that sets other values opens that expander.
+- **Rules page.** A new section lists every choice with its sentence and the multiplier it sets for each build, and the choices we tried and left out.
+- **Weapons verdict.** Every trio page now says which weapon setup it opens on and how far ahead it is of the others in kit value. Setups within half a percent count as equal, and a higher-scoring setup that is not the page's pick is named.
+- **Switch from the verdict.** A button for each other setup chooses it through the Weapons choice, so the table, the address and the verdict follow. "Compare the setups" lays them side by side: kit value, gap, haste counted and the places that differ.
+- **Caps at a glance.** A strip shows haste, armour class, resists and the three regenerations as under, at or over their caps, each with links to the table and its rule. Regeneration is judged on gear alone; armour class counts a shield's own armour class.
+- **Light on phones.** The block sits under the kit table, so on a phone it does not push the heading and the first row down. None of its code loads until you change the view or open the comparison.
+- **Festive look.** From 14 December to 6 January the site wears a green and brown vine with lights, a title banner, two ogres at the top and their pair in the footer, and vines down both sides of a wide window.
+- **Festive buttons.** Buttons turn the art off, choose snow or sparks of light, and allow movement where a system asks for less. On a phone they are a row of their own in the header, under the menu.
 
 ## 2026-12-13: Pages open at +11, and new items can be hidden
 

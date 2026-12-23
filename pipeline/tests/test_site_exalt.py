@@ -11,7 +11,7 @@ from pathlib import Path
 import frozen
 import pytest
 from site_helpers import extract_main, parse
-from test_site_build import RESULTS, need_node, read, run_build
+from test_site_build import RESULTS, need_node, read, run_build, without_festive
 
 from trioforge.effects import files as effects_files
 from trioforge.effects import plan
@@ -121,7 +121,7 @@ def test_a_build_without_the_effects_files_has_no_section_and_no_file_for_it(wit
     page = (without / "trio/pal-mnk-ber/index.html").read_text(encoding="utf-8")
     assert 'id="exalt"' not in page and "exalt-body" not in page
     assert not (without / "data/effects.json").exists() and not (without / "data/pal-mnk-ber/exalt.json").exists()
-    assert sorted(p.name for p in (without / "data/pal-mnk-ber").glob("*.json")) == ["robust.json", "strict-group.json", "strict-own.json", "wiki-group.json", "wiki-own.json"]
+    assert sorted(p.name for p in (without / "data/pal-mnk-ber").glob("*.json")) == ["marks.json", "robust.json", "strict-group.json", "strict-own.json", "wiki-group.json", "wiki-own.json"]  # (marks.json: the items the trio's kits name, which a zone page reads)
 
 
 def test_the_build_lists_the_two_files_among_the_files_of_the_site_exactly(built):
@@ -393,7 +393,7 @@ def test_the_committed_contract_of_the_section_is_what_the_build_writes(built):
     import os
 
     files = {
-        "trio-main.html": extract_main(read(built, "trio/pal-mnk-ber/index.html")),
+        "trio-main.html": without_festive(extract_main(read(built, "trio/pal-mnk-ber/index.html"))),  # (the festive art is no part of what the page code reads)
         "data/effects.json": read(built, "data/effects.json"),
         "data/exalt.json": read(built, "data/pal-mnk-ber/exalt.json"),
     }

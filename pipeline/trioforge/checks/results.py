@@ -133,6 +133,7 @@ def _record(raw: Mapping[str, Any]) -> Record:
         "stats": dict(raw["stats"]), "sv": dict(raw["sv"]), "weight": None if weight10 is None else weight10 / 10,
         "weapon": None if raw["weapon"] is None else dict(raw["weapon"]), "item_type": raw["item_type"],
         "item_type_source": raw["item_type_source"], "tier_rule": raw["tier_rule"],
+        **({"negatives": raw["negatives"]} if "negatives" in raw else {}),
     }  # fmt: skip
     classes = None if any(str(c).upper() == "ALL" for c in raw["classes"]) else frozenset(raw["classes"])
     races = None if any(str(r).upper() == "ALL" for r in raw["races"]) else frozenset(raw["races"])

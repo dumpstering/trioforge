@@ -1,0 +1,35 @@
+{
+ "v": 1,
+ "release": "data-2026-10-14",
+ "license": "CC BY-SA 4.0",
+ "attribution": "Item data adapted from eqlwiki.com (CC BY-SA 4.0) by the eqlwiki contributors; quest giver data compiled by EQL Tools (CC BY-SA 4.0) from eqlwiki; changes: parsed, normalized, filtered, tier-scaled",
+ "trio": "pal-shd-ber",
+ "rules": "2026-12-14",
+ "tiers": [0,4,10],
+ "lines": {
+  "count":"This trio can have 1 pet out at once. One set of pet gear is enough.",
+  "who":"Every pet can use Warrior items and the items of your three classes (Paladin, Shadow Knight and Berserker). Race limits do not apply to pets.",
+  "kinds":["Shadow Knight pet: also uses Shadow Knight items, which are already in your set."],
+  "slots":"Pet inventory: 4 slots. This is the wiki's figure, and the exact count is not settled.",
+  "ratio":"Weapons are ranked by ratio, damage divided by delay, which is the main factor of a pet's damage; a higher tier raises the damage and leaves the delay as it is. This page makes no claim about damage per second. A Lore weapon (only one can be carried) is never offered for both hands. Where the best weapon can be had only from a raid, the best one that can be had some other way is shown as easier to get.",
+  "haste":"It is not settled whether worn haste speeds a pet up while a pet haste spell is on.",
+  "caveats":"Some weapons and effects are marked \"No Pet\" in the game, and this site cannot see that mark. The second class of the newer pets of Rulers of Kunark is not settled. It is not settled whether you can wield a Lore weapon and also give one to your pet."
+ },
+ "items": {
+  "w80923":["Tinker's Awl","Drops in Plane of Hate (a keeper)"],
+  "w80113":["Pellbrook Mallet","Quest: Lake Rathetear quest"],
+  "w80524":["Gristmill Maul","Drops in Plane of Fear (a keeper)"],
+  "w80988":["Ferryman's Pike","Drops in The Hole (a keeper)"],
+  "w90008":["Gold Hoop of Haste","Sold in Freeport"]
+ },
+ "weapons": {
+  "0":[["m","w80923",15,22,"0.68"],["o","w80113",13,20,"0.65"],["t","w80524",36,38,"0.95"],["em","w80988",16,24,"0.67"]],
+  "4":[["m","w80923",21,22,"0.95"],["o","w80113",18,20,"0.90"],["t","w80524",50,38,"1.32"],["em","w80988",22,24,"0.92"]],
+  "10":[["m","w80923",30,22,"1.36"],["o","w80113",26,20,"1.30"],["t","w80524",72,38,"1.89"],["em","w80988",32,24,"1.33"]]
+ },
+ "haste": {
+  "0":["w90008",15],
+  "4":["w90008",19],
+  "10":["w90008",25]
+ }
+}

@@ -18,18 +18,59 @@ in view), so the page itself is never wider than the window; the region is named
 </table>
 </div>
 {%- endmacro %}
+{% macro use_table(ident, table) -%}
+<div class="scroll" role="region" aria-labelledby="{{ ident }}-cap" tabindex="0">
+<table class="tiers" id="{{ ident }}">
+<caption id="{{ ident }}-cap" class="use-cap">{{ table.caption }}</caption>
+<thead>
+<tr><th scope="col">Build</th>{% for tier in table.tiers %}<th scope="col">{{ tier }}</th>{% endfor %}</tr>
+</thead>
+<tbody>
+{% for row in table.rows %}
+<tr><th scope="row">{{ row.label }}</th>{% for cell in row.cells %}<td>{{ cell }}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{%- endmacro %}
 {% block main %}
-<main id="main" tabindex="-1" class="wrap item" data-page="item"{% if page.new %} data-new-page="{{ page.key }}"{% endif %}>
+<main id="main" tabindex="-1" class="wrap item" data-page="item" data-kits-release="{{ page.release }}"{% if page.new %} data-new-page="{{ page.key }}"{% endif %}>
+{{ ogres() -}}
 <h1>{% if page.icon %}<span class="art art-{{ page.icon }}" aria-hidden="true"></span>{% endif %}{% if page.new %}<span{{ new_mark(page.key) }}>{{ page.name }}</span>{% else %}{{ page.name }}{% endif %}</h1>
+{% if page.use %}
+<section id="verdict" aria-label="Is this good, and for whom">
+<p class="verdict">{{ page.use.verdict }}</p>
+</section>
+{% endif %}
 <dl class="pairs">
 {% for fact in page.facts %}
 <div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div>
 {% endfor %}
 </dl>
+{% if page.use and page.use.data %}
+<section id="use" aria-labelledby="use-h">
+<h2 id="use-h">In the published best kits</h2>
+<p class="note">A kit here is one trio's best kit in one build at one tier, for the race that trio's page opens on, with the trio's own buffs. Only the tiers that every trio has are counted. A runner-up is the second to fourth choice for a place in a kit. How far behind it is says how much less the whole kit is worth with it in place of the best choice, as a share of the kit's value. An item that needs a deity can be ahead of the best choice, and is then said to be ahead.</p>
+{% if page.use.worn %}
+{{ use_table("use-worn", page.use.worn) }}
+{% endif %}
+{% if page.use.runner %}
+{{ use_table("use-runner", page.use.runner) }}
+{% endif %}
+<details id="use-more" class="expander" data-src="{{ page.use.data }}">
+<summary>Which trios, and how far behind</summary>
+<p id="use-status" role="status"></p>
+<div id="use-body"><noscript><p class="note">This list needs scripts.</p></noscript></div>
+</details>
+</section>
+{% endif %}
 <section aria-labelledby="stats-h">
 <h2 id="stats-h">Stats by tier</h2>
 {% if page.no_upgrade %}
 <p id="no-upgrade">{{ page.no_upgrade }}{% if page.no_upgrade_why %} <span id="no-upgrade-why">{{ page.no_upgrade_why }}</span>{% endif %}</p>
+{% endif %}
+{% if page.negatives_note %}
+<p id="negatives-grow">{{ page.negatives_note }}</p>
 {% endif %}
 {% if page.rows and page.no_upgrade %}
 {{ tier_table("tiers", "Stats of " ~ page.name ~ " at +0, where it stays", page.tiers, page.rows) }}
@@ -64,13 +105,23 @@ in view), so the page itself is never wider than the window; the region is named
 {% if page.sources %}
 <ul id="sources" class="plain">
 {% for line in page.sources %}
-<li><strong>{{ line.label }}:</strong> {{ line.text }}</li>
+<li><strong>{{ line.label }}:</strong> {% if line.parts %}{% for part in line.parts %}{% if part.href %}<a href="{{ part.href }}">{{ part.text }}</a>{% else %}{{ part.text }}{% endif %}{% endfor %}{% else %}{{ line.text }}{% endif %}</li>
 {% endfor %}
 </ul>
 {% else %}
 <p id="sources-none">The item table lists no source for this item.</p>
 {% endif %}
 </section>
+{% if page.effects %}
+<section aria-labelledby="effects-h">
+<h2 id="effects-h">Effects</h2>
+<ul id="effects" class="plain">
+{% for effect in page.effects %}
+<li><strong>{{ effect.kind }}:</strong> {{ effect.name }}{% if effect.detail %} <span class="note">{{ effect.detail }}</span>{% endif %}</li>
+{% endfor %}
+</ul>
+</section>
+{% endif %}
 {% if page.notes %}
 <section aria-labelledby="notes-h">
 <h2 id="notes-h">Notes</h2>
@@ -97,6 +148,9 @@ in view), so the page itself is never wider than the window; the region is named
 <p id="best-none">No trio's default answer wears this item.</p>
 {% endif %}
 </section>
+{% if page.use %}
+<p id="upgrade"><a href="/#picker">Find an upgrade from this</a>: pick your three classes, then add this item under Upgrade on your trio's page to see what is best to get next.</p>
+{% endif %}
 {% if page.wiki_href %}
 <section aria-labelledby="credit-h">
 <h2 id="credit-h">Wiki credit</h2>

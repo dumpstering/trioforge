@@ -298,7 +298,7 @@ function matrixOf(placed, p, setup, scored, weightRule, hasteAssumed, procs, bac
   }
   if (scoredSet.has("DMG")) {
     for (const hand of setup === "ranged" ? [...HANDS, RANGE_GROUP] : HANDS) {
-      const index = placed.map(({ item, fits }) => (fits.has(hand) ? damageIndex(item, hand, setup ?? "stick", hasteAssumed, p.dwFactor, p.rangedFactor, p.swing, p.level, p.arrowDmg, p.quiverCut) : null));
+      const index = placed.map(({ item, fits }) => (fits.has(hand) ? damageIndex(item, hand, setup ?? "stick", hasteAssumed, p.dwFactor, p.rangedFactor, p.swing, p.level, p.arrowDmg, p.quiverCut, p.arrowTiers) : null));
       column(ranksOf(index));
       if (hand === RANGE_GROUP) {
         index.forEach((value, own) => {

@@ -416,7 +416,7 @@ def _matrix(
             index = [
                 wp.damage_index_exact(
                     item, hand.lower(), setup or "stick", haste_assumed, dw_factor=p.dw_factor, ranged_factor=p.ranged_factor,
-                    swing_factor=wp.swing_factor_of(p), level=p.level, arrow_dmg=p.arrow_dmg, quiver_cut=p.quiver_cut,  # (a factor that every hand shares moves no rank: it is passed so that the column is the index the model scores; the arrow
+                    swing_factor=wp.swing_factor_of(p), level=p.level, arrow_dmg=p.arrow_dmg, quiver_cut=p.quiver_cut, arrow_tiers=p.arrow_tiers,  # (a factor that every hand shares moves no rank: it is passed so that the column is the index the model scores; the arrow
                     # is added to the damage of a bow and the quiver's cut of the delay multiplies it, so the order of two bows is the order of what they score)
                 )
                 if hand in fits else None

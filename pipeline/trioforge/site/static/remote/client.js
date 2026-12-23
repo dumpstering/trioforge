@@ -36,7 +36,7 @@ import {
   validateRequest,
 } from "../engine/protocol.js";
 import { TIER_CEILING } from "../engine/plain.js";
-import { NOT_AVAILABLE, PATHS, PRIVACY, RUN_LABEL, ServiceError, UPDATED_TEXT, bestKitBody, bestKitMessage, heldOf, jobLimitMs, noPiercerWords, pathResult, setMessage, slotsMessage, stepMessage, upgradeBody } from "./service.js";
+import { NOT_AVAILABLE, PATHS, PRIVACY, RUN_LABEL, ServiceError, UPDATED_TEXT, bestKitBody, bestKitMessage, heldOf, jobLimitMs, noPiercerWords, pathResult, setMessage, slotsMessage, stepMessage, totalsOf, upgradeBody } from "./service.js";
 import { consentWasGiven, rememberConsent, sessionStorageOf } from "./consent.js";
 import { createService, isAbort } from "./transport.js";
 
@@ -311,7 +311,16 @@ export function createEngineClient(options = {}) {
     job.sent();
     progress(job, BEST_KIT);
     const answer = await service.post(PATHS.bestKit, bestKitBody(job.request, release), { signal: job.controller.signal });
-    return withoutEnvelope(checked(job, bestKitMessage(answer, job.id)));
+    const result = withoutEnvelope(checked(job, bestKitMessage(answer, job.id)));
+    const totals = job.onTotals === undefined ? null : totalsOf(answer);
+    if (totals !== null) {
+      try {
+        job.onTotals(totals); // (the totals of the kit, for the page that asked for them: no part of the result, which has the fields of the optimizer's and none more)
+      } catch {
+        // a bug in the page's callback must not break the request
+      }
+    }
+    return result;
   }
 
   /** An upgrade request: the stream of the service, its parts checked and handed over as they come, and the result of the mode at the end. */
@@ -429,7 +438,7 @@ export function createEngineClient(options = {}) {
 
   // ---- requests, one at a time ----
 
-  function makeJob(request, { onProgress, onStep, onSent, fixed }, resolve, reject) {
+  function makeJob(request, { onProgress, onStep, onSent, onTotals, fixed }, resolve, reject) {
     const job = {
       id: nextId,
       request,
@@ -437,6 +446,7 @@ export function createEngineClient(options = {}) {
       onProgress,
       onStep,
       onSent,
+      onTotals,
       release() {}, // (replaced when a signal is listened to: it stops listening when the request is over)
       pathWatch: request.mode === FARM_PATH ? createPathWatch(request) : undefined,
       stopRequested: false,
@@ -564,10 +574,10 @@ export function createEngineClient(options = {}) {
   /**
    * Run a scenario request of any mode and resolve to its final result; `onStep` gets the message of each step of a farm path as it comes (index 0 is Equip now, then 1 to 8), `onProgress` the stage the
    * request is at. With `replaceWaiting` a best-kit request takes the place of the best-kit requests that have not been sent, and with `signal` a request can be taken back, alone; `onSent` says when
-   * the request was sent.
+   * the request was sent. `onTotals` (this client's own: the optimizer's has none) is given the totals of a best kit as the service says them, just before the result is resolved.
    */
-  function runScenario(request, { onStep, onProgress, onSent, signal, replaceWaiting, fixed } = {}) {
-    return submit(request, { onProgress, onStep, onSent, signal, fixed }, { scenario: true, replaceWaiting: replaceWaiting === true });
+  function runScenario(request, { onStep, onProgress, onSent, onTotals, signal, replaceWaiting, fixed } = {}) {
+    return submit(request, { onProgress, onStep, onSent, onTotals, signal, fixed }, { scenario: true, replaceWaiting: replaceWaiting === true });
   }
 
   /**

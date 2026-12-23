@@ -20,7 +20,7 @@ from trioforge.solver.model import eval_buff_totals
 
 EMBER = {"id": 19991, "name": "Ember Brand", "cast_ms": 0, "mana": 0, "dur": [0, 0], "ben": 0, "res": 1, "tgt": 5, "sk": 0, "lv": {}, "fx": [[1, 0, -300, 0, 100, 0]]}
 GALE = {"id": 19992, "name": "Gale Brand", "cast_ms": 0, "mana": 0, "dur": [0, 0], "ben": 0, "res": 1, "tgt": 5, "sk": 0, "lv": {}, "fx": [[1, 0, -500, 0, 100, 0]]}
-PPM = Fraction(57, 34)
+PPM = Fraction(2)  # (255 / 170 + 1 / 2: the live rules read the rate at a DEX of 255; the frozen level-50 ones, 200, make 57/34)
 LANDING = Fraction(17, 20)
 
 
@@ -113,7 +113,7 @@ def kit_value(ctx, row, role, setup, tier):
 
 def test_a_row_says_which_proc_each_hand_counts_where_it_comes_from_and_the_kit_value_check_reproduces_it(made):
     ctx, row, _ = solved(made, "melee", "2h", 4)
-    assert row["procs"] == [["P", "Gale Brand", "w9013", "n", 712.5]]  # the two-hander's own proc is the best there is: native, worth 57/34 x 500 x 17/20
+    assert row["procs"] == [["P", "Gale Brand", "w9013", "n", 850.0]]  # the two-hander's own proc is the best there is: native, worth 2 x 500 x 17/20
     breakdown = kit_value(ctx, row, "melee", "2h", 4)
     assert float(breakdown.F) == pytest.approx(row["F"], rel=1e-9)
     assert breakdown.totals["procs"]["part"] > 0
@@ -142,7 +142,7 @@ def test_the_why_of_a_kit_takes_the_proc_with_the_damage_of_the_weapon(made):
 def test_in_dual_wield_at_the_socket_tier_the_main_hand_hosts_the_best_proc_and_the_off_hand_its_own(made):
     ctx, row, _ = solved(made, "melee", "dw", 4)
     # the two-hander's proc fits the primary hand only, so the off hand takes the sword's own
-    assert [entry[:2] for entry in row["procs"]] == [["P", "Gale Brand"], ["S", "Ember Brand"]] and row["procs"][0][2:] == ["w9013", "h", 712.5] and row["procs"][1][4] == 427.5
+    assert [entry[:2] for entry in row["procs"]] == [["P", "Gale Brand"], ["S", "Ember Brand"]] and row["procs"][0][2:] == ["w9013", "h", 850.0] and row["procs"][1][4] == 510.0
     assert float(kit_value(ctx, row, "melee", "dw", 4).F) == pytest.approx(row["F"], rel=1e-9)
 
 

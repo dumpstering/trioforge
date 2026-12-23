@@ -49,7 +49,8 @@ One JSON object per trio and level, with everything the engine needs to rebuild 
                       evaluator, the model and the pruning read, or null when no proc is worth anything to the trio
 ``constants``         every constant the builder and the evaluator read (see below)
 ``monk_bins``         the Monk bonus for each whole stone of worn weight (``null`` without a Monk in the trio)
-``tier_rules``        what ``at_tier`` reads: the stat rule, the haste and regen growth, the weight rule (a percent of the
+``tier_rules``        what ``at_tier`` reads: the stat rule, the negatives rule and, where the rules hold it, ``negatives_grow`` (the text of
+                      the rule that the items marked ``negatives`` obey), the haste and regen growth, the weight rule (a percent of the
                       base a tier, ``weight_pct``) and its floor, the arrival rules
 ``weapon_rules``      the labelled weapon damage switch (the default rate and both choices), the damage weight, the
                       dual-wield factor (a value for a trio with a Monk and one for a trio without; the
@@ -57,8 +58,8 @@ One JSON object per trio and level, with everything the engine needs to rebuild 
                       skill of a bow and the hand bonuses, and, where the rules hold them, the assumed ``arrow`` (its key, name and
                       damage at +0) and the ``quiver`` (its key and name, its weight reduction, the part of a bow's delay cut for
                       each percent of it and the part it cuts, ``delay_cut``): the page words its note from them, and the profile holds
-                      the two numbers a shot is scored with (``arrow_dmg`` and ``quiver_cut``, in ``profile_common`` too, only where
-                      they are not 0: a bundle of the frozen level-50 world has neither)
+                      the numbers a shot is scored with (``arrow_dmg``, ``arrow_tiers`` and ``quiver_cut``, in ``profile_common`` too, only where
+                      they are not 0 or empty: a bundle of the frozen level-50 world has none; the arrow's ``tier`` says whether it is the bow's)
 ``weight_groups``     the slider groups of :data:`trioforge.model.roles.WEIGHT_GROUPS` with the three positions,
                       the settable weights, the derived ones (what each follows) and the bounds of
                       :func:`trioforge.model.roles.weights_override`
@@ -128,6 +129,7 @@ absent field means its default), which keeps the table inside its size budget:
 ``weapon``            ``skill``, ``dmg``, ``delay`` and ``bonus`` of a weapon
 ``item_type``         ``Shield``; ``item_type_source`` says where the type came from
 ``tier_rule``         ``drop``, ``fixed0``, ``spell`` or ``never`` (an item that cannot be upgraded: it stays at +0 in a kit of any tier)
+``negatives``         ``grow``, only on an item whose negative stats grow with its tier (the catalog's marker, and only in a table made under rules that hold ``tier.negatives_grow``); absent means they shrink
 ``evidence``          ``{"level", "codes"}``: the evidence level, and the reason codes without their details (the
                       code ``live-source`` is the level itself and left out); no reason text
 ``owned_only``        true for a ``hidden`` item: the model never recommends it, but a player may own it
@@ -272,8 +274,8 @@ ITEM_DEFAULTS: dict[str, Any] = {
 }
 
 _PROFILE_FIELDS = ("format", *(field.name for field in dataclasses.fields(Profile) if field.name not in OPTIONAL_FIELDS))  # (the bundle is for a player who has not reincarnated: the profile's JSON has no such key)
-#: the fields of the profile that a bundle holds only when the rules it is made under give them a value: the damage of the assumed arrow and the part of a bow's delay that the quiver cuts (``archery.arrow``, ``archery.quiver``), which
-#: ``Profile.to_dict()`` leaves out while they are 0; they come last in the common profile, as they do in the profile's JSON
+#: the fields of the profile that a bundle holds only when the rules it is made under give them a value: the damage of the assumed arrow, its damage at every tier (``arrow_tiers``, where the arrow has the tier of the bow) and the part of a bow's delay that the
+#: quiver cuts (``archery.arrow``, ``archery.quiver``), which ``Profile.to_dict()`` leaves out while they are 0 or empty; they come last in the common profile, as they do in the profile's JSON
 _OPTIONAL_COMMON_FIELDS = tuple(name for name in OPTIONAL_FIELDS if name not in ("reincarnations", "reincarnations_55"))
 _RACE_FIELDS = ("race", "naked", "iksar_ac")
 _ROLE_FIELDS = ("role", "weights", "setups", "stance")
@@ -491,6 +493,7 @@ def _tier_rules(level: int, rules: Any) -> dict[str, Any]:
             "stat_rule": rules.get("tier.stat_rule"),
             "stat_divisor": 10,  # the 10 of the rule text: base + max(n, floor(base * n / 10))
             "negatives_scale": rules.get("tier.negatives_scale"),
+            **({"negatives_grow": rules.get("tier.negatives_grow")} if rules.has("tier.negatives_grow") else {}),  # (the frozen level-50 world has no such rule, and its bundles stay as they were)
             "unscaled_stats": rules.get("tier.unscaled_stats"),
             "weight_floor10": int(floor),
             "weight_pct": rules.get("tier.weight_pct"),
@@ -963,6 +966,8 @@ def _record(item: Mapping[str, Any], aliases: list[str], rules: Any, seen: froze
         record["item_type"] = item["item_type"]
         record["item_type_source"] = item.get("item_type_source")
     record["tier_rule"] = item["tier_rule"]
+    if item.get("negatives") == "grow" and rules.has("tier.negatives_grow"):
+        record["negatives"] = "grow"  # (a table made under a document that shrinks every negative does not say otherwise: its numbers are made under its rules)
     codes = _codes(evidence)
     level = _level(item, seen)
     record["evidence"] = {"level": level, **({"codes": codes} if codes else {})}
@@ -1065,6 +1070,7 @@ def item_to_catalog(record: Mapping[str, Any], defaults: Mapping[str, Any] | Non
         "item_type": fill["item_type"],
         "item_type_source": fill["item_type_source"],
         "tier_rule": fill["tier_rule"],
+        **({"negatives": fill["negatives"]} if "negatives" in fill else {}),
     }
 
 

@@ -1,19 +1,19 @@
 {
- "generated": "2026-12-14",
+ "generated": "2026-12-19",
  "inputs": [
   {"file":"Resources/ACMitigation.txt","sha256":"faa532429452014e7ebf796a3568eb4fd3f9429d0c1506a602435ca0841bc93a","date":"2026-05-11"},
-  {"file":"Resources/ZoneNames.txt","sha256":"ef367eec29a6f743779dee269190bed5c43f69909bfd1f90e8a4d06ded6fbeaf","date":"2026-12-01"},
+  {"file":"Resources/ZoneNames.txt","sha256":"38ff87a949a647f6e0a1061b7804aa7b7b48d7ba4548e491dc98f0c0da632bb1","date":"2026-12-13"},
   {"file":"Resources/basedata.txt","sha256":"85a093b47e713771f2713d57d61f8dc24e9dc205e3753aa23005fd91d50f004e","date":"2026-05-11"},
   {"file":"Resources/skillcaps.txt","sha256":"f92c3364719db1f9824101c9d7eecb67bb23a1c5c6fd03aba42c46775be1f8f1","date":"2026-06-19"},
-  {"file":"spells_us.txt","sha256":"612528c9c94b73ea6e80419b22bcfe244e0b105d053ef1d94ae92c0959ca788f","date":"2026-12-10"}
+  {"file":"spells_us.txt","sha256":"08e552b0a095f66211bb32d19d9b6e9adf1b0ed3a72c0ca96540ea5e3cb2395c","date":"2026-12-14"}
  ],
  "outputs": [
-  {"file":"acmitigation.json","inputs":["Resources/ACMitigation.txt"],"generated":"2026-12-09"},
-  {"file":"basedata.json","inputs":["Resources/basedata.txt"],"generated":"2026-12-09"},
-  {"file":"effect-spells.json","inputs":["spells_us.txt"],"generated":"2026-12-14"},
-  {"file":"skillcaps.json","inputs":["Resources/skillcaps.txt"],"generated":"2026-12-09"},
-  {"file":"spells-l50.json","inputs":["spells_us.txt"],"generated":"2026-12-14"},
-  {"file":"spells-l55.json","inputs":["spells_us.txt"],"generated":"2026-12-14"},
-  {"file":"zones.json","inputs":["Resources/ZoneNames.txt"],"generated":"2026-12-09"}
+  {"file":"acmitigation.json","inputs":["Resources/ACMitigation.txt"],"generated":"2026-12-19"},
+  {"file":"basedata.json","inputs":["Resources/basedata.txt"],"generated":"2026-12-19"},
+  {"file":"effect-spells.json","inputs":["spells_us.txt"],"generated":"2026-12-19"},
+  {"file":"skillcaps.json","inputs":["Resources/skillcaps.txt"],"generated":"2026-12-19"},
+  {"file":"spells-l50.json","inputs":["spells_us.txt"],"generated":"2026-12-19"},
+  {"file":"spells-l55.json","inputs":["spells_us.txt"],"generated":"2026-12-19"},
+  {"file":"zones.json","inputs":["Resources/ZoneNames.txt"],"generated":"2026-12-19"}
  ]
 }

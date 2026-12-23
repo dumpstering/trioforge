@@ -209,6 +209,21 @@ export function bestKitMessage(answer, id) {
   };
 }
 
+/** The totals of a kit that the service says with its best kit, by the names of the totals of the shards (`TOTALS_KEYS` of precompute/shards.py). */
+export const TOTALS_NAMES = Object.freeze(["ac", "hp", "mana", "end", "haste", "atk", "fire", "cold", "magic", "poison", "disease", "hpreg", "manareg", "endreg"]);
+
+/**
+ * The totals of the answer of a best kit, `{ac, hp, mana, ...}`: a whole number for each of the fourteen, as a fresh object; null when the answer has none or has anything else (the page then goes without them:
+ * they are what the row of presets says a kit gave up and gained, and nothing else reads them). They are no part of the result the page reads (the same fields as the optimizer's, none more): the client hands
+ * them to `onTotals` of `runScenario`, which the browser's client does not have.
+ */
+export function totalsOf(answer) {
+  const given = answer?.totals;
+  if (given === null || typeof given !== "object" || Array.isArray(given) || Object.keys(given).length !== TOTALS_NAMES.length) return null;
+  if (!TOTALS_NAMES.every((name) => Object.hasOwn(given, name) && Number.isSafeInteger(given[name]) && Math.abs(given[name]) <= 1_000_000)) return null;
+  return Object.fromEntries(TOTALS_NAMES.map((name) => [name, given[name]]));
+}
+
 const costOf = (cost) => (cost === null || cost === undefined ? null : { exp: cost.exp, copiesAtArrival: cost.copies_at_arrival, potentials: cost.potentials });
 
 /** A step message of the worker from a part of the stream (index 0 is Equip now). */

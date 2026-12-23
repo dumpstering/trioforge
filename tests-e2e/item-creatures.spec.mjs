@@ -1,5 +1,5 @@
-// Who drops an item, on the page of an item in a real browser (branch mob-names): after the zone of a drop, the creatures that drop it there when they are one or two and fit, "various" when more
-// than two do (or two are too long together), the zone alone when the catalog names none.
+// Who drops an item, on the page of an item in a real browser: after the zone of a drop, the creatures that drop it there (every one the catalog names, up to six of a zone), "various" when the catalog says
+// that many do and names none, the zone alone when it names none.
 //
 // The page says it from the catalog the results were made from, and the synthetic fixture is built without one, so these tests are served by the fourth preview (playwright.config.mjs, CATALOG_ORIGIN):
 // the fixture made from a small catalog of its own by pipeline/tests/preview_catalog.py (TRIOFORGE_PREVIEW_CATALOG=1 for scripts/preview.mjs), which gives the first items that have a page and
@@ -12,7 +12,7 @@ import { axe, expect, open, test } from "./support.mjs";
 test.use({ baseURL: CATALOG_ORIGIN });
 
 /** What the page of each of the first items that drop somewhere says after its zone, in the order of pipeline/tests/preview_catalog.py CREATURES. */
-const EXPECTED = [" (a keeper, the Warden of the Hole)", " (various)", "", " (various)", " (various)", " (Tom 'the' <b>Bold</b> & Jerry)"];
+const EXPECTED = [" (a keeper, the Warden of the Hole)", " (a wraith, a shade, a ghoul)", "", " (various)", " (a seafury cyclops, a corrupted seafury cyclops)", " (Tom 'the' <b>Bold</b> & Jerry)"];
 const keyOf = (record) => record.key ?? `w${record.id}`;
 const WEARABLE = new Set("HEAD FACE EAR NECK SHOULDERS ARMS BACK WRIST HANDS FINGER CHEST LEGS FEET WAIST RANGE ANY PRIMARY SECONDARY".split(" "));
 

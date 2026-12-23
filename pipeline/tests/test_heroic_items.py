@@ -2,7 +2,7 @@
 
 At the tier of the rule ``tier.amplification`` (the document's top tier, 11 in the live rules) an item carries the exaltation made from itself: a fifth of each of its untiered stats, for the
 stats of the rule, as **heroic** stats (``ItemVec.heroic``), by the game client's own calculation (a whole-number division of the donor's untiered value by the divisor). The same fifth is added as a
-plain value to the stats and resists that the rule's ``plain`` names, and the weapon damage term (a divisor, 5 in the live rules) and the worn haste term (0 in the live rules) are read from the rule too. A document
+plain value to the stats and resists that the rule's ``plain`` names, and the weapon damage term (a divisor, 5 in the live rules) and the worn haste term (5 in the live rules) are read from the rule too. A document
 with no such rule (the frozen level-50 world) gives no heroic stat at any tier, and a rule without ``plain`` adds no plain fifth.
 
 Every item below is invented, and the expected numbers are written out by hand.
@@ -59,7 +59,7 @@ def without_plain():
 
 def test_the_live_world_tops_out_at_11_and_the_rule_names_the_six_attributes():
     assert TOP == 11 and set(SIX) == set(HEROIC_KEYS) and tuple(HEROIC_KEYS) == SIX
-    assert rules_module.amplification(LIVE) == {"tier": 11, "divisor": 5, "stats": list(SIX), "haste": 0, "damage": 5, "plain": PLAIN}
+    assert rules_module.amplification(LIVE) == {"tier": 11, "divisor": 5, "stats": list(SIX), "haste": 5, "damage": 5, "plain": PLAIN}
 
 
 @pytest.mark.parametrize(("base", "heroic"), [(9, 1), (24, 4), (3, 0), (20, 4), (0, 0), (4, 0), (5, 1), (44, 8), (49, 9), (100, 20)])
@@ -166,12 +166,13 @@ def test_a_rule_the_model_cannot_implement_is_refused_where_it_applies_and_not_b
 
 def test_the_worn_haste_of_the_rule_goes_to_an_item_that_has_haste_at_the_top_tier_only():
     per_tier = LIVE.get("haste.worn_per_tier")
-    rules = variant(haste=5)
-    assert at_tier(record({"HASTE": 20}), 11, rules).haste == 20 + 11 * per_tier + 5  # (the client: +5 worn haste if the donor has haste)
+    rules = variant(haste=7)
+    assert at_tier(record({"HASTE": 20}), 11, rules).haste == 20 + 11 * per_tier + 7  # (the term is an amount read from the rule: a document that says 7 adds 7)
     assert at_tier(record({"HASTE": 20}), 10, rules).haste == 20 + 10 * per_tier
     assert at_tier(record({"STR": 20}), 11, rules).haste == 0  # (an item with no haste gets none)
     assert at_tier(record({"HASTE": -5}), 11, rules).haste == -5  # (a slowing item is no donor of haste)
-    assert at_tier(record({"HASTE": 20}), 11, LIVE).haste == 20 + 11 * per_tier  # (live: 0)
+    assert at_tier(record({"HASTE": 20}), 11, LIVE).haste == 20 + 11 * per_tier + 5  # (live: the client's +5 worn haste if the donor has haste, as players have read it)
+    assert at_tier(record({"HASTE": 20}), 11, variant(haste=0)).haste == 20 + 11 * per_tier  # (a document that says 0 adds none)
 
 
 def test_the_weapon_term_of_the_rule_is_the_untiered_damage_over_its_divisor_rounded_half_up():
@@ -249,6 +250,7 @@ def test_attack_the_regens_and_the_worn_haste_are_not_given_a_fifth():
     item = record({"ATK": 50, "HPREG": 5, "MANAREG": 10, "ENDREG": 15, "HASTE": 20})
     plain = at_tier(item, 11, without_plain())
     assert at_tier(item, 11, LIVE).stats == plain.stats and at_tier(item, 11, LIVE).haste == plain.haste
+    assert at_tier(item, 11, LIVE).haste == 20 + 11 * LIVE.get("haste.worn_per_tier") + 5  # (the flat 5 of the slot, not a fifth of the haste: that would be 4)
     assert at_tier(item, 11, LIVE).stats["ATK"] == 50
 
 
@@ -337,7 +339,8 @@ def test_an_item_vector_says_whether_the_amplification_changed_a_stat_a_resist_t
     assert at_tier(record({"STR": 15}), 11, LIVE).amplified  # (a heroic stat)
     assert at_tier(record({"CHA": 15}), 11, LIVE).amplified  # (a plain fifth)
     assert at_tier(record(sv={"FIRE": 15}), 11, LIVE).amplified  # (a plain fifth of a resist)
-    assert at_tier(record({"HASTE": 20}), 11, variant(haste=5)).amplified  # (the worn haste term)
+    assert at_tier(record({"HASTE": 20}), 11, LIVE).amplified  # (the worn haste term)
+    assert not at_tier(record({"HASTE": 20}), 11, variant(haste=0)).amplified  # (a document that says 0 for it changes nothing)
     assert not at_tier(record({"ATK": 50}), 11, LIVE).amplified  # (no term reads attack)
     assert not at_tier(record({"CHA": 4}), 11, LIVE).amplified  # (a fifth of 4 is none)
     assert not at_tier(record(weapon=weapon, slots=["PRIMARY"]), 11, LIVE).amplified  # (a weapon with no stat: only its damage changed)

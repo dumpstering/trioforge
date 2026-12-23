@@ -274,11 +274,13 @@ def test_the_page_of_a_new_item_hides_its_name_stats_sources_and_credit_and_the_
     assert "data-new-also" not in read(out, "item/w90001/index.html")
     # what the stylesheet hides under the mark of the page: the facts and every section but the one of the trios the item is best for
     top = [n for n in main.children if isinstance(n, Node)]
-    assert [n.tag for n in top if hidden(n.find("h2") if n.tag == "section" else n)] != []
-    kept = [n for n in top if n.tag == "section" and not hidden(n.find("h2"))]
+    head = lambda n: (n.find_all("h2") or [n])[0]  # noqa: E731  (the section of the sentence about the kits has no heading: it is its own mark)
+    assert [n.tag for n in top if hidden(head(n) if n.tag == "section" else n)] != []
+    kept = [n for n in top if n.tag == "section" and not hidden(head(n))]
     assert [n.find("h2").get("id") for n in kept] == ["best-h"]
     assert all(hidden(n) for n in top if n.tag == "dl")
-    assert {"stats-h", "sources-h"} <= {n.find("h2").get("id") for n in top if n.tag == "section" and hidden(n.find("h2"))}
+    assert {"stats-h", "sources-h"} <= {n.find("h2").get("id") for n in top if n.tag == "section" and n.find_all("h2") and hidden(n.find("h2"))}
+    assert [n.get("id") for n in top if n.tag == "section" and not n.find_all("h2")] == ["verdict"] and hidden(main.by_id("verdict"))  # (the sentence about the kits names the item's kits: hidden with the rest)
     other = parse(read(out, "item/w80631/index.html"))
     assert "data-new" not in read(out, "item/w80631/index.html") and not other.find("main").has("data-new-page")
 
@@ -334,6 +336,29 @@ def test_the_description_of_a_trio_page_names_no_new_item(world):
     assert checked >= 1
     # (the default kit of the fixture has new items in the places the description reads, so the test is not a test of nothing)
     assert any(KIT_NEW.get(key) in ("Main hand", "Head") for key in NEW)
+
+
+def test_the_tags_of_a_card_name_no_new_item_on_any_page_but_the_page_of_that_item_and_a_trio_description_is_one_short_text(world):
+    """A card is read by a program that shows it in a chat, and no switch of a visitor reaches it: what the tags say (the title, the description) never names a new item, except on the page of that item, whose own name is its title."""
+    out, results, _ = world
+    names = {key: name for key, name in names_of(results).items() if key in NEW}
+    checked = trios = 0
+    for path in sorted(out.rglob("*.html")):
+        html = parse(path.read_text(encoding="utf-8"))
+        main = next((n for n in html.iter() if n.tag == "main"), None)
+        if main is None:
+            continue
+        tags = {n.get("property") or n.get("name"): n.get("content") for n in html.iter() if n.tag == "meta" and (n.get("property") or n.get("name") or "").startswith(("og:", "twitter:"))}
+        if not tags:
+            continue
+        checked += 1
+        own = {name for key, name in names.items() if main.get("data-page") == "item" and path.parent.name == key}
+        said = " ".join(tags.get(key) or "" for key in ("og:title", "og:description", "twitter:title", "twitter:description"))
+        assert not [name for name in names.values() if name in said and name not in own], (path.relative_to(out), said)
+        if main.get("data-page") == "trio":
+            trios += 1
+            assert len(tags["og:description"]) <= 160 and tags["og:description"] == next(n for n in html.iter() if n.tag == "meta" and n.get("name") == "description").get("content")
+    assert checked > 5 and trios >= 1
 
 
 def test_no_page_has_the_switch_in_its_markup_the_page_script_makes_it(world):

@@ -38,7 +38,7 @@
 //
 // The weapon tier rate. `weaponTierRate` is the percent of damage a weapon grows a tier, 5 or 10: the rule `tier.weapon_damage_pct` (10) is the default, and `at_tier(weapon_pct=)` is
 // Python's reference. The items of the pool are made with it (`atTier` with `weaponPct`), so the pruning, which compares the damage the items carry, and the evaluator, which values the
-// kit's items, use it without being told: nothing else reads the rate. A rate that is not 5 or 10 is a BestKitError.
+// kit's items, use it without being told (a profile whose arrow has the tier of the bow gets the arrow's damage at that rate too): nothing else reads the rate. A rate that is not 5 or 10 is a BestKitError.
 //
 // The solve is `solve` of solve.js on a session of its own, made and closed here: nothing is kept between two views, and a session that met a fault is never used again. `canonical`
 // asks for the tie stage and the canonical placement of the precompute (the parity test); a browser's answer is without the tie stage. `budgetMs` is the time of the whole call,
@@ -58,6 +58,7 @@ import { procsOf } from "./procs.js";
 import { buffsetOf } from "./profile.js";
 import { BACKSTAB_MODES, WEAPON_TIER_RATES } from "./protocol.js";
 import { prune } from "./prune.js";
+import { Rational } from "./rational.js";
 import { closeSession, createSession, solveScenario } from "./solve.js";
 import { MAX_TIER } from "./tiers.js";
 import { BestKitError, viewProfile, weightsAreOwn } from "./view.js";
@@ -108,6 +109,17 @@ export function weightsKey(weights) {
   return JSON.stringify([table(multipliers).filter(([, position]) => position !== 1), table(custom), regenT ?? null]);
 }
 
+/**
+ * The damage of the assumed arrow at +0 up to `count - 1` at the weapon rate `rate` (5 or 10 percent a tier): `dmg + dmg * n * rate // 100` (`arrow_table` of archery.py), where the bundle says the arrow has the tier of
+ * the bow (`weapon_rules.arrow.tier` is "bow"), else none. The profile's `arrow_tiers` is this at the rate of the rules, and a view at the other rate makes its own.
+ */
+export function arrowTiersAt(bundle, count, rate) {
+  const arrow = bundle.weapon_rules.arrow;
+  if (arrow === undefined || arrow.tier !== "bow") return [];
+  const damage = Number(Rational.parse(arrow.dmg).numerator);
+  return Array.from({ length: count }, (_, n) => damage + Math.floor((damage * n * rate) / 100));
+}
+
 /** The options `atTier` takes for a weapon tier rate (`WEAPON_TIER_RATES` of protocol.js: 5 and 10, the rule's own): none for none, else the rate; a BestKitError for any other. */
 function weaponOptions(rate) {
   if (rate === undefined) return undefined;
@@ -150,7 +162,10 @@ export function viewPool({ records, bundle, scenario, tier, weights, weaponTierR
   checkTier(tier);
   const options = withBackstab(given, scenario);
   const weapon = weaponOptions(weaponTierRate);
-  const profile = viewProfile(bundle, scenario, weights);
+  let profile = viewProfile(bundle, scenario, weights);
+  if (weapon !== undefined && profile.arrow_tiers !== undefined) { // (an arrow that has the tier of the bow takes the weapon rate too: Shardwing Arrow at +11 is 18 at 5 percent, 25 at 10)
+    profile = Object.freeze({ ...profile, arrow_tiers: arrowTiersAt(bundle, profile.arrow_tiers.length, weapon.weaponPct) });
+  }
   const buffset = buffsetOf(bundle, scenario.buffs);
   const monkBins = bundle.monk_bins === null ? undefined : bundle.monk_bins;
   const procs = procsOf(bundle);

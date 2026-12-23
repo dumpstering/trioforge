@@ -13,10 +13,26 @@ sources manifest and the changelog, and writes a folder Cloudflare Pages can ser
   the list of the build in the page (``data-trios``), keeping the query and the fragment. The page has no data for the page counter and none of the code that takes a kit link out of the address, since
   it hands that address on, and it gives a policy of its own (:data:`NOTFOUND_POLICY`, a meta element in its head: no script of another site and no connection of any kind, whoever
   put the script there); :func:`check_budgets` holds all three to the file;
+* ``trios/index.html`` and ``data/trios.json``: the trio finder, which lists every trio page in its own markup (so that it works without a script) and filters and sorts it from the table of what the sixteen
+  classes can do (``rules/capabilities.json``, :mod:`trioforge.capabilities`) and of the gear totals of each trio's best kits (:mod:`trioforge.site.trios`); the closed section "What this trio can do" of each trio
+  page reads the same table when it is opened. The page code of both is a chunk of its own (:func:`check_finder_chunks`), the table a data file fetched on use, held to limits of its own (:data:`LIMITS`);
 * ``item/<key>/index.html``: the page of each item that has one, which is every wearable whose evidence level in the item table of the results is strict or wiki
   (:func:`item_page_keys`; a disputed or a hidden item has none, and nothing links to it). It is a static page with its tables of tiers in it, worked out by ``at_tier``,
-  of at most 16 KB raw and 5 KB gzipped, that loads nothing but the stylesheet and the scripts every page loads (:func:`check_budgets` holds both). The names in
+  of at most 24 KB raw and 7 KB gzipped (``LIMITS``: 16 KB and 5 KB until the page said every place the item comes from, 22 KB raw until the largest page of the real catalog needed more), that loads nothing but the stylesheet and the scripts every page loads (:func:`check_budgets` holds both). The names in
   Wear this on a trio page and the rows of the sources page link to the pages that exist;
+* ``search/index.html``, ``items/index.html``, ``items/<letter>/index.html`` and ``data/search.json`` (:mod:`trioforge.site.search`): the search of the whole site. Every page has a search box in its header, a plain form
+  (a GET to ``/search/``, which the policy's ``form-action 'self'`` allows) that the page script makes a combobox the first time it is used, by loading its code (a chunk of its own, ``search-<HASH>.js``: :func:`check_search_chunk`)
+  and the index (``data/search.json``: the items that have a page, and the zones and creatures they drop in, held to ``search_index`` and ``search_index_gzip`` of :data:`LIMITS`). The page of the search says that search needs
+  scripts and lists the two ways to read on (the trios, and the items A to Z); the A to Z list is a static page for the list and one for each letter, every item linked and a new one marked for the spoiler filter. The sitemap lists
+  every item page and the list (:func:`render_sitemap`: at most 50,000 addresses), and not the page of the search;
+* ``zone/<slug>/index.html`` and ``zones/index.html``: the page of each zone that is a source of an item that has a page (:mod:`trioforge.site.zones`: what drops, is sold, is given or is foraged there, by creature, vendor and
+  quest, the items that published best kits wear first; the address is :func:`trioforge.site.slugs.zone_slug` of the zone's name) and the index of them. They load what every page loads and nothing else; the control For my trio
+  (``static/ui/zone.js``) is code loaded after the page has started. The page of an item says in one sentence whether kits wear it and for whom (:mod:`trioforge.site.reverse`, the reverse index of the published best kits, made once for the
+  build), has a table of the kits by build and tier, and fetches the file of its trios when its detail is opened: ``data/item/<key>.json``, one for each item that some kit names, and ``data/<trio>/marks.json``, one for each trio,
+  which a zone page fetches when the visitor chooses their trio;
+* ``social/<trio>.png`` and ``social/default.png``: the pictures that a chat or a post shows for a link (:mod:`trioforge.site.cards`, 1200 by 630 pixels, a palette PNG of some 15 KB, drawn with the standard library):
+  one for each trio page, with the names of its three classes, and one for every other page. The tags of a card (Open Graph and the card of Twitter, in the head of every page that has a canonical address) name them
+  by their address on the production site. Each has a budget of its own (:data:`LIMITS` ``social_image``, and ``social_total`` for all of them) and is no part of the art of the page;
 * ``data/<trio>/<evidence>-<buffs>.json``, ``data/<trio>/runnerups/<role>.json`` (one file for each role, with every tier of the run in it:
   the page reads the tier from it) and ``robust.json``: what the page code fetches when a switch changes, in the compact format of
   :mod:`trioforge.site.data` (the results files themselves are never published);
@@ -26,6 +42,8 @@ sources manifest and the changelog, and writes a folder Cloudflare Pages can ser
 * ``data/spoilers.json``: the sorted keys of the new items of the item table and the release they were made for (:mod:`trioforge.site.newitems`: what is new is worked out from the catalog the results were
   made from, the zone table of the rules and the quest table beside the catalog, by the definition in ``new_content.json``). The page code fetches it only while the spoiler filter is on, to hide the rows it draws;
   the pages themselves are marked by the build (``data-new``), and a build without the item catalog has no new item;
+* ``data/presets.json``: the presets of the control "What should this kit be good at?" (a name, a sentence and the multipliers each sets, for each build it is offered for: :mod:`trioforge.site.presets`, from the committed
+  ``presets.json`` beside it). The page code fetches it when it draws the control, and the Rules page lists the same presets with their multipliers;
 * ``assets/``: the stylesheet and the page code, bundled by esbuild into content-hashed files. The code of the Upgrade section (the parser of the
   inventory dump, the matcher, the readers of the item table and the picker) is a chunk of its own, ``upgrade-input-<HASH>.js``, which the page code
   imports the first time the section is used and which no page loads by itself: the budget of a first load counts the page code and the stylesheet only,
@@ -36,7 +54,7 @@ sources manifest and the changelog, and writes a folder Cloudflare Pages can ser
   a third, ``weights-<HASH>.js``, which the page code imports the first time the assumption is opened or one of those choices is used, or when the address asks for one
   (:func:`check_weights_chunk` refuses a page script that holds it). The code loaded on first use (those chunks, or
   every chunk under ``assets/`` that no page loads by itself) is held apart from the first load: each chunk (its script and the stylesheet esbuild writes beside it) has
-  100 KB raw and 40 KB gzipped of its own, and all the chunks together 250 KB raw. All the JavaScript the build writes is the first load, the code loaded on first use, or the
+  100 KB raw and 40 KB gzipped of its own, and all the chunks together 320 KB raw. All the JavaScript the build writes is the first load, the code loaded on first use, or the
   optimizer's client, worker and evaluator: any other script is refused;
 * ``assets/engine/`` and ``engine-manifest.json``: the optimizer, which no page loads on its first view. Its client (the page's side) and
   its worker (with the solver) are bundled as modules, the solver's WebAssembly is copied under a hash of its content, and the manifest
@@ -92,24 +110,30 @@ caller of :func:`build` (a test of a sample, the check of a release) can name on
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import contextlib
 import datetime
+import functools
 import gzip
 import hashlib
 import html as html_module
 import json
 import math
+import multiprocessing
 import os
+import pickle
 import posixpath
 import re
 import secrets
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import time
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -118,10 +142,13 @@ from xml.sax.saxutils import escape as xml_escape
 
 import jinja2
 
+from trioforge import capabilities as capabilities_module
+from trioforge import pets as pets_module
 from trioforge import rules as rules_module
 from trioforge import scope as tier_scope
 from trioforge.classes import CLASS_CODES, CLASS_NAMES
-from trioforge.site import art, content, data, itemicon, newitems, view
+from trioforge.site import art, cards, content, data, glossary, itemicon, newitems, petgear, presets, reverse, search, season, view, zones
+from trioforge.site import trios as finder
 
 __all__ = [
     "ASSET_CACHE",
@@ -165,9 +192,15 @@ __all__ = [
     "check_owner",
     "check_bundle_inputs",
     "check_page_script",
+    "check_browse_chunks",
     "check_exalt_chunk",
+    "check_search_chunk",
+    "check_finder_chunks",
+    "check_pets_chunk",
+    "check_presets_chunk",
     "check_weights_chunk",
     "credit_of",
+    "default_jobs",
     "attribution_parts",
     "home_context",
     "main",
@@ -266,10 +299,10 @@ LICENCE_SENTENCE = (
     "which are Daybreak's and fall outside that licence. The code is licensed MIT."
 )
 
-#: the content security policy of the site: no host but its own. site/_headers must carry exactly this; a build with an analytics token (:data:`ANALYTICS_CSP`) adds the two hosts of the beacon.
+#: the content security policy of the site: no host but its own, and a form may send only to the site (the search box of every page is a plain form to /search/). site/_headers must carry exactly this; a build with an analytics token (:data:`ANALYTICS_CSP`) adds the two hosts of the beacon.
 CSP = (
     "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' data:; "
-    "style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; "
+    "style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; "
     "require-trusted-types-for 'script'; trusted-types trioforge"
 )
 
@@ -508,9 +541,9 @@ ASSET_CACHE = "public, max-age=31536000, immutable"
 
 #: the page budgets: a first view stays light and so does every data file
 LIMITS = {
-    "trio_html": 76 * 1024,  # (60 KB until p7kit, which puts the stats and the why line of each of the 22 rows in the page: some 7 KB raw and 1.4 KB gzipped; 66 KB until a page opened at +11, where the why lines name each heroic stat: the largest of the 560 pages was 70.5 KB, and 71.8 KB in the released build with the production extras, which left about 200 bytes at 72 KB: another +11 kit can move a page by more)
-    "first_load_js_gzip": 30 * 1024,
-    "first_load_gzip": 60 * 1024,
+    "trio_html": 82 * 1024,  # (76 KB until the verdict on the weapons and the strip of the caps were written into every page, and the closed sections of the finder and the pet gear and the line of the races came: the largest page of the fixture is 59.3 KB, and a real one some 17.9 KB larger; 60 KB until p7kit, which puts the stats and the why line of each of the 22 rows in the page: some 7 KB raw and 1.4 KB gzipped; 66 KB until a page opened at +11, where the why lines name each heroic stat: the largest of the 560 pages was 70.5 KB, and 71.8 KB in the released build with the production extras, which left about 200 bytes at 72 KB: another +11 kit can move a page by more)
+    "first_load_js_gzip": 34 * 1024,  # (30 KB until the triggers of the search, the zone pages, the trio finder, the pet gear, the share cards, the presets, the weapons verdict and the festive look came: 26,597 bytes before them, 31,700 with them; DECISIONS.md 2026-12-15)
+    "first_load_gzip": 68 * 1024,  # (60 KB until the same, and the festive look's styles: 49,594 bytes before, 62,522 with them)
     # the tier +11 adds a fourth set of stat lines to each shard (the lines of every tier of the shard): the largest shard of the release is about 226 KB raw and 51 KB gzipped
     "shard": 240 * 1024,
     "shard_gzip": 56 * 1024,
@@ -521,18 +554,25 @@ LIMITS = {
     # the list of the new items (data/spoilers.json: the sorted keys of the new items of the item table, which the page fetches only when the visitor has the spoiler filter on): the keys of some 1,400 items
     "spoilers": 24 * 1024,
     "spoilers_gzip": 8 * 1024,
+    # the presets of the trio page (data/presets.json: a name, a sentence and the multipliers of each preset for each build, which the page fetches when it draws the control): about 3 KB raw and 1 KB gzipped
+    "presets": 8 * 1024,
+    "presets_gzip": 3 * 1024,
     # the section Effects to exalt fetches the shared effects file and the file of the trio once the page has shown, when the browser is idle (the hints under Wear this need them; they are the layer's own budgets, effects/files.py: a test holds them equal)
     "effects": 200 * 1024,
     "effects_gzip": 50 * 1024,
     "exalt_gzip": 20 * 1024,
+    # the file of the section Pet gear of a trio that has a pet class (data/<trio>/pets.json: the words of the section, the weapons it names at each tier the page offers and the items they are): fetched when the
+    # section is opened, about 3 KB raw and 1 KB gzipped
+    "pets": 12 * 1024,
+    "pets_gzip": 4 * 1024,
     # the script is two budgets. What a page loads by itself (the page script and the boot script) has a raw limit of its own, beside the gzip one above; what it loads on
     # first use (the chunks under assets/ that no page loads by itself, and their styles: the code of the Upgrade section and of a shared kit) is held apart from the first load,
     # whatever that weighs: each chunk has 100 KB raw and 40 KB gzipped of its own (one budget for all the chunks would be spent by the first that came), and all the chunks
-    # together 250 KB raw
+    # together 320 KB raw
     "first_load_js": 100 * 1024,
     "lazy_chunk_js": 100 * 1024,
     "lazy_chunk_js_gzip": 40 * 1024,
-    "lazy_total_js": 250 * 1024,
+    "lazy_total_js": 320 * 1024,  # (250 KB until the code of the same features: 182 KB before, 248 KB with them)
     # the optimizer is loaded on request, never on a first view: its JavaScript (the client and the worker with the solver's loader, gzipped)
     # and its WebAssembly (raw, as it is stored) have budgets of their own
     "engine_js_gzip": 150 * 1024,
@@ -554,8 +594,20 @@ LIMITS = {
     "trio_manifest": 8 * 1024,
     # the page of an item: it is a static page with its tables in it, and there are thousands of them. 16 KB raw, since twenty trios named in Best for add about 1.5 KB to the
     # 10.7 KB of the largest real page and a limit of 12 KB left no room; the tier +11 adds a row to each table of tiers and the largest pages of the production build reach about 4.1 KB gzipped, so the gzip limit is 5 KB
-    "item_html": 16 * 1024,
-    "item_html_gzip": 5 * 1024,
+    "item_html": 24 * 1024,  # (22 KB until the largest page of the real catalog, an item that drops in 39 zones from 107 creatures, was 22.2 KB with the lines that the production build adds; the largest page without them is 21.9 KB, and 18 KB before the page said every place the item comes from; DECISIONS.md)
+    "item_html_gzip": 7 * 1024,  # (5 KB until the same: the largest page is 5.8 KB gzipped, measured on the 3,716 pages of the real catalog)
+    # the page of a zone lists every item that comes from it (an item and its places and classes in about 200 bytes: the largest zone of the release has about 215 items and its page 70 KB, 9 KB gzipped), and the index of the
+    # zones links every zone (26 KB, 5.5 KB gzipped); each loads the first load that every page has and nothing else
+    "zone_html": 80 * 1024,
+    "zone_html_gzip": 12 * 1024,
+    "zones_html": 40 * 1024,
+    "zones_html_gzip": 8 * 1024,
+    # what a page of an item fetches when its detail is opened (data/item/<key>.json: every trio whose kit wears the item or has it as a runner-up) and what a page of a zone fetches when the visitor says which trio is theirs
+    # (data/<trio>/marks.json: every item the trio's kits wear or have as a runner-up). The first has a row for each trio, so the most common item of the release has the largest
+    "item_use": 64 * 1024,
+    "item_use_gzip": 12 * 1024,
+    "marks": 16 * 1024,
+    "marks_gzip": 4 * 1024,
     # the home page lists every trio page in its own markup (about 90 bytes for each: some 50 KB raw and 4 KB gzipped for the 560 trios of the full grid), and the 404 page, which is sent for every
     # address that has no file, carries the list of the trios in one attribute (about 7 KB raw and 1.4 KB gzipped for the full grid) and names none. Each is held to its own limits, and to the
     # budget of the first load that every page has.
@@ -563,16 +615,74 @@ LIMITS = {
     "home_html_gzip": 12 * 1024,
     "notfound_html": 16 * 1024,
     "notfound_html_gzip": 5 * 1024,
+    # the search of the whole site: its index (data/search.json: the name, key and slot of every item that has a page, and the zones and creatures they drop in; the page code fetches it the first time the search box
+    # is used, and never in a first load: 190.6 KB raw and 59.7 KB gzipped for the 3,716 items, 157 zones and 2,457 creatures of the release of 2026-12-12) and the pages that list the items (the page of the search, /items/ and
+    # one page for each letter, /items/<letter>/: 644 items for the longest letter, S, which is 71 KB raw and 12.05 KB gzipped with the items of 2026-12-14; its gzip limit was 12 KB until then)
+    "search_index": 256 * 1024,
+    "search_index_gzip": 120 * 1024,
+    "items_html": 80 * 1024,
+    "items_html_gzip": 14 * 1024,
+    # the trio finder (/trios/) lists every trio page in its own markup, as the home page does (about 75 bytes for each), with its filters above the list: 53 KB raw and 8.6 KB gzipped for the 560 trios, and it is held
+    # to the same limits as the home page. Its table (data/trios.json: what the sixteen classes can do, with the spell or skill behind each, and the gear numbers of each trio) is fetched by the page code when the finder
+    # is opened and when the section "What this trio can do" of a trio page is opened, and never in a first load: 44 KB raw and 13 KB gzipped for the full grid
+    "finder_html": 80 * 1024,
+    "finder_html_gzip": 12 * 1024,
+    "finder_table": 64 * 1024,
+    "finder_table_gzip": 20 * 1024,
     # the files of the site: Cloudflare Pages takes at most 20,000, and the build holds itself to 15,000
     "files": 15_000,
-    # the pictures of the site together (the PNGs under assets/; a PNG is sent as it is, so this is what a phone is sent if it loads them all): one constant, art.BUDGET_BYTES, which art_process.py reads too
+    # the pictures of the site together (the PNGs under assets/; a PNG is sent as it is, so this is what a phone is sent if it loads them all): one constant, art.BUDGET_BYTES, which art_process.py reads too.
+    # It counts the plain art only: the festive art (the manifest entries that name a season) has a budget of its own, art.SEASON_BUDGET_BYTES, which no visitor is sent outside the weeks of a season
     "art": art.BUDGET_BYTES,
+    # the pictures of the cards that a link shows in a chat (social/<trio>.png and social/default.png: no page loads them, a program fetches one when a link is pasted): each is a palette PNG of 1200 by 630 pixels, about
+    # 15 KB, and may be 40 KB; all of them together (560 trios and the one for the other pages) may be 12 MB, which is under the space they have beside the 15,000 files
+    "social_image": 40 * 1024,
+    "social_total": 12 * 1024 * 1024,
+    "season_art": art.SEASON_BUDGET_BYTES,
 }
 
 #: the home page lists the pages of the trios in the page itself, in a list that is open up to this many and folded into an expander beyond it (a list of 560 would be most of the page), and
 #: the 404 page names the trios it can open up to this many and none beyond it (it is sent for every address that has no file, and would otherwise weigh as much as the home page)
 HOME_LIST_OPEN = 12
 NOT_FOUND_LISTED = 8
+
+#: a sitemap may list at most this many addresses and be at most this many bytes (the sitemap protocol's limits, uncompressed); the site's own is a few thousand, but a build that grew past either would be
+#: ignored by a search engine, so it is refused
+SITEMAP_MAX_URLS = 50_000
+SITEMAP_MAX_BYTES = 50 * 1024 * 1024
+
+
+def render_sitemap(urls: Sequence[str], site_url: str, lastmod: str) -> bytes:
+    """The ``sitemap.xml`` of an indexable build: one ``<url>`` for each of ``urls`` (paths of the site, each once), with the date the data was made. More than :data:`SITEMAP_MAX_URLS` addresses, or a file of more
+    than :data:`SITEMAP_MAX_BYTES` bytes, or an address twice, is a :class:`BuildError`."""
+    check_sitemap(urls)
+    if len(set(urls)) != len(urls):
+        raise BuildError("an address is twice in the sitemap")
+    entries = "".join(f"<url><loc>{xml_escape(site_url + url)}</loc><lastmod>{lastmod}</lastmod></url>\n" for url in urls)
+    document = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + entries + "</urlset>\n").encode("utf-8")
+    if len(document) > SITEMAP_MAX_BYTES:
+        raise BuildError(f"the sitemap is {len(document) / 1024 / 1024:.1f} MB (a sitemap may be {SITEMAP_MAX_BYTES // 1024 // 1024} MB at most)")
+    return document
+
+
+def check_sitemap(urls: Sequence[str]) -> None:
+    """Hold the addresses of the sitemap to the protocol's limit of their number: at most :data:`SITEMAP_MAX_URLS`."""
+    if len(urls) > SITEMAP_MAX_URLS:
+        raise BuildError(f"the sitemap would list {len(urls):,} addresses (a sitemap may list {SITEMAP_MAX_URLS:,} at most)")
+
+
+#: the pictures of the cards (:mod:`trioforge.site.cards`): a folder of their own, outside ``assets/`` (they are no page code and no art of a page, and the budget of the art does not count them)
+SOCIAL_DIR = "social"
+#: the picture of every page that is not the page of a trio, and the size every picture has
+SOCIAL_DEFAULT = f"{SOCIAL_DIR}/default.png"
+_SOCIAL_FILE = re.compile(rf"{SOCIAL_DIR}/(?:default|[a-z]{{3}}-[a-z]{{3}}-[a-z]{{3}})\.png")
+
+
+def social_name(slug: str) -> str:
+    """The file of the picture of the card of a trio's page (without the first slash): ``social/<trio>.png``."""
+    if not isinstance(slug, str) or not _TRIO_SLUG.fullmatch(slug):
+        raise BuildError(f"the trio {slug!r} has a code that no picture can be named for")
+    return f"{SOCIAL_DIR}/{slug}.png"
 
 _DRAWN_FAVICON = (
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E"
@@ -596,8 +706,13 @@ _SHARD_FILE = re.compile(r"data/[^/]+/(?:strict|wiki)-(?:own|group)\.json")
 #: the files of the section Effects to exalt, fetched once the page has shown (when the browser is idle), and not in the first load: the shared one, and one for each trio
 _EFFECTS_FILE = re.compile(r"data/effects\.json")
 _EXALT_FILE = re.compile(r"data/[^/]+/exalt\.json")
+#: the file of the section Pet gear, fetched when the section is opened
+_PETS_FILE = re.compile(r"data/[^/]+/pets\.json")
 #: the file of a role's runner-ups (the page fetches it whole, the first time the runner-ups of a view of that role open)
 _RUNNERUP_FILE = re.compile(r"data/[^/]+/runnerups/(?:" + "|".join(data.ROLES) + r")\.json")
+#: the files of the published best kits that the pages of items and of zones read when the visitor asks (:mod:`trioforge.site.reverse`): one for each item some kit names, and one for each trio
+_ITEM_USE_FILE = re.compile(r"data/item/" + data.KEY_PATTERN + r"\.json")
+_MARKS_FILE = re.compile(r"data/[^/]+/" + re.escape(reverse.MARKS_NAME))
 #: the script a browser would run, whatever it is called
 _SCRIPT_SUFFIXES = (".js", ".mjs", ".cjs")
 #: the optimizer's client and worker, and the evaluator of a shared kit: the only scripts in assets/engine/ (they have budgets of their own)
@@ -606,6 +721,9 @@ _ENGINE_SCRIPT = re.compile(rf"{ENGINE_DIR}/(?:client|worker|kitvalue)-[A-Z0-9]{
 _LAZY_FILE = re.compile(r"assets/[^/]+\.(?:js|css)")
 #: a file of the page code that a page names (the stylesheet, the boot script, the page script, anything else a template might add)
 _ASSET_REFERENCE = re.compile(r'(?:href|src)="(/assets/[^"]*)"')
+#: a picture that a page names with an ``img`` that the browser loads late (``loading="lazy"``, as the pair of ogres in the footer, which is below the first screen): no part of the page's first load, so the check
+#: of the files that a page names leaves it out (the stylesheet has named the file too, which is what makes esbuild copy it)
+_LAZY_PICTURE = re.compile(r'<img[^>]*loading="lazy"[^>]*>')
 
 
 def _lazy_chunks(lazy: Mapping[str, bytes]) -> dict[str, list[str]]:
@@ -643,6 +761,7 @@ def make_env() -> jinja2.Environment:
         keep_trailing_newline=True,
     )
     env.globals["art"] = art  # the pictures a page draws only when the site has them (``art.has("torch")``)
+    env.globals["season_words"] = season.all_words()  # the weeks of the festive seasons, as the About page says them ("14 December to 6 January"): from the one file the browser reads too (static/season.json)
     env.globals["top_tier"] = rules_module.DEFAULT_TOP_TIER  # the top tier of the world of the build (:func:`build` sets it from the rules): the tiers the picker of the Upgrade tab offers
     env.globals["seal_titles"] = {key: content.SEALS[key][1] for key in content.SEALS_TO_EXPLAIN}  # what the markers whose words say least mean, in the words of the rules page: the title of each, and the key
     return env
@@ -700,6 +819,9 @@ class Assets:
     app: str
     engine: EngineAssets
     notfound: str
+    #: the pictures of the art by the name of their asset, with their hashed address (``"yule-ogres-pair"``: ``/assets/yule-ogres-pair-AB12CD34.png``): the ones that the stylesheet names (esbuild copies them
+    #: beside it), for a page that draws one with an ``img`` of its own, which no rule of the stylesheet can load late
+    art: Mapping[str, str] = field(default_factory=dict)
 
 
 def _run_esbuild(arguments: list[str]) -> None:
@@ -876,10 +998,10 @@ def _check_kit_chunk(meta: Mapping[str, Any]) -> None:
 #: a beacon that the host's own toggle put into it, or one that the header of an analytics build would let come, would see it. The page's own script asks for nothing.
 NOTFOUND_POLICY = "script-src 'self'; connect-src 'none'"
 
-#: The files the script of the 404 page is made of, by the names esbuild's metafile gives its inputs (relative to the folder it runs in, ``static/``). It is a bundle of its own with these three and no
-#: others: above all not first.js (or input/kitlocation.js, which it calls), the code that takes a kit link out of the address. The 404 page hands the address to the page of the trio untouched,
+#: The files the script of the 404 page is made of, by the names esbuild's metafile gives its inputs (relative to the folder it runs in, ``static/``). It is a bundle of its own with these (the festive
+#: season's script and its definition are for the button that turns the festive art off, which the 404 page has like every page) and no others: above all not first.js (or input/kitlocation.js, which it calls), the code that takes a kit link out of the address. The 404 page hands the address to the page of the trio untouched,
 #: and a page that cleared the fragment first would lose the kit.
-NOTFOUND_INPUTS = ("notfound.js", "canonical.js", "theme.js")
+NOTFOUND_INPUTS = ("notfound.js", "canonical.js", "theme.js", "season.js", "season.json")
 
 
 def _static_name(name: object) -> str:
@@ -926,6 +1048,8 @@ ESBUILD_COMMON = [
 
 #: the pictures of the stylesheet (static/art/art.css, imported by site.css) are files that esbuild copies next to it under a hash of their content, and the stylesheet names them so
 ART_LOADER = ["--loader:.png=file", "--asset-names=[name]-[hash]"]
+#: the hash that esbuild adds to the name of a picture (``yule-candle-3XJ5NQ2K.png``): taken off, what is left is the name of the asset of the manifest, which says whether it is festive art
+_ART_FILE_HASH = re.compile(r"-[A-Z0-9]{8}(?![\s\S])")
 
 
 def _bundle_notfound(out: Path) -> dict[str, Any]:
@@ -996,6 +1120,185 @@ def check_exalt_chunk(meta: Mapping[str, Any]) -> None:
         raise BuildError(f"no output but the page script holds {missing[0]}: the code of the section Effects to exalt is not in the build as a chunk of its own")
 
 
+#: The files of the code of the search of the whole site, by the names esbuild's metafile gives its inputs: the box (its list of answers, the keys, the announcements and the page of the search) and the matcher it asks. The
+#: page script loads them by a dynamic import the first time the search box is used (or when the page is the page of the search): no output that a page loads in its first load holds them.
+SEARCH_INPUTS = ("ui/search.js", "ui/searchcore.js")
+
+
+def check_search_chunk(meta: Mapping[str, Any]) -> None:
+    """Refuse a bundle whose page script holds the code of the search (a static import of it would put it into the first load, which the budget of the first load would count as if it were not there), and a
+    bundle that has it in no output. ``meta`` is esbuild's metafile of the bundle of ``app.js``. That the page script does not import a chunk at once is :func:`check_page_script`'s."""
+    found = False
+    held: set[str] = set()
+    for output, info in meta.get("outputs", {}).items():
+        mine = {name for name in ("/".join(str(n).replace("\\", "/").split("/")[-2:]) for n in info.get("inputs", {})) if name in SEARCH_INPUTS}
+        if Path(str(info.get("entryPoint", ""))).name != "app.js":
+            held |= mine
+            continue
+        found = True
+        if mine:
+            raise BuildError(
+                f"the page script {Path(output).name} holds {sorted(mine)[0]}, the code of the search: a static import of it puts it into the page script, which the budget "
+                f"of the first load counts as if it were not there (it is loaded by a dynamic import, the first time the search box is used)"
+            )
+    if not found:
+        raise BuildError("esbuild's account of the bundle has no page script (app.js)")
+    missing = [name for name in SEARCH_INPUTS if name not in held]
+    if missing:
+        raise BuildError(f"no output but the page script holds {missing[0]}: the code of the search is not in the build as a chunk of its own")
+
+
+#: The files of the code of the pages of zones and of items, by the names esbuild's metafile gives its inputs: the control For my trio of a zone page (``ui/zone.js``), the detail of the kits that wear an item (``ui/item-use.js``)
+#: and the words and readers they share. The page script loads each by a dynamic import, the first when a zone page has started and the second when the visitor opens the detail of an item: no output that a page loads in its
+#: first load holds them.
+BROWSE_INPUTS = ("ui/zone.js", "ui/item-use.js", "ui/my-trio.js")
+
+
+def check_browse_chunks(meta: Mapping[str, Any]) -> None:
+    """Refuse a bundle whose page script holds the code of the zone and item pages (a static import of it would put it into the first load, which the budget of the first load would count as if it were not there), and a bundle
+    that has it in no output. ``meta`` is esbuild's metafile of the bundle of ``app.js``."""
+    found = False
+    held: set[str] = set()
+    for output, info in meta.get("outputs", {}).items():
+        mine = {name for name in ("/".join(str(n).replace("\\", "/").split("/")[-2:]) for n in info.get("inputs", {})) if name in BROWSE_INPUTS}
+        if Path(str(info.get("entryPoint", ""))).name != "app.js":
+            held |= mine
+            continue
+        found = True
+        if mine:
+            raise BuildError(
+                f"the page script {Path(output).name} holds {sorted(mine)[0]}, the code of the pages of zones and of items: a static import of it puts it into the page script, which the budget "
+                f"of the first load counts as if it were not there (it is loaded by a dynamic import)"
+            )
+    if not found:
+        raise BuildError("esbuild's account of the bundle has no page script (app.js)")
+    missing = [name for name in BROWSE_INPUTS if name not in held]
+    if missing:
+        raise BuildError(f"no output but the page script holds {missing[0]}: the code of the pages of zones and of items is not in the build as a chunk of its own")
+
+
+#: The files of the code of the trio finder and of the section "What this trio can do" of a trio page, by the names esbuild's metafile gives its inputs: the two pages and what they share (the sums on the
+#: table, and the state of the finder's address). The page script loads them by a dynamic import, when the finder is opened or the section is: no output that a page loads in its first load holds them.
+FINDER_INPUTS = ("ui/finder.js", "ui/finder-state.js", "ui/can.js", "ui/capabilities-core.js")
+
+
+def check_finder_chunks(meta: Mapping[str, Any]) -> None:
+    """Refuse a bundle whose page script holds the code of the trio finder or of the section "What this trio can do" (a static import of it would put it into the first load, which the budget of the first
+    load would count as if it were not there), and a bundle that has it in no output. ``meta`` is esbuild's metafile of the bundle of ``app.js``."""
+    found = False
+    held: set[str] = set()
+    for output, info in meta.get("outputs", {}).items():
+        mine = {name for name in ("/".join(str(n).replace("\\", "/").split("/")[-2:]) for n in info.get("inputs", {})) if name in FINDER_INPUTS}
+        if Path(str(info.get("entryPoint", ""))).name != "app.js":
+            held |= mine
+            continue
+        found = True
+        if mine:
+            raise BuildError(
+                f"the page script {Path(output).name} holds {sorted(mine)[0]}, the code of the trio finder or of the section What this trio can do: a static import of it puts it into the page script, which "
+                f"the budget of the first load counts as if it were not there (it is loaded by a dynamic import, when the finder or the section is opened)"
+            )
+    if not found:
+        raise BuildError("esbuild's account of the bundle has no page script (app.js)")
+    missing = [name for name in FINDER_INPUTS if name not in held]
+    if missing:
+        raise BuildError(f"no output but the page script holds {missing[0]}: the code of the trio finder is not in the build as a chunk of its own")
+
+
+#: The file of the code of the section Pet gear, by the name esbuild's metafile gives its input. The page script loads it by a dynamic import, the first time the section is opened: no output that a page
+#: loads in its first load holds it, and it imports nothing that the page script has (the build refuses a module that the two share, which would be loaded with the page).
+PETS_INPUTS = ("ui/pets.js",)
+
+
+def check_pets_chunk(meta: Mapping[str, Any]) -> None:
+    """Refuse a bundle whose page script holds the code of the section Pet gear (a static import of it would put it into the first load, which the budget of the first load would count as if it were not
+    there), and a bundle that has it in no output. ``meta`` is esbuild's metafile of the bundle of ``app.js``."""
+    found = False
+    held: set[str] = set()
+    for output, info in meta.get("outputs", {}).items():
+        mine = {name for name in ("/".join(str(n).replace("\\", "/").split("/")[-2:]) for n in info.get("inputs", {})) if name in PETS_INPUTS}
+        if Path(str(info.get("entryPoint", ""))).name != "app.js":
+            held |= mine
+            continue
+        found = True
+        if mine:
+            raise BuildError(
+                f"the page script {Path(output).name} holds {sorted(mine)[0]}, the code of the section Pet gear: a static import of it puts it into the page script, which the budget "
+                f"of the first load counts as if it were not there (it is loaded by a dynamic import, when the section is opened)"
+            )
+    if not found:
+        raise BuildError("esbuild's account of the bundle has no page script (app.js)")
+    missing = [name for name in PETS_INPUTS if name not in held]
+    if missing:
+        raise BuildError(f"no output but the page script holds {missing[0]}: the code of the section Pet gear is not in the build as a chunk of its own")
+
+
+#: The file of the code of the row of presets ("What should this kit be good at?"), by the name esbuild's metafile gives its input. The page script loads it by a dynamic import, once the page has shown and the
+#: browser is idle: no output that a page loads by itself holds it.
+PRESETS_INPUTS = ("ui/presets.js",)
+
+
+def check_presets_chunk(meta: Mapping[str, Any]) -> None:
+    """Refuse a bundle whose page script holds the code of the row of presets (a static import of it would put it into the first load, which the budget of the first load would count as if it were not there),
+    and a bundle that has it in no output. ``meta`` is esbuild's metafile of the bundle of ``app.js``."""
+    found = False
+    held: set[str] = set()
+    for output, info in meta.get("outputs", {}).items():
+        mine = {name for name in ("/".join(str(n).replace("\\", "/").split("/")[-2:]) for n in info.get("inputs", {})) if name in PRESETS_INPUTS}
+        if Path(str(info.get("entryPoint", ""))).name != "app.js":
+            held |= mine
+            continue
+        found = True
+        if mine:
+            raise BuildError(
+                f"the page script {Path(output).name} holds {sorted(mine)[0]}, the code of the row of presets: a static import of it puts it into the page script, which the budget "
+                f"of the first load counts as if it were not there (it is loaded by a dynamic import, once the page has shown)"
+            )
+    if not found:
+        raise BuildError("esbuild's account of the bundle has no page script (app.js)")
+    missing = [name for name in PRESETS_INPUTS if name not in held]
+    if missing:
+        raise BuildError(f"no output but the page script holds {missing[0]}: the code of the row of presets is not in the build as a chunk of its own")
+
+
+#: The files of the code of the glance block under the controls of a trio page (the verdict on the weapons, the caps strip and "Compare the setups"), by the names esbuild's metafile gives its inputs: the words of the
+#: verdict and of the caps, the block and the comparison. The page is made with the block's words for the view it opens on; the page script loads the code by a dynamic import when the view changes (or the
+#: comparison is opened) and the block loads the comparison when it is opened: no output that a page loads in its first load holds them, so that what the block says is not counted as if it were first-load code,
+#: and the first load of a page does not grow with it.
+GLANCE_INPUTS = ("weapons.js", "ui/glance.js", "ui/compare.js")
+
+
+def _glance_inputs(info: Mapping[str, Any]) -> set[str]:
+    """Which files of :data:`GLANCE_INPUTS` an output of esbuild's metafile is made of (named from ``static/`` or from the root of the repository)."""
+    names = [str(name).replace("\\", "/") for name in info.get("inputs", {})]
+    return {wanted for wanted in GLANCE_INPUTS if any(name == wanted or name.endswith("/" + wanted) for name in names)}
+
+
+def check_glance_chunk(meta: Mapping[str, Any]) -> None:
+    """Refuse a bundle whose page script holds the code of the glance block (a static import of it would put it into the first load, which the budget of the first load would count as if it were not there), a
+    bundle that has it in no output, and a bundle whose chunk of the block also holds the comparison (a chunk of its own, loaded when it is opened). ``meta`` is esbuild's metafile of the bundle of ``app.js``."""
+    found = False
+    held: set[str] = set()
+    for output, info in meta.get("outputs", {}).items():
+        mine = _glance_inputs(info)
+        if Path(str(info.get("entryPoint", ""))).name != "app.js":
+            held |= mine
+            if "ui/glance.js" in mine and "ui/compare.js" in mine:
+                raise BuildError(f"the chunk {Path(output).name} holds ui/glance.js and ui/compare.js: the comparison is a chunk of its own, loaded by a dynamic import when it is opened")
+            continue
+        found = True
+        if mine:
+            raise BuildError(
+                f"the page script {Path(output).name} holds {sorted(mine)[0]}, the code of the glance block under the controls: a static import of it puts it into the page script, which the budget "
+                f"of the first load counts as if it were not there (it is loaded by a dynamic import, when the view changes)"
+            )
+    if not found:
+        raise BuildError("esbuild's account of the bundle has no page script (app.js)")
+    missing = [name for name in GLANCE_INPUTS if name not in held]
+    if missing:
+        raise BuildError(f"no output but the page script holds {missing[0]}: the code of the glance block is not in the build as a chunk of its own")
+
+
 def _weights_input(name: str) -> str | None:
     """Which file of the code of the sliders an input of esbuild's metafile is, if it is one (named from ``static/`` or from the root of the repository)."""
     tail = "/".join(str(name).replace("\\", "/").split("/")[-2:])
@@ -1031,6 +1334,12 @@ def bundle_assets(
         check_page_script(meta)
         check_weights_chunk(meta)
         check_exalt_chunk(meta)
+        check_search_chunk(meta)
+        check_browse_chunks(meta)
+        check_finder_chunks(meta)
+        check_pets_chunk(meta)
+        check_presets_chunk(meta)
+        check_glance_chunk(meta)
         if keep_metafile is not None:
             keep_metafile.update(meta)
         boot_meta_path = Path(scratch) / "boot-meta.json"
@@ -1051,7 +1360,8 @@ def bundle_assets(
         return "/" + found[0]
 
     engine_assets = _bundle_engine(files) if engine == "browser" else _bundle_remote_engine(files, service_address)
-    return Assets(find("site", "css"), find("boot", "js"), find("app", "js"), engine_assets, find("notfound", "js")), files
+    art_files = {_ART_FILE_HASH.sub("", name[len("assets/") : -len(".png")]): "/" + name for name in files if name.startswith("assets/") and name.endswith(".png") and "/" not in name[len("assets/") :]}
+    return Assets(find("site", "css"), find("boot", "js"), find("app", "js"), engine_assets, find("notfound", "js"), art_files), files
 
 
 def _bundle_engine(files: dict[str, bytes]) -> EngineAssets:
@@ -1473,7 +1783,7 @@ def render_headers(text: str, *, noindex: bool, analytics: bool = False, service
 
 
 #: what the messages of :func:`check_budgets` call the entry pages
-ENTRY_PAGE_NAMES = {"home": "home page", "notfound": "404 page"}
+ENTRY_PAGE_NAMES = {"home": "home page", "notfound": "404 page", "finder": "trio finder page"}
 #: the entry pages that run no page script and may carry no data for the counter, and what marks a script for it (the host it is loaded from, the script's name and the attribute that holds its token: no
 #: page of any build has one, the page script adds the counter), in lower case
 NO_BEACON = ("notfound",)
@@ -1533,6 +1843,31 @@ def _gzip_size(content_bytes: bytes) -> int:
     return len(gzip.compress(content_bytes, 9, mtime=0))
 
 
+class _GzipSizes:
+    """The gzip size of some content, worked out once however often it is asked for: the budgets ask for the size of the stylesheet and of the page code once for every page that loads them, and
+    for the largest of a kind and then again for each one over its limit. ``fill`` works a list of contents out ahead on ``jobs`` threads (the compressor lets go of the interpreter while it works, so they run side by
+    side); a size is the same whoever works it out and whenever, so neither the memory nor the threads change a figure."""
+
+    def __init__(self, jobs: int = 1) -> None:
+        self._sizes: dict[bytes, int] = {}
+        self._jobs = jobs
+
+    def __call__(self, content_bytes: bytes) -> int:
+        size = self._sizes.get(content_bytes)
+        if size is None:
+            size = self._sizes[content_bytes] = _gzip_size(content_bytes)
+        return size
+
+    def fill(self, contents: Iterable[bytes]) -> None:
+        """Work out, ahead of being asked, the size of every one of ``contents`` not yet known (the largest first, so that the threads finish together)."""
+        todo = sorted({content for content in contents if content not in self._sizes}, key=len, reverse=True)
+        if self._jobs < 2 or len(todo) < 2:
+            return
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(self._jobs, len(todo))) as pool:
+            for content, size in zip(todo, pool.map(_gzip_size, todo)):
+                self._sizes[content] = size
+
+
 def check_budgets(
     files: Mapping[str, bytes],
     *,
@@ -1540,8 +1875,12 @@ def check_budgets(
     first_load_assets: Mapping[str, Sequence[str]],
     item_pages: Sequence[str] = (),
     entry_pages: Mapping[str, str] | None = None,
+    list_pages: Sequence[str] = (),
+    zone_pages: Sequence[str] = (),
+    zones_page: str | None = None,
+    jobs: int = 1,
 ) -> dict[str, int]:
-    """Measure the page budgets; raise :class:`BudgetError` naming each that is broken. Every page has two scripts, the boot script and the page script, in every build: the counter's script is added
+    """Measure the page budgets; raise :class:`BudgetError` naming each that is broken. ``jobs`` is the number of threads that work out the gzip sizes (each size is worked out once; the figures do not depend on it). Every page has two scripts, the boot script and the page script, in every build: the counter's script is added
     by the page script and is in no page (:func:`check_counter` holds the pages to that).
 
     Returns the sizes of the largest trio page: ``trio_html`` (raw), the gzip sizes of its HTML, stylesheet and scripts
@@ -1555,6 +1894,14 @@ def check_budgets(
     (the chunk of the Upgrade section, say) or carried a script of its own would load more than the first load the budgets count. ``item_pages`` is their number, ``largest_item`` and
     ``largest_item_gzip`` the sizes of the largest.
 
+    ``list_pages`` are the page of the search and the pages of the A to Z list of the items (``search/index.html``, ``items/index.html``, ``items/<letter>/index.html``): each has :data:`LIMITS` ``items_html`` bytes raw and
+    ``items_html_gzip`` gzipped and loads the first load every page has and nothing else, in two scripts, as a page of an item does; ``list_pages`` is their number and ``largest_list`` and ``largest_list_gzip`` the sizes of the
+    largest. The index of the search (``data/search.json``) is held to ``search_index`` bytes raw and ``search_index_gzip`` gzipped, and reported as ``search_index`` and ``search_index_gzip``.
+
+    ``zone_pages`` are the pages of the zones (``zone/<slug>/index.html``) and ``zones_page`` the index of them: each is held to its own limits (``zone_html``, ``zones_html`` and their gzip limits) and loads the first load that
+    every page has and nothing else, in two scripts, as an item page does. The files of the kits that the pages of items and of zones fetch (``data/item/<key>.json``, ``data/<trio>/marks.json``) are held to ``item_use`` and ``marks``
+    (and their gzip limits); ``zone_pages`` is their number, ``largest_zone`` the size of the largest (``_gzip`` its gzip size), ``largest_item_use`` and ``largest_marks`` those of the largest of each file.
+
     ``entry_pages`` are the two pages that have a first load of their own, by label: ``{"home": "index.html", "notfound": "404.html"}``. Each is held to the limits of its label
     (``home_html``, ``home_html_gzip``; ``notfound_html``, ``notfound_html_gzip``) and to the budgets of a first load, and loads the files ``first_load_assets`` gives it and nothing else, in two
     scripts: a page that named another file, or carried a script of its own, would load more than its first load. The 404 page has its own script in place of the page script, and may carry no
@@ -1567,6 +1914,8 @@ def check_budgets(
     folder under another name) is a budget broken: it is named.
     """
     problems: list[str] = []
+    gzipped = _GzipSizes(jobs)
+    gzipped.fill(content for name, content in files.items() if not name.endswith((".png", ".wasm")))  # (what no budget gzips is left out: the pictures and the WebAssembly)
     sizes = {
         "trio_html": 0,
         "first_load_html_gzip": 0,
@@ -1579,9 +1928,9 @@ def check_budgets(
     for page in trio_pages:
         html = files[page]
         loaded = first_load_assets[page]
-        html_gz = _gzip_size(html)
-        css_gz = sum(_gzip_size(files[a]) for a in loaded if a.endswith(".css"))
-        js_gz = sum(_gzip_size(files[a]) for a in loaded if a.endswith(".js"))
+        html_gz = gzipped(html)
+        css_gz = sum(gzipped(files[a]) for a in loaded if a.endswith(".css"))
+        js_gz = sum(gzipped(files[a]) for a in loaded if a.endswith(".js"))
         js_raw = sum(len(files[a]) for a in loaded if a.endswith(".js"))
         if len(html) > sizes["trio_html"] or not worst:
             worst = page
@@ -1618,10 +1967,10 @@ def check_budgets(
         problems.append("JavaScript that no budget counts: " + ", ".join(uncounted))
     sizes["total_js"] = sum(len(files[name]) for name in scripts if name in first_load or name in lazy)
     sizes["lazy_js"] = sum(len(content_bytes) for content_bytes in lazy.values())
-    sizes["lazy_js_gzip"] = sum(_gzip_size(content_bytes) for content_bytes in lazy.values())
+    sizes["lazy_js_gzip"] = sum(gzipped(content_bytes) for content_bytes in lazy.values())
     chunks = _lazy_chunks(lazy)
     raw_of = {key: sum(len(lazy[name]) for name in names) for key, names in chunks.items()}
-    gzip_of = {key: sum(_gzip_size(lazy[name]) for name in names) for key, names in chunks.items()}
+    gzip_of = {key: sum(gzipped(lazy[name]) for name in names) for key, names in chunks.items()}
     sizes["lazy_chunks"] = len(chunks)
     sizes["lazy_chunk_js"] = max(raw_of.values(), default=0)
     sizes["lazy_chunk_js_gzip"] = max(gzip_of.values(), default=0)
@@ -1633,11 +1982,11 @@ def check_budgets(
     if sizes["lazy_js"] > LIMITS["lazy_total_js"]:
         problems.append(f"the code loaded on first use is {sizes['lazy_js'] / 1024:.1f} KB raw in all its chunks (limit {LIMITS['lazy_total_js'] // 1024} KB)")
     for role in ("client", "worker"):
-        sizes[f"engine_{role}_gzip"] = sum(_gzip_size(c) for name, c in engine.items() if name.startswith(f"{ENGINE_DIR}/{role}-") and name.endswith(".js"))
+        sizes[f"engine_{role}_gzip"] = sum(gzipped(c) for name, c in engine.items() if name.startswith(f"{ENGINE_DIR}/{role}-") and name.endswith(".js"))
     sizes["engine_js_gzip"] = sizes["engine_client_gzip"] + sizes["engine_worker_gzip"]
     evaluators = [c for name, c in engine.items() if name.startswith(f"{ENGINE_DIR}/kitvalue-") and name.endswith(".js")]
     sizes["engine_kitvalue"] = sum(len(c) for c in evaluators)
-    sizes["engine_kitvalue_gzip"] = sum(_gzip_size(c) for c in evaluators)
+    sizes["engine_kitvalue_gzip"] = sum(gzipped(c) for c in evaluators)
     sizes["engine_wasm"] = sum(len(c) for name, c in engine.items() if name.endswith(".wasm"))
     if sizes["engine_js_gzip"] > LIMITS["engine_js_gzip"]:
         problems.append(f"engine JS is {sizes['engine_js_gzip'] / 1024:.1f} KB gzip (limit {LIMITS['engine_js_gzip'] // 1024} KB)")
@@ -1651,28 +2000,28 @@ def check_budgets(
         )
     shards = {name: content_bytes for name, content_bytes in files.items() if _SHARD_FILE.fullmatch(name)}
     sizes["largest_shard"] = max((len(content_bytes) for content_bytes in shards.values()), default=0)
-    sizes["largest_shard_gzip"] = max((_gzip_size(content_bytes) for content_bytes in shards.values()), default=0)
+    sizes["largest_shard_gzip"] = max((gzipped(content_bytes) for content_bytes in shards.values()), default=0)
     sizes["first_view_gzip"] = sizes["first_load_gzip"] + sizes["largest_shard_gzip"]
     for name, content_bytes in sorted(shards.items()):
         if len(content_bytes) > LIMITS["shard"]:
             problems.append(f"shard {name} is {len(content_bytes) / 1024:.1f} KB (limit {LIMITS['shard'] // 1024} KB)")
-        zipped = _gzip_size(content_bytes)
+        zipped = gzipped(content_bytes)
         if zipped > LIMITS["shard_gzip"]:
             problems.append(f"shard {name} is {zipped / 1024:.1f} KB gzip (limit {LIMITS['shard_gzip'] // 1024} KB)")
     # a role's runner-up file is fetched whole as well, and has every tier of the run in it: it is held to the budget of a shard
     runnerups = {name: content_bytes for name, content_bytes in files.items() if _RUNNERUP_FILE.fullmatch(name)}
     sizes["largest_runnerup"] = max((len(content_bytes) for content_bytes in runnerups.values()), default=0)
-    sizes["largest_runnerup_gzip"] = max((_gzip_size(content_bytes) for content_bytes in runnerups.values()), default=0)
+    sizes["largest_runnerup_gzip"] = max((gzipped(content_bytes) for content_bytes in runnerups.values()), default=0)
     for name, content_bytes in sorted(runnerups.items()):
         if len(content_bytes) > LIMITS["shard"]:
             problems.append(f"runner-up file {name} is {len(content_bytes) / 1024:.1f} KB (limit {LIMITS['shard'] // 1024} KB)")
-        zipped = _gzip_size(content_bytes)
+        zipped = gzipped(content_bytes)
         if zipped > LIMITS["shard_gzip"]:
             problems.append(f"runner-up file {name} is {zipped / 1024:.1f} KB gzip (limit {LIMITS['shard_gzip'] // 1024} KB)")
     # the list of the pictures of the items, which the page fetches when it draws an answer of the optimizer
     icons = files.get(f"data/{data.ICONS_NAME}")
     sizes["icons"] = len(icons) if icons is not None else 0
-    sizes["icons_gzip"] = _gzip_size(icons) if icons is not None else 0
+    sizes["icons_gzip"] = gzipped(icons) if icons is not None else 0
     if icons is not None and len(icons) > LIMITS["icons"]:
         problems.append(f"the list of icons is {len(icons) / 1024:.1f} KB (limit {LIMITS['icons'] // 1024} KB)")
     if icons is not None and sizes["icons_gzip"] > LIMITS["icons_gzip"]:
@@ -1680,34 +2029,60 @@ def check_budgets(
     # the list of the new items, fetched only by a visitor who has the spoiler filter on
     spoilers = files.get(f"data/{newitems.SPOILERS_NAME}")
     sizes["spoilers"] = len(spoilers) if spoilers is not None else 0
-    sizes["spoilers_gzip"] = _gzip_size(spoilers) if spoilers is not None else 0
+    sizes["spoilers_gzip"] = gzipped(spoilers) if spoilers is not None else 0
     if spoilers is not None and len(spoilers) > LIMITS["spoilers"]:
         problems.append(f"the list of new items is {len(spoilers) / 1024:.1f} KB (limit {LIMITS['spoilers'] // 1024} KB)")
     if spoilers is not None and sizes["spoilers_gzip"] > LIMITS["spoilers_gzip"]:
         problems.append(f"the list of new items is {sizes['spoilers_gzip'] / 1024:.1f} KB gzip (limit {LIMITS['spoilers_gzip'] // 1024} KB)")
+    # the table of the trio finder, fetched when the finder or the section "What this trio can do" of a trio page is opened
+    table = files.get(finder.FILE)
+    sizes["finder_table"] = len(table) if table is not None else 0
+    sizes["finder_table_gzip"] = gzipped(table) if table is not None else 0
+    if table is not None and len(table) > LIMITS["finder_table"]:
+        problems.append(f"the table of the trio finder is {len(table) / 1024:.1f} KB (limit {LIMITS['finder_table'] // 1024} KB)")
+    if table is not None and sizes["finder_table_gzip"] > LIMITS["finder_table_gzip"]:
+        problems.append(f"the table of the trio finder is {sizes['finder_table_gzip'] / 1024:.1f} KB gzip (limit {LIMITS['finder_table_gzip'] // 1024} KB)")
+    # the presets of the control that says what a kit should be good at, fetched when the control is drawn
+    preset_file = files.get(f"data/{presets.PRESETS_NAME}")
+    sizes["presets"] = len(preset_file) if preset_file is not None else 0
+    sizes["presets_gzip"] = gzipped(preset_file) if preset_file is not None else 0
+    if preset_file is not None and len(preset_file) > LIMITS["presets"]:
+        problems.append(f"the file of the presets is {len(preset_file) / 1024:.1f} KB (limit {LIMITS['presets'] // 1024} KB)")
+    if preset_file is not None and sizes["presets_gzip"] > LIMITS["presets_gzip"]:
+        problems.append(f"the file of the presets is {sizes['presets_gzip'] / 1024:.1f} KB gzip (limit {LIMITS['presets_gzip'] // 1024} KB)")
     # the files of the section Effects to exalt (the page fetches both once it has shown, when the browser is idle, and not in the first load): their size is the weight of the section
     shared = {name: content_bytes for name, content_bytes in files.items() if _EFFECTS_FILE.fullmatch(name)}
     exalts = {name: content_bytes for name, content_bytes in files.items() if _EXALT_FILE.fullmatch(name)}
     sizes["effects"] = max((len(content_bytes) for content_bytes in shared.values()), default=0)
-    sizes["effects_gzip"] = max((_gzip_size(content_bytes) for content_bytes in shared.values()), default=0)
+    sizes["effects_gzip"] = max((gzipped(content_bytes) for content_bytes in shared.values()), default=0)
     sizes["largest_exalt"] = max((len(content_bytes) for content_bytes in exalts.values()), default=0)
-    sizes["largest_exalt_gzip"] = max((_gzip_size(content_bytes) for content_bytes in exalts.values()), default=0)
+    sizes["largest_exalt_gzip"] = max((gzipped(content_bytes) for content_bytes in exalts.values()), default=0)
     sizes["exalt_files"] = len(exalts)
     for name, content_bytes in sorted(shared.items()):
         if len(content_bytes) > LIMITS["effects"]:
             problems.append(f"effects file {name} is {len(content_bytes) / 1024:.1f} KB (limit {LIMITS['effects'] // 1024} KB)")
-        if _gzip_size(content_bytes) > LIMITS["effects_gzip"]:
-            problems.append(f"effects file {name} is {_gzip_size(content_bytes) / 1024:.1f} KB gzip (limit {LIMITS['effects_gzip'] // 1024} KB)")
+        if gzipped(content_bytes) > LIMITS["effects_gzip"]:
+            problems.append(f"effects file {name} is {gzipped(content_bytes) / 1024:.1f} KB gzip (limit {LIMITS['effects_gzip'] // 1024} KB)")
     for name, content_bytes in sorted(exalts.items()):
-        if _gzip_size(content_bytes) > LIMITS["exalt_gzip"]:
-            problems.append(f"exalt file {name} is {_gzip_size(content_bytes) / 1024:.1f} KB gzip (limit {LIMITS['exalt_gzip'] // 1024} KB)")
+        if gzipped(content_bytes) > LIMITS["exalt_gzip"]:
+            problems.append(f"exalt file {name} is {gzipped(content_bytes) / 1024:.1f} KB gzip (limit {LIMITS['exalt_gzip'] // 1024} KB)")
     if exalts and not shared:
         problems.append("the exalt files of the trios have no effects file to go with them")
+    # the file of the section Pet gear of each trio that has a pet class: fetched when the section is opened
+    pets = {name: content_bytes for name, content_bytes in files.items() if _PETS_FILE.fullmatch(name)}
+    sizes["pets_files"] = len(pets)
+    sizes["largest_pets"] = max((len(content_bytes) for content_bytes in pets.values()), default=0)
+    sizes["largest_pets_gzip"] = max((gzipped(content_bytes) for content_bytes in pets.values()), default=0)
+    for name, content_bytes in sorted(pets.items()):
+        if len(content_bytes) > LIMITS["pets"]:
+            problems.append(f"pet gear file {name} is {len(content_bytes) / 1024:.1f} KB (limit {LIMITS['pets'] // 1024} KB)")
+        if gzipped(content_bytes) > LIMITS["pets_gzip"]:
+            problems.append(f"pet gear file {name} is {gzipped(content_bytes) / 1024:.1f} KB gzip (limit {LIMITS['pets_gzip'] // 1024} KB)")
     sizes["item_pages"] = len(item_pages)
     sizes["largest_item"] = sizes["largest_item_gzip"] = 0
     for page in item_pages:
         html = files[page]
-        zipped = _gzip_size(html)
+        zipped = gzipped(html)
         sizes["largest_item"] = max(sizes["largest_item"], len(html))
         sizes["largest_item_gzip"] = max(sizes["largest_item_gzip"], zipped)
         if len(html) > LIMITS["item_html"]:
@@ -1716,7 +2091,7 @@ def check_budgets(
             problems.append(f"item page {page} is {zipped / 1024:.1f} KB gzip (limit {LIMITS['item_html_gzip'] // 1024} KB)")
         text = html.decode("utf-8", errors="replace")
         wanted = {"/" + name for name in first_load_assets[page]}
-        named = set(_ASSET_REFERENCE.findall(text))
+        named = set(_ASSET_REFERENCE.findall(_LAZY_PICTURE.sub("", text)))
         if named - wanted:
             problems.append(f"item page {page} loads {', '.join(sorted(named - wanted))}, which is not part of the first load every page has")
         if wanted - named:
@@ -1724,13 +2099,77 @@ def check_budgets(
         scripts = len(re.findall(r"<script\b", text))
         if scripts != 2:
             problems.append(f"item page {page} has {scripts} scripts (the boot script and the page script, 2)")
+    sizes["list_pages"] = len(list_pages)
+    sizes["largest_list"] = sizes["largest_list_gzip"] = 0
+    for page in list_pages:
+        html = files[page]
+        zipped = gzipped(html)
+        sizes["largest_list"] = max(sizes["largest_list"], len(html))
+        sizes["largest_list_gzip"] = max(sizes["largest_list_gzip"], zipped)
+        if len(html) > LIMITS["items_html"]:
+            problems.append(f"page {page} is {len(html) / 1024:.1f} KB (limit {LIMITS['items_html'] // 1024} KB)")
+        if zipped > LIMITS["items_html_gzip"]:
+            problems.append(f"page {page} is {zipped / 1024:.1f} KB gzip (limit {LIMITS['items_html_gzip'] // 1024} KB)")
+        text = html.decode("utf-8", errors="replace")
+        wanted = {"/" + name for name in first_load_assets[page]}
+        named = set(_ASSET_REFERENCE.findall(_LAZY_PICTURE.sub("", text)))
+        if named - wanted:
+            problems.append(f"page {page} loads {', '.join(sorted(named - wanted))}, which is not part of the first load every page has")
+        if wanted - named:
+            problems.append(f"page {page} does not load {', '.join(sorted(wanted - named))}, which every page does")
+        scripts = len(re.findall(r"<script\b", text))
+        if scripts != 2:
+            problems.append(f"page {page} has {scripts} scripts (the boot script and the page script, 2)")
+    # the index of the search, which the page fetches the first time the search box is used
+    index = files.get(f"data/{search.SEARCH_NAME}")
+    sizes["search_index"] = len(index) if index is not None else 0
+    sizes["search_index_gzip"] = gzipped(index) if index is not None else 0
+    if index is not None and len(index) > LIMITS["search_index"]:
+        problems.append(f"the index of the search is {len(index) / 1024:.1f} KB (limit {LIMITS['search_index'] // 1024} KB)")
+    if index is not None and sizes["search_index_gzip"] > LIMITS["search_index_gzip"]:
+        problems.append(f"the index of the search is {sizes['search_index_gzip'] / 1024:.1f} KB gzip (limit {LIMITS['search_index_gzip'] // 1024} KB)")
+    sizes["zone_pages"] = len(zone_pages)
+    sizes["largest_zone"] = sizes["largest_zone_gzip"] = sizes["zones_html"] = sizes["zones_html_gzip"] = 0
+    for page, label in [(page, "zone") for page in zone_pages] + ([(zones_page, "zones")] if zones_page is not None else []):
+        html = files[page]
+        zipped = gzipped(html)
+        what = "zone page" if label == "zone" else "index of the zones"
+        if label == "zone":
+            sizes["largest_zone"], sizes["largest_zone_gzip"] = max(sizes["largest_zone"], len(html)), max(sizes["largest_zone_gzip"], zipped)
+        else:
+            sizes["zones_html"], sizes["zones_html_gzip"] = len(html), zipped
+        if len(html) > LIMITS[f"{label}_html"]:
+            problems.append(f"{what} {page} is {len(html) / 1024:.1f} KB (limit {LIMITS[f'{label}_html'] // 1024} KB)")
+        if zipped > LIMITS[f"{label}_html_gzip"]:
+            problems.append(f"{what} {page} is {zipped / 1024:.1f} KB gzip (limit {LIMITS[f'{label}_html_gzip'] // 1024} KB)")
+        text = html.decode("utf-8", errors="replace")
+        wanted = {"/" + name for name in first_load_assets[page]}
+        named = set(_ASSET_REFERENCE.findall(_LAZY_PICTURE.sub("", text)))
+        if named - wanted:
+            problems.append(f"{what} {page} loads {', '.join(sorted(named - wanted))}, which is not part of the first load every page has")
+        if wanted - named:
+            problems.append(f"{what} {page} does not load {', '.join(sorted(wanted - named))}, which every page does")
+        scripts = len(re.findall(r"<script\b", text))
+        if scripts != 2:
+            problems.append(f"{what} {page} has {scripts} scripts (the boot script and the page script, 2)")
+    # the files of the published best kits: one for each item some kit names (fetched when the detail of the item page is opened), one for each trio (fetched when a zone page is told which trio is the visitor's)
+    for pattern, key, what in ((_ITEM_USE_FILE, "item_use", "the kits of an item"), (_MARKS_FILE, "marks", "the items of a trio's kits")):
+        found = {name: content_bytes for name, content_bytes in files.items() if pattern.fullmatch(name)}
+        sizes[f"largest_{key}"] = max((len(content_bytes) for content_bytes in found.values()), default=0)
+        sizes[f"largest_{key}_gzip"] = max((gzipped(content_bytes) for content_bytes in found.values()), default=0)
+        sizes[f"{key}_files"] = len(found)
+        for name, content_bytes in sorted(found.items()):
+            if len(content_bytes) > LIMITS[key]:
+                problems.append(f"the file of {what} {name} is {len(content_bytes) / 1024:.1f} KB (limit {LIMITS[key] // 1024} KB)")
+            if gzipped(content_bytes) > LIMITS[f"{key}_gzip"]:
+                problems.append(f"the file of {what} {name} is {gzipped(content_bytes) / 1024:.1f} KB gzip (limit {LIMITS[f'{key}_gzip'] // 1024} KB)")
     for label, page in (entry_pages or {}).items():
         what = ENTRY_PAGE_NAMES[label]
         html = files[page]
         loaded = first_load_assets[page]
-        html_gz = _gzip_size(html)
-        css_gz = sum(_gzip_size(files[a]) for a in loaded if a.endswith(".css"))
-        js_gz = sum(_gzip_size(files[a]) for a in loaded if a.endswith(".js"))
+        html_gz = gzipped(html)
+        css_gz = sum(gzipped(files[a]) for a in loaded if a.endswith(".css"))
+        js_gz = sum(gzipped(files[a]) for a in loaded if a.endswith(".js"))
         js_raw = sum(len(files[a]) for a in loaded if a.endswith(".js"))
         sizes[f"{label}_html"], sizes[f"{label}_html_gzip"] = len(html), html_gz
         sizes[f"{label}_first_load_gzip"] = html_gz + css_gz + js_gz
@@ -1746,7 +2185,7 @@ def check_budgets(
             problems.append(f"first load of {page} is {(html_gz + css_gz + js_gz) / 1024:.1f} KB gzip (limit {LIMITS['first_load_gzip'] // 1024} KB)")
         text = html.decode("utf-8", errors="replace")
         wanted = {"/" + name for name in loaded}
-        named = set(_ASSET_REFERENCE.findall(text))
+        named = set(_ASSET_REFERENCE.findall(_LAZY_PICTURE.sub("", text)))
         if named - wanted:
             problems.append(f"{what} {page} loads {', '.join(sorted(named - wanted))}, which is not part of its first load")
         if wanted - named:
@@ -1761,9 +2200,30 @@ def check_budgets(
             policy = _policy_problem(text)
             if policy is not None:
                 problems.append(f"{what} {page} {policy}")
-    sizes["art"] = sum(len(content_bytes) for name, content_bytes in files.items() if name.startswith("assets/") and name.endswith(".png"))
+    picture_sizes: dict[str, int] = {}
+    for name, content_bytes in files.items():
+        if name.startswith("assets/") and name.endswith(".png"):
+            asset = _ART_FILE_HASH.sub("", name[len("assets/") : -len(".png")])  # (the asset's name: the file's, without the hash esbuild adds)
+            picture_sizes[asset] = picture_sizes.get(asset, 0) + len(content_bytes)
+    sizes["art"], sizes["season_art"] = art.art_bytes(picture_sizes)
     if sizes["art"] > LIMITS["art"]:
         problems.append(f"the art is {sizes['art'] / 1024:.1f} KB in all (limit {LIMITS['art'] // 1024} KB)")
+    # the pictures of the cards: each a PNG of the size every card has and under its own budget, and all of them under theirs
+    social = {name: content_bytes for name, content_bytes in files.items() if name.startswith(f"{SOCIAL_DIR}/")}
+    sizes["social_images"] = len(social)
+    sizes["social"] = sum(len(content_bytes) for content_bytes in social.values())
+    sizes["largest_social"] = max((len(content_bytes) for content_bytes in social.values()), default=0)
+    for name, content_bytes in sorted(social.items()):
+        if _SOCIAL_FILE.fullmatch(name) is None:
+            problems.append(f"{name} is in the folder of the pictures of the cards and is the picture of no page")
+        elif len(content_bytes) > LIMITS["social_image"]:
+            problems.append(f"the picture {name} is {len(content_bytes) / 1024:.1f} KB (limit {LIMITS['social_image'] // 1024} KB)")
+        elif content_bytes[:8] != cards.PNG_SIGNATURE or struct.unpack(">II", content_bytes[16:24]) != (cards.CARD_WIDTH, cards.CARD_HEIGHT):
+            problems.append(f"the picture {name} is not a PNG of {cards.CARD_WIDTH} by {cards.CARD_HEIGHT} pixels")
+    if sizes["social"] > LIMITS["social_total"]:
+        problems.append(f"the pictures of the cards are {sizes['social'] / 1024 / 1024:.1f} MB in all (limit {LIMITS['social_total'] // 1024 // 1024} MB)")
+    if sizes["season_art"] > LIMITS["season_art"]:
+        problems.append(f"the festive art is {sizes['season_art'] / 1024:.1f} KB in all (limit {LIMITS['season_art'] // 1024} KB)")
     sizes["files"] = len(files)
     if len(files) > LIMITS["files"]:
         problems.append(f"the site has {len(files):,} files (limit {LIMITS['files']:,})")
@@ -1773,7 +2233,7 @@ def check_budgets(
         found = _ENGINE_DATA_NAME.fullmatch(name)
         if found is None:
             continue
-        zipped = _gzip_size(content_bytes)
+        zipped = gzipped(content_bytes)
         if name.startswith(f"{ENGINE_DATA_DIR}/items-"):
             sizes["engine_items"], sizes["engine_items_gzip"] = len(content_bytes), zipped
             if len(content_bytes) > LIMITS["engine_items"]:
@@ -1793,10 +2253,13 @@ def check_budgets(
 
 
 #: the pages of the site that no trio and no item has, as the files they are written to
-FIXED_PAGES = ("index.html", "404.html", "about/index.html", "changelog/index.html", "rules/index.html", "sources/index.html")
+FIXED_PAGES = (
+    "index.html", "404.html", "about/index.html", "changelog/index.html", "glossary/index.html", "rules/index.html", "sources/index.html", "search/index.html", "items/index.html", "zones/index.html", finder.PAGE
+)  # fmt: skip
 #: stands for the digest in the name of an engine data file (``items-<hash>.json``), which is known only once the file is made
 HASH_PLACEHOLDER = "<hash>"
 _ITEM_KEY = re.compile(data.KEY_PATTERN)  # the one pattern of an item key: the reader of the results takes these and no others
+_ZONE_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # the address of a zone: the output of :func:`trioforge.site.slugs.zone_slug`, which is never empty and never starts or ends with a hyphen
 #: the evidence levels of the item table whose items get a page of their own: the others (disputed and hidden) have none, and nothing links to them
 ITEM_PAGE_LEVELS = ("strict", "wiki")
 #: the slots of the places of a kit, which an item must list to be a wearable (equal to ``trioforge.precompute.grid.WEARABLE_SLOTS``; a test says so)
@@ -2014,6 +2477,11 @@ class TrioFiles:
     tiers: tuple[int, ...]
     levels: tuple[int, ...] = (50,)
     exalt: bool = False  # whether the trio has the file of the effects layer (``data/<trio>/exalt.json``, which makes the section Effects to exalt of its page)
+    pets: bool | None = None  # whether the trio has the file of the section Pet gear (``data/<trio>/pets.json``): None, as every build has it, for a trio with a class that has a pet (:func:`trioforge.pets.has_pet`)
+
+    def has_pets(self) -> bool:
+        """Whether the trio has a Pet gear file: what ``pets`` says, else whether one of its classes has a pet."""
+        return self.pets if self.pets is not None else pets_module.has_pet(self.slug)
 
     def check(self) -> None:
         """Refuse a trio that no build could have: the code, each role once, an ascending scope of real tiers, each level once."""
@@ -2042,34 +2510,68 @@ class TrioFiles:
                 raise BuildError(f"the trio {self.slug} lists the level {level} twice")
 
     def files(self) -> list[str]:
-        """The files of the site that are this trio's: its page, the four shards, a runner-up file for each role, the seals, the manifest of the
+        """The files of the site that are this trio's: its page, the picture of its card, the four shards, a runner-up file for each role, the seals, the manifest of the
         trio and a bundle for each level (named with :data:`HASH_PLACEHOLDER`)."""
         self.check()
-        names = [f"trio/{self.slug}/index.html"]
+        names = [f"trio/{self.slug}/index.html", social_name(self.slug)]
         names += [f"data/{self.slug}/{evidence}-{buffs}.json" for evidence in data.EVIDENCE for buffs in data.BUFFS]
         names += [f"data/{self.slug}/runnerups/{role}.json" for role in self.roles]
-        names += [f"data/{self.slug}/robust.json", trio_manifest_name(self.slug)]
+        names += [f"data/{self.slug}/robust.json", f"data/{self.slug}/{reverse.MARKS_NAME}", trio_manifest_name(self.slug)]
         if self.exalt:
             names.append(f"data/{self.slug}/{data.EXALT_NAME}")
+        if self.has_pets():
+            names.append(petgear.file_name(self.slug))
         names += [f"{ENGINE_DATA_DIR}/{self.slug}-l{level}-{HASH_PLACEHOLDER}.json" for level in self.levels]
         return names
 
 
+#: how many zone pages a count made before the build allows a site (:func:`zone_pages_allowed`): the zones are the places of the items, which only the catalog says, and the real site has about 160 of them
+ZONE_PAGES_MOST = 400
+
+
+#: the list of the zone pages a build made, in a file of its own under data/: a JSON array of the addresses (:func:`trioforge.site.slugs.zone_slug`), sorted, and nothing else. No page names it and no page script loads it: it is
+#: there for code that comes later and wants to link a zone only when the zone has a page
+ZONE_PAGES_NAME = "zone-pages.json"
+
+
+def zone_pages_json(slugs: Iterable[str]) -> bytes:
+    """The file :data:`ZONE_PAGES_NAME`: the addresses of the zone pages, each once, sorted, as a JSON array with nothing else in it (``[]`` for a build that has no zone page)."""
+    return json.dumps(sorted(set(slugs)), separators=(",", ":")).encode("ascii")
+
+
+def zone_pages_allowed() -> list[str]:
+    """The addresses of the most zone pages a site is allowed (:data:`ZONE_PAGES_MOST`, each a name no zone has: ``zone-000``), for a count of the files that is made before the catalog is read (``release.check_file_count``).
+    The count of the files of a build is its own, from the files it wrote, and is held to the same budget."""
+    return [f"zone-{number:03d}" for number in range(ZONE_PAGES_MOST)]
+
+
 def site_files(
-    trios: Iterable[TrioFiles], *, assets: Sequence[str], item_pages: Iterable[str] = (), noindex: bool = False, verification: str | None = None, proxy: bool = False
+    trios: Iterable[TrioFiles],
+    *,
+    assets: Sequence[str],
+    item_pages: Iterable[str] = (),
+    item_letters: Iterable[str] = (),
+    noindex: bool = False,
+    verification: str | None = None,
+    proxy: bool = False,
+    zone_pages: Iterable[str] = (),
+    item_use: Iterable[str] = (),
 ) -> list[str]:
     """The exact list of the files of a built site, from what the build is given, and not from a smaller build.
 
     ``trios`` are the trios of the site (:class:`TrioFiles`), ``assets`` the files of the page code (the names under ``assets/`` that
     :func:`bundle_assets` makes: the stylesheet, the scripts, the optimizer's scripts and WebAssembly), ``item_pages`` the keys of the items that
     get a page of their own (``item/<key>/index.html``) and ``noindex`` whether the site is a preview (an indexable one has a sitemap). The fixed
-    pages, ``_headers``, ``robots.txt``, the manifest of the optimizer and its item table are always there. A name that carries the digest of
+    pages, ``_headers``, ``robots.txt``, the manifest of the optimizer, its item table and the picture of the card of every page that is not a trio's are always there. A name that carries the digest of
     its file (an engine data file) is given with :data:`HASH_PLACEHOLDER` in its place. No name is in the list twice: a trio, an item or an asset
     given twice is a :class:`BuildError`, and so is a trio that no build could have. The number of files is ``len`` of the list, and
-    :func:`check_file_budget` holds it to the budget of the site. ``verification`` is the name of the Search Console file of a build that has one (one file more, at the root), and ``proxy`` says that the build has the worker of a service origin (``_worker.js`` and
-    ``_routes.json``, two files more at the root)."""
+    :func:`check_file_budget` holds it to the budget of the site. ``item_letters`` are the letters that have a page in the A to Z list of the items (``items/<letter>/index.html``: one for each letter that an item
+    is filed under, :func:`trioforge.site.search.item_groups`); the page of the list itself, the page of the search and the file of the search's index are always there. ``verification`` is the name of the Search Console file of a build that has one (one file more, at the root), and ``proxy`` says that the build has the worker of a service origin (``_worker.js`` and
+    ``_routes.json``, two files more at the root). ``zone_pages`` are the addresses of the zone pages (``zone/<slug>/index.html``: :func:`trioforge.site.slugs.zone_slug` of each zone that has one) and ``item_use`` the keys of the
+    items that some published best kit names (each has the file of its trios, ``data/item/<key>.json``): what a build makes from the catalog and the kits, which a count made from the trios and the item pages alone cannot know.
+    The file of the items each trio's kits name (``data/<trio>/marks.json``) is a file of the trio, and the index of the zones is a fixed page."""
     names = list(FIXED_PAGES)
-    names += ["_headers", "robots.txt", MANIFEST_FILE]
+    names += ["_headers", "robots.txt", MANIFEST_FILE, SOCIAL_DEFAULT]
     if proxy:
         names += [WORKER_FILE, ROUTES_FILE]
     if not noindex:
@@ -2087,6 +2589,10 @@ def site_files(
     names.append(f"{ENGINE_DATA_DIR}/items-{HASH_PLACEHOLDER}.json")
     names.append(f"data/{data.ICONS_NAME}")  # (the pictures of the items of the item table, for the rows the page draws from an answer)
     names.append(f"data/{newitems.SPOILERS_NAME}")  # (the keys of the new items, which the page reads when the visitor has the spoiler filter on)
+    names.append(f"data/{search.SEARCH_NAME}")  # (the index of the search: fetched the first time the search box is used)
+    names.append(f"data/{ZONE_PAGES_NAME}")  # (the addresses of the zone pages: fetched by no page of this build)
+    names.append(finder.FILE)  # (the table of the trio finder: what the classes can do, and the gear numbers of the trios)
+    names.append(f"data/{presets.PRESETS_NAME}")  # (the presets of the control that says what a kit should be good at, which the page reads when it draws the control)
     trios = list(trios)
     if any(trio.exalt for trio in trios):
         names.append(f"data/{data.EFFECTS_NAME}")  # (the one file of the effects that the trios with an exalt file share)
@@ -2104,6 +2610,30 @@ def site_files(
             raise BuildError(f"the item page {key} twice")
         seen_items.add(key)
         names.append(f"item/{key}/index.html")
+    seen_letters: set[str] = set()
+    for letter in item_letters:
+        if not isinstance(letter, str) or not (letter == search.OTHER or re.fullmatch(r"[a-z]", letter)):
+            raise BuildError(f"{letter!r} is not a letter of the list of items (a to z, or {search.OTHER})")
+        if letter in seen_letters:
+            raise BuildError(f"the letter {letter} twice in the list of items")
+        seen_letters.add(letter)
+        names.append(f"items/{letter}/index.html")
+    seen_zones: set[str] = set()
+    for slug in zone_pages:
+        if not isinstance(slug, str) or not _ZONE_SLUG.fullmatch(slug):
+            raise BuildError(f"{slug!r} is not the address of a zone (small letters, digits and hyphens)")
+        if slug in seen_zones:
+            raise BuildError(f"the zone page {slug} twice")
+        seen_zones.add(slug)
+        names.append(f"zone/{slug}/index.html")
+    seen_use: set[str] = set()
+    for key in item_use:
+        if not isinstance(key, str) or not _ITEM_KEY.fullmatch(key):
+            raise BuildError(f"{key!r} is not an item key (small letters, digits and hyphens)")
+        if key in seen_use:
+            raise BuildError(f"the file of the kits of {key} twice")
+        seen_use.add(key)
+        names.append(f"data/{reverse.ITEM_USE_NAME.format(key=key)}")
     listed: set[str] = set()
     for name in names:
         if name in listed:
@@ -2403,15 +2933,22 @@ def credit_of(meta: data.Meta) -> data.Credit:
 
 
 def _nav(current: str) -> list[dict[str, object]]:
-    items = [("/", "Trios"), ("/about/", "About"), ("/changelog/", "Changelog")]  # Rules and Sources are pages of the site but not of the menu (the footer links the sources, the trio pages link into the rules)
+    items = [("/", "Trios"), ("/zones/", "Zones"), ("/about/", "About"), ("/changelog/", "Changelog")]  # Rules and Sources are pages of the site but not of the menu (the footer links the sources, the trio pages link into the rules)
     return [{"href": href, "label": label, "current": href == current} for href, label in items]
 
 
-def home_context(live: Sequence[Any]) -> dict[str, object]:
+#: the page of the items, which the home page links when the build has it (a build with no such page, and no search box in the header, offers no lookup: the card of the lookup is hidden)
+ITEMS_INDEX = "items/index.html"
+
+
+def home_context(live: Sequence[Any], news: content.News | None = None) -> dict[str, object]:
     """What the home page is given besides the frame: ``live`` (the trios the build made, each with its ``slug``, ``name`` and ``level``), the classes for the chips in the order of the site's
-    classes, how many trios the grid has (so that the page can say that every one is ready) and whether the list of the pages is shown open (up to :data:`HOME_LIST_OPEN` trios) or
-    folded into an expander."""
+    classes, how many trios the grid has (so that the page can say that every one is ready), whether the list of the pages is shown open (up to :data:`HOME_LIST_OPEN` trios) or
+    folded into an expander, ``news``: the newest heading of the changelog and its first bullets (:func:`trioforge.site.content.latest_news`), or None when it has none (the page then has no strip),
+    and ``items_page``: whether the build has a page of the items (:data:`ITEMS_INDEX` is one of its fixed pages), which the card of the lookup links to."""
     return {
+        "news": news,
+        "items_page": ITEMS_INDEX in FIXED_PAGES,
         "live": live,
         "classes": [SimpleNamespace(code=code, name=CLASS_NAMES[code]) for code in CLASS_CODES],
         "trio_total": math.comb(len(CLASS_CODES), 3),
@@ -2437,6 +2974,440 @@ class SiteBuild:
     out: Path
     partial: tuple[str, ...] = ()
     icon_note: str | None = None  # said when the build was made without the item catalog (``without_item_catalog``): the pictures of the armor and the instruments are then left out
+
+
+# ---- the work that is shared out among processes ---------------------------------------------------------------------------------------
+
+def _pool_minimum() -> int:
+    """How many trios a build needs before it hands work to processes: 16 unless ``TRIOFORGE_POOL_MINIMUM_TRIOS`` says another number (a test of the command line, whose sample has a few trios, lowers it)."""
+    try:
+        return max(2, int(os.environ.get("TRIOFORGE_POOL_MINIMUM_TRIOS", "")))
+    except ValueError:
+        return 16
+
+
+#: a build of fewer trios than this does its work in its own process: starting the processes and handing them the inputs costs about as much as the work of this many trios (a few seconds, against a quarter of a second for a trio)
+POOL_MIN_TRIOS = _pool_minimum()
+#: the same for the pages of the items (a few milliseconds each) and for those of the zones (tens of milliseconds each, and every one has a table of items)
+POOL_MIN_ITEMS = 1000
+POOL_MIN_ZONES = 40
+
+
+class _Renderer:
+    """Renders the pages of one build: the settings every page has (the site's address, the policy of the build, its assets, whether it is a preview, who owns the repository) and the page's own words.
+    It is made once, in the process that builds, and it is also what the processes that share the work are given (``jobs``), without its template environment, which each makes for itself: a page is the
+    same whichever renders it."""
+
+    def __init__(
+        self, *, site_url: str, noindex: bool, assets: Assets, partial: bool, owner: str | None, level_rule: Any, page_meta: Any, analytics_token: str | None, remote: bool, top: int
+    ) -> None:
+        self.site_url, self.noindex, self.assets, self.partial, self.owner = site_url, noindex, assets, partial, owner
+        self.level_rule, self.page_meta, self.analytics_token, self.remote, self.top = level_rule, page_meta, analytics_token, remote, top
+        self._env: jinja2.Environment | None = None
+
+    def __getstate__(self) -> dict[str, Any]:
+        return {**self.__dict__, "_env": None}
+
+    def environment(self) -> jinja2.Environment:
+        if self._env is None:
+            self._env = make_env()
+            self._env.globals["top_tier"] = self.top  # (the tiers of the picker of the Upgrade tab: +0 to the top tier of this world)
+        return self._env
+
+    def render(
+        self, template: str, path: str, *, title: str, description: str, subject: str, report: str = "page-problem.yml",
+        report_view: Mapping[str, object] | None = None, canonical: bool = True, **extra,
+    ) -> bytes:
+        context = dict(
+            page_title=title,
+            page_description=description,
+            canonical=self.site_url + path if canonical else None,
+            noindex=self.noindex,
+            favicon=FAVICON,
+            assets=self.assets,
+            art_files=self.assets.art,
+            nav=_nav(path),
+            meta=self.page_meta,
+            disclaimer=DISCLAIMER,
+            attribution=ATTRIBUTION,
+            attribution_parts=attribution_parts(),
+            licence_sentence=LICENCE_SENTENCE,
+            level_rule=self.level_rule,
+            partial=self.partial,
+            reports_not_open=REPORTS_NOT_OPEN,
+            report_url=_report_url(self.owner, self.site_url, path, subject, report, report_view),
+            social_image=f"{self.site_url}/{SOCIAL_DEFAULT}",  # (the picture of the card: the page of a trio gives its own)
+            analytics_token=self.analytics_token,  # (the frame puts the token in the head as data, in a block that the 404 page empties)
+            engine_remote=self.remote,  # (the About page says where the work is done and what is sent)
+            remote_privacy=REMOTE_PRIVACY,
+        )
+        context.update(extra)
+        return self.environment().get_template(template).render(**context).encode("utf-8")
+
+
+@dataclass
+class _TrioOutput:
+    """What the work on one trio makes: its page, the picture of its card and the data files it has (in the order they are put into the site), the row the finder lists of it and the name its page gives it."""
+
+    page_name: str
+    page: bytes
+    name: str
+    row: finder.TrioRow
+    files: list[tuple[str, bytes]]
+
+
+class _TrioKit:
+    """Everything the work on one trio needs besides the trio (:meth:`outputs`): the page, the card, and the data files of the trio. It holds only what can be handed to another process, and makes the three small
+    functions that read the item table (the item at a tier, its stats as text, whether a Rogue's weapon pierces) where it is used, so that a trio is the same whichever process works on it."""
+
+    def __init__(
+        self, *, renderer: _Renderer, book: Any, rules_obj: Any, tables_root: Path, top: int, remote: bool, with_page: frozenset[str], new: frozenset[str], no_melee: frozenset[str],
+        table: Mapping[str, Any], records: Mapping[str, Mapping[str, Any]], icons: data.ItemIcons, exalt: data.Exalt | None, races: content.Racials, pet_pool: petgear.Pool | None,
+        pet_facts: Any, credit: data.Credit,
+    ) -> None:
+        self.renderer, self.book, self.rules_obj, self.tables_root, self.top, self.remote = renderer, book, rules_obj, tables_root, top, remote
+        self.with_page, self.new, self.no_melee, self.table, self.records, self.icons = with_page, new, no_melee, table, records, icons
+        self.exalt, self.races, self.pet_pool, self.pet_facts, self.credit = exalt, races, pet_pool, pet_facts, credit
+        self._functions: tuple[Callable[[str, int], Any], Callable[[str, int], str], Callable[[str], bool]] | None = None
+
+    def __getstate__(self) -> dict[str, Any]:
+        return {**self.__dict__, "_functions": None}
+
+    def functions(self) -> tuple[Callable[[str, int], Any], Callable[[str, int], str], Callable[[str], bool]]:
+        """``vecs`` (the stats of an item as the model sees it, at a tier: what the rows of Wear this carry), ``stat_lines`` (the same as the text of a data file) and ``piercer`` (whether an item of the item table is a
+        piercing weapon that a Rogue can use, :func:`data.is_rogue_piercer`, for the line about the backstab of a trio with a Rogue)."""
+        if self._functions is None:
+            records, defaults = self.records, self.table["defaults"]
+            vecs = view.tier_vecs(records, defaults, self.rules_obj)
+
+            def stat_lines(key: str, tier: int) -> str:
+                return view.item_stat_text(vecs(key, tier))
+
+            def piercer(key: str) -> bool:
+                return data.is_rogue_piercer(records[key], defaults)
+
+            self._functions = (vecs, stat_lines, piercer)
+        return self._functions
+
+    def outputs(self, trio: data.TrioResults) -> _TrioOutput:
+        vecs, stat_lines, piercer = self.functions()
+        slug, credit = trio.meta.slug, self.credit
+        caps = view.trio_caps(trio.meta.trio, trio.meta.level, self.rules_obj, self.tables_root)
+        pets_file = petgear.file_address(slug) if self.pet_pool is not None and pets_module.has_pet(trio.meta.trio, self.pet_facts) else None
+        try:
+            page = view.trio_page(
+                trio, self.book, caps, self.with_page, vecs, self.exalt, self.races, self.icons.of_item, self.no_melee, piercer,
+                remote=self.remote, tables_root=self.tables_root, top=self.top, new=self.new, pets=pets_file,
+                grows=frozenset(key for key, record in self.records.items() if record.get("negatives") == "grow"),
+            )
+        except ValueError as error:  # (an item the page can show has no page of its own: one line, naming the trio and the item)
+            raise BuildError(str(error)) from None
+        html = tighten_main(
+            self.renderer.render(
+                "trio.html.j2",
+                f"/trio/{slug}/",
+                title=page.title,
+                description=page.description,
+                subject=f"the {page.name} page",
+                report="wrong-item.yml",
+                report_view=page.default,
+                page=page,
+                social_image=f"{self.renderer.site_url}/{social_name(slug)}",
+            )
+        )
+        files: list[tuple[str, bytes]] = []
+        try:
+            files.append((social_name(slug), cards.trio_card([CLASS_NAMES[code] for code in trio.meta.trio], trio.meta.level)))
+        except cards.CardError as error:
+            raise BuildError(f"{slug}: the picture of its card cannot be made: {error}") from None
+        row = finder.trio_row(trio, self.tables_root)
+        for shard in trio.shards.values():
+            try:
+                files.append((f"data/{slug}/{shard.evidence}-{shard.buffs}.json", data.site_shard_json(shard, credit, stat_lines, self.icons, piercer if "ROG" in trio.meta.trio else None).encode("utf-8")))
+            except ValueError as error:  # (a name or a number of icons that a data file cannot hold: said as a refusal)
+                raise BuildError(f"{slug}: {error}") from None
+        for role in trio.runnerups.roles():  # a file for each role, with every tier of the run in it
+            files.append((f"data/{slug}/runnerups/{role}.json", data.site_runnerups_json(trio.runnerups, role, credit).encode("utf-8")))
+        files.append((f"data/{slug}/robust.json", data.site_robust_json(trio.robust, credit).encode("utf-8")))
+        if self.exalt is not None and self.exalt.has(slug):
+            files.append((f"data/{slug}/{data.EXALT_NAME}", data.site_exalt_json(self.exalt, slug, self.table, credit).encode("utf-8")))
+        if pets_file is not None:
+            try:
+                files.append((petgear.file_name(slug), petgear.site_pets_json(slug, trio.meta.trio, self.pet_pool, self.pet_facts, trio.tiers, credit).encode("utf-8")))
+            except ValueError as error:  # (a trio the section cannot be made for: one line, naming it)
+                raise BuildError(f"{slug}: {error}") from None
+        return _TrioOutput(f"trio/{slug}/index.html", html, page.name, row, files)
+
+
+#: the inputs that the process of a pool has read (the path of the file they were written to, and what is in it): one at a time, the last
+_SHARED: dict[str, Any] = {}
+
+
+def _shared(path: str) -> Any:
+    """What the build wrote to ``path`` for the processes that share its work (:meth:`_Workers.share`), read once by each."""
+    if path not in _SHARED:
+        _SHARED.clear()
+        with open(path, "rb") as handle:
+            _SHARED[path] = pickle.load(handle)
+    return _SHARED[path]
+
+
+def _trio_folder_digest(folder: Path) -> str:
+    """The SHA-256 of the files of a trio's results that the build reads, by their names and their bytes: the JSON files of the folder and those of its ``runnerups`` folder (the working files of the precompute
+    in ``chunks``, and anything else beside them, are no part of the results). It says whether the results a process reads are the results another read and checked."""
+    digest = hashlib.sha256()
+    try:
+        names = sorted(path.relative_to(folder).as_posix() for path in (*folder.glob("*.json"), *(folder / "runnerups").glob("*.json")) if path.is_file())
+        for name in names:
+            raw = (folder / name).read_bytes()
+            digest.update(name.encode("utf-8") + b"\0" + str(len(raw)).encode("ascii") + b"\0" + hashlib.sha256(raw).digest())
+    except OSError as error:
+        raise BuildError(f"{folder.name}: the results cannot be read ({type(error).__name__})") from None
+    return digest.hexdigest()
+
+
+def _load_trio_task(folder: str, rules_version: str) -> tuple[data.TrioResults, str]:
+    """The trio of a folder of results, and the digest of the files it was read from (the folder is held to be the same before and after the read)."""
+    path = Path(folder)
+    before = _trio_folder_digest(path)
+    trio = data.load_trio(path, rules_version=rules_version)
+    if _trio_folder_digest(path) != before:
+        raise BuildError(f"{path.name}: the results changed while the build was reading them: build again")
+    return trio, before
+
+
+def _trio_outputs_task(kit_path: str, folder: str, rules_version: str, digest: str) -> _TrioOutput:
+    """Make the page, the card and the data files of a trio from a second read of its results, which must be the results that were read and checked (``digest`` is theirs): a folder that is not, before the read or
+    after it, stops the build with the name of the trio, since a page made from it would be made from data that nothing checked."""
+    path = Path(folder)
+    changed = f"{path.name}: the results changed since the build read and checked them: build again"
+    if _trio_folder_digest(path) != digest:
+        raise BuildError(changed)
+    trio = data.load_trio(path, rules_version=rules_version)
+    if _trio_folder_digest(path) != digest:
+        raise BuildError(changed)
+    return _shared(kit_path).outputs(trio)
+
+
+class _ItemKit:
+    """What the pages of the items need besides their keys (:meth:`pages`): the item table, the rules, what each item has of the world outside the table (its wiki page, who wears it, who drops it, where it comes
+    from, what kits say of it), and the settings of every page. It holds only what can be handed to another process, so that a page is the same whichever process makes it."""
+
+    def __init__(
+        self, *, renderer: _Renderer, records: Mapping[str, Mapping[str, Any]], defaults: Mapping[str, Any], rules_obj: Any, book: Any, manifest: content.Manifest, wearers: Mapping[str, Sequence[tuple[str, str]]],
+        icons: data.ItemIcons, mobs: Mapping[str, Mapping[str, list[str]]], new: frozenset[str], no_upgrade: Mapping[str, str], sources: Mapping[str, zones.Sources], zone_table: zones.ZoneTable,
+        kit_index: reverse.KitIndex, effects: Mapping[str, Any], release: str, titles: Mapping[str, int],
+    ) -> None:
+        self.renderer, self.records, self.defaults, self.rules_obj, self.book, self.manifest, self.wearers = renderer, records, defaults, rules_obj, book, manifest, wearers
+        self.icons, self.mobs, self.new, self.no_upgrade, self.sources, self.zone_table, self.kit_index, self.effects, self.release = icons, mobs, new, no_upgrade, sources, zone_table, kit_index, effects, release
+        self.titles = titles  # (how many items have each title: two items of one name are told apart by their keys)
+
+    def pages(self, keys: Sequence[str]) -> list[tuple[str, bytes]]:
+        """The page of each item of ``keys``: its file name and its bytes, in the order of the keys."""
+        made: list[tuple[str, bytes]] = []
+        for key in keys:
+            record = self.records[key]
+            try:
+                item = view.item_page(
+                    record,
+                    defaults=self.defaults,
+                    rules=self.rules_obj,
+                    book=self.book,
+                    wiki=self.manifest.items[key] if view.has_wiki_page(record) else None,
+                    wearers=self.wearers.get(key, ()),
+                    origin=self.manifest.eqlt[key][1] if key in self.manifest.eqlt else None,
+                    own_icon=self.icons.of_item.get(key),
+                    mobs=self.mobs.get(key),
+                    new=key in self.new,
+                    no_upgrade=self.no_upgrade.get(key),
+                    sources=self.sources.get(key),
+                    table=self.zone_table,
+                    use=view.item_use(key, self.kit_index),
+                    effects=self.effects.get(key),
+                    release=self.release,
+                )
+            except ValueError as error:  # (a code of the evidence ladder that the site does not know: one line, naming the item)
+                raise BuildError(str(error)) from None
+            if self.titles[item.title] > 1:
+                item = replace(item, title=f"{item.name} ({key}){view.TITLE_SUFFIX}")
+            made.append(
+                (
+                    f"item/{key}/index.html",
+                    self.renderer.render(
+                        "item.html.j2",
+                        view.item_href(key),
+                        title=item.title,
+                        description=item.description,
+                        subject=f"the page of {item.name}",
+                        report="wrong-item.yml",
+                        page=item,
+                        licence_url=LICENCE_URL,
+                        licence_name=LICENCE_NAME,
+                    ),
+                )
+            )
+        return made
+
+
+class _ZoneKit:
+    """What the pages of the zones need besides their addresses (:meth:`pages`): the zones, what is known of each item they list, and the settings of every page (it holds only what another process can be given)."""
+
+    def __init__(
+        self, *, renderer: _Renderer, zone_table: zones.ZoneTable, facts: Mapping[str, zones.ItemFacts], counts: Mapping[str, tuple[int, int]], raid_names: Collection[str],
+        new_definition: Any, alias_table: Mapping[str, tuple[int, ...]], raid_rule: Any, release: str,
+    ) -> None:
+        self.renderer, self.zone_table, self.facts, self.counts, self.raid_names = renderer, zone_table, facts, counts, raid_names
+        self.new_definition, self.alias_table, self.raid_rule, self.release = new_definition, alias_table, raid_rule, release
+        self.classes = [SimpleNamespace(code=code, name=CLASS_NAMES[code]) for code in CLASS_CODES]
+
+    def pages(self, slugs: Sequence[str]) -> list[tuple[zones.ZonePage, str, bytes]]:
+        """For each zone of ``slugs``: what its page says of it (:class:`trioforge.site.zones.ZonePage`, which the index of the zones and the sitemap are made from), its file name and its bytes."""
+        made: list[tuple[zones.ZonePage, str, bytes]] = []
+        for slug in slugs:
+            zone = self.zone_table.zones[slug]
+            marks = zones.zone_marks((zone.name, *zone.also), self.raid_names, self.new_definition, self.alias_table)
+            zone_view = zones.zone_page(zone, self.facts, self.counts, marks)
+            made.append(
+                (
+                    zone_view,
+                    f"zone/{zone_view.slug}/index.html",
+                    self.renderer.render(
+                        "zone.html.j2",
+                        f"/zone/{zone_view.slug}/",
+                        title=zone_view.title,
+                        description=zone_view.description,
+                        subject=f"the page of the zone {zone_view.name}",
+                        report="wrong-item.yml",
+                        page=zone_view,
+                        count=zones.count_text(zone_view),
+                        classes=self.classes,
+                        raid_rule=self.raid_rule,
+                        release=self.release,
+                        licence_url=LICENCE_URL,
+                        licence_name=LICENCE_NAME,
+                    ),
+                )
+            )
+        return made
+
+
+def _item_pages_task(kit_path: str, keys: Sequence[str]) -> list[tuple[str, bytes]]:
+    return _shared(kit_path).pages(keys)
+
+
+def _zone_pages_task(kit_path: str, slugs: Sequence[str]) -> list[tuple[zones.ZonePage, str, bytes]]:
+    return _shared(kit_path).pages(slugs)
+
+
+def _pieces(names: Sequence[str], count: int) -> list[Sequence[str]]:
+    """``names`` cut into ``count`` runs of about the same length, in order (none empty): the pieces of work that the processes are given."""
+    count = max(1, min(count, len(names)))
+    size, rest = divmod(len(names), count)
+    runs, start = [], 0
+    for n in range(count):
+        end = start + size + (1 if n < rest else 0)
+        runs.append(names[start:end])
+        start = end
+    return runs
+
+
+class _Deferred:
+    """Work that is done where its result is asked for (:meth:`_Workers.later` with one job): once, with the arguments it was given, and a failure is raised there."""
+
+    def __init__(self, function: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
+        self._function, self._args, self._kwargs = function, args, kwargs
+        self._done = False
+        self._value: Any = None
+
+    def result(self) -> Any:
+        if not self._done:
+            self._value = self._function(*self._args, **self._kwargs)
+            self._done = True
+        return self._value
+
+
+class _Workers:
+    """The processes that share the work of a build (``jobs``): started when the first piece of work is handed out, on the ``spawn`` method that every platform has (Windows has no other), and stopped when the
+    build is over, whether it made a site or stopped. Work that is handed out comes back in the order it was given, so what is built does not depend on how the processes shared it; with one job there are none and
+    :meth:`wants` says no, and the build does all its work itself."""
+
+    def __init__(self, jobs: int) -> None:
+        self.jobs = jobs
+        self._executor: concurrent.futures.ProcessPoolExecutor | None = None
+        self._threads: concurrent.futures.ThreadPoolExecutor | None = None
+        self._folder: tempfile.TemporaryDirectory[str] | None = None
+        self._shared = 0
+
+    def __enter__(self) -> _Workers:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def wants(self, tasks: int, minimum: int | None = None) -> bool:
+        """Whether ``tasks`` pieces of work are worth handing out: more than one job, and as many pieces as it takes to repay the starting of the processes (:data:`POOL_MIN_TRIOS` unless ``minimum`` says)."""
+        return self.jobs > 1 and tasks >= (POOL_MIN_TRIOS if minimum is None else minimum)
+
+    def later(self, function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        """``function(*args, **kwargs)`` as something whose ``result()`` is its value (or raises what it raised): with more than one job it is started now, on a thread (the work that waits on another program, esbuild
+        or Node, goes on while the build reads and makes what it needs), and ``result()`` waits for it; with one job it is done at ``result()``, where the build asks for it, as the build did it before. The build asks
+        at the place it always did, so what stops a build first is the same."""
+        if self.jobs < 2:
+            return _Deferred(function, args, kwargs)
+        if self._threads is None:
+            self._threads = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="trioforge-build")
+        return self._threads.submit(function, *args, **kwargs)
+
+    def share(self, value: Any) -> str:
+        """Write ``value`` where the processes can read it (once each, by :func:`_shared`) and say where."""
+        if self._folder is None:
+            self._folder = tempfile.TemporaryDirectory(prefix="trioforge-build-")
+        self._shared += 1
+        path = os.path.join(self._folder.name, f"shared-{self._shared}.pickle")
+        with open(path, "wb") as handle:
+            pickle.dump(value, handle, protocol=pickle.HIGHEST_PROTOCOL)
+        return path
+
+    @property
+    def processes(self) -> int:
+        """How many processes the pool has at most: the jobs, and no more than a pool can have (:func:`_process_limit`)."""
+        limit = _process_limit()
+        return self.jobs if limit is None else min(self.jobs, limit)
+
+    def map(self, function: Callable[..., Any], *arguments: Sequence[Any]) -> Iterator[Any]:
+        """``function`` of each row of ``arguments`` (as ``map``), in the processes, the results in the order of the rows; the first row that fails raises its exception, as the loop would have. Processes that cannot
+        be started, or that stop without an answer, are a :class:`BuildError` of one line."""
+        tasks = len(arguments[0])
+        if self._executor is None:
+            try:
+                self._executor = concurrent.futures.ProcessPoolExecutor(max_workers=min(self.processes, tasks), mp_context=multiprocessing.get_context("spawn"))
+            except (ValueError, OSError) as error:
+                raise BuildError(f"the processes that share the work could not be started ({type(error).__name__}): build again, or with --jobs 1") from None
+        try:
+            results = self._executor.map(function, *arguments, chunksize=max(1, tasks // (self.processes * 6)))
+        except concurrent.futures.BrokenExecutor:
+            raise BuildError(self._STOPPED) from None
+        return self._answers(results)
+
+    _STOPPED = "a process that shares the work stopped before it answered: build again, or with --jobs 1"
+
+    @classmethod
+    def _answers(cls, results: Iterator[Any]) -> Iterator[Any]:
+        try:
+            yield from results
+        except concurrent.futures.BrokenExecutor:  # (a process died without an answer: the build is not made from what the others gave)
+            raise BuildError(cls._STOPPED) from None
+
+    def close(self) -> None:
+        if self._threads is not None:
+            self._threads.shutdown(wait=True)
+            self._threads = None
+        if self._executor is not None:
+            self._executor.shutdown(wait=True, cancel_futures=True)
+            self._executor = None
+        if self._folder is not None:
+            self._folder.cleanup()
+            self._folder = None
 
 
 def rule_files(rules: Path | None, zone_aliases: Path | None) -> tuple[Path, Path]:
@@ -2466,6 +3437,34 @@ def new_item_keys(listed: Mapping[str, Mapping[str, Any]], table: Mapping[str, A
     return frozenset(found) & frozenset(_record_key(record) for record in table["items"])
 
 
+def load_quest_table(quests: Path) -> Any:
+    """The quest table beside the catalog (:class:`trioforge.data.evidence.QuestTable`), which says where each quest of an item starts; one that cannot be read is a :class:`BuildError`."""
+    from trioforge.data import evidence  # (here and not at the top, for the reason read_catalog gives)
+    from trioforge.data.jsonio import JsonFileError, load_strict
+
+    try:
+        return evidence.QuestTable.from_data(load_strict(quests), quests.name)
+    except (evidence.EvidenceError, JsonFileError, OSError) as error:
+        raise BuildError(f"the quests cannot be read ({' '.join(str(error).split())[:200]}): the pages of the zones say where each quest starts from {quests.name}") from None
+
+
+def _zone_alias_table(path: Path) -> Mapping[str, tuple[int, ...]]:
+    """The zone table of the rules (:func:`trioforge.data.evidence.load_aliases`): the wiki zone names to the client's zone ids, which tell which zones belong to new content; one that cannot be read is a :class:`BuildError`."""
+    from trioforge.data import evidence  # (here and not at the top, for the reason read_catalog gives)
+
+    try:
+        return evidence.load_aliases(path)
+    except (evidence.EvidenceError, OSError) as error:
+        raise BuildError(f"the zone table cannot be read ({' '.join(str(error).split())[:200]}): the pages of the zones mark the zones of new content from {path.name}") from None
+
+
+def _zone_facts(record: Mapping[str, Any], defaults: Mapping[str, Any], new: Collection[str]) -> zones.ItemFacts:
+    """What a row of a zone page says of an item of the item table: its name, its places and classes, the address of its page, and whether it is new."""
+    key = _record_key(record)
+    slots = ", ".join(view.SLOT_NAMES.get(slot, slot.title()) for slot in record["slots"])
+    return zones.ItemFacts(key, record["name"], view.item_href(key), slots, zones.class_text(record.get("classes", defaults["classes"])), key in new)
+
+
 def race_page_rows(races: content.Racials) -> list[SimpleNamespace]:
     """The rows of the sources page's table of race pages: the page, the revision and its address, and the race."""
     return [
@@ -2474,7 +3473,7 @@ def race_page_rows(races: content.Racials) -> list[SimpleNamespace]:
     ]
 
 
-def build(
+def _build(
     *,
     results: Path,
     out: Path,
@@ -2496,6 +3495,9 @@ def build(
     service_origin: str | None = None,
     zone_aliases: Path | None = None,
     quests: Path | None = None,
+    capabilities: Path | None = None,
+    jobs: int = 1,
+    workers: _Workers,
 ) -> SiteBuild:
     """Build the site (see the module docstring). ``scopes`` names, by slug, the tiers an indexable build needs a trio to have, where they are not
     those of a full run of it (:func:`check_scopes`); a preview needs none. The command line gives none. ``catalog`` is the catalog the results were made from, for the pictures of
@@ -2507,7 +3509,8 @@ def build(
     setting is exactly as it was, or ``remote``, the kit service at ``service_address``, ``/v1`` unless another is given); an address with no remote build is refused. ``service_origin`` (a remote build only, and not
     with an address: the page then asks ``/v1`` of its own origin) is the origin of the service that the site's own worker passes /v1 on to: the folder gets the worker and its ``_routes.json`` (:func:`render_proxy_worker`)
     and the policy names no other origin. ``zone_aliases`` and ``quests`` (``rules/zone-aliases.json``, and the ``quests.json`` beside the catalog, else ``derived/quests.json`` of the checkout, unless given) are what the new items are worked out with
-    from the catalog (:func:`new_item_keys`); a build without the item catalog has no new items, and its list of them is empty."""
+    from the catalog (:func:`new_item_keys`); a build without the item catalog has no new items, and its list of them is empty. ``capabilities`` is what the classes can do (``rules/capabilities.json``
+    unless one is given: :mod:`trioforge.capabilities`), which the trio finder and the section "What this trio can do" of a trio page are made from. ``jobs`` is how many threads and processes the build may use for the work that can be shared out (:func:`default_jobs` is the command line's default); what is built is the same whatever it is, byte for byte, and ``1`` is the build in one process and one thread."""
     if engine not in ENGINES:
         raise BuildError(f"the engine is one of {', '.join(ENGINES)}")
     if service_address is not None and engine != "remote":
@@ -2541,6 +3544,7 @@ def build(
     quests = Path(quests) if quests else (catalog.parent / "quests.json" if (catalog.parent / "quests.json").is_file() else REPO_ROOT / "derived" / "quests.json")  # (the quests beside the catalog, else the checkout's)
     site_url = site_url.rstrip("/")
 
+    assets_job = workers.later(bundle_assets, engine=engine, service_address=service_address)  # (started now with jobs, since esbuild takes a few seconds and needs nothing that is read below; its result, and any refusal, is asked for where the build always did)
     # 1. read and check every input before anything is made
     slugs = data.list_trios(results)
     if not slugs:
@@ -2549,7 +3553,13 @@ def build(
     book = content.load_rulebook(rules)  # (read first: the results are held to the version of THIS rules file, which --rules may make another than the checkout's)
     rules_obj = rules_module.load(rules)
     top = rules_module.top_tier(rules_obj)  # (the top tier of an item in this world: 10 for the frozen level-50 one, 11 for the Kunark release)
-    trios = [data.load_trio(results / slug, rules_version=book.version) for slug in slugs]
+    digests: list[str] | None = None  # (what the folder of each trio held when it was read, for the processes that read it again)
+    if workers.wants(len(slugs)):
+        loaded = list(workers.map(_load_trio_task, [str(results / slug) for slug in slugs], [book.version] * len(slugs)))  # (each trio is read by a process of its own: the same objects, in the order of the slugs)
+        trios = [trio for trio, _digest in loaded]
+        digests = [digest for _trio, digest in loaded]
+    else:
+        trios = [data.load_trio(results / slug, rules_version=book.version) for slug in slugs]
     items = data.load_items(results, trios)
     partial = tuple(t.meta.slug for t in trios if t.meta.partial)
     if partial and not noindex:
@@ -2568,6 +3578,10 @@ def build(
     blocks = content.load_changelog(changelog)
     if blocks is not None:
         blocks = content.repository_links(blocks, owner, REPOSITORY)  # (the links to the repository follow the owner of the build, and a build with none has none)
+    try:
+        can_do = capabilities_module.load(capabilities)  # (what the classes can do, for the trio finder and the section of a trio page: read with the other inputs, so that a file that drifts stops the build before anything is made)
+    except capabilities_module.CapabilitiesError as error:
+        raise BuildError(str(error)) from None
     meta = trios[0].meta
     if not remote:
         check_browser_engine_frozen(meta.level, rules)  # (before anything is made: the twin is held to level 50 and the frozen rules, and the build says so)
@@ -2602,7 +3616,12 @@ def build(
     mobs: Mapping[str, Mapping[str, list[str]]] = {}  # (who drops each item, by zone: the pages of the items say it after the zone; from the catalog too)
     new: frozenset[str] = frozenset()  # (the new items of the item table, for the spoiler filter: from the catalog too, so a build without it has none)
     no_upgrade: Mapping[str, str] = {}  # (who says that an item cannot be upgraded, by key: from the catalog too, so the page of such an item of a build without it names no source)
+    places: Mapping[str, Sequence[tuple[str, Sequence[str]]]] = {}  # (the zones and the creatures that drop each item that has a page, for the search: from the catalog too)
+    place_effects: dict[str, Any] = {}  # (the effects the catalog lists for each item that has a page)
+    sources_of_items: dict[str, zones.Sources] = {}  # (every place each item that has a page comes from: the pages of the zones and the sources of an item page are made from it)
+    pet_quests: Mapping[str, str] = {}  # (what the records of the quests show of each, for the Pet gear section: from the catalog and the quest table, so a build without them has none, and no quest is then a way that is easier)
     if without_item_catalog:
+        sources_of_items = {key: zones.sources_of_record(records[key].get("source")) for key in keys}  # (the summary of the item table: up to three zones of each kind)
         extras: Mapping[str, Mapping[str, Any]] = {}
         icon_note = (
             "built without the item catalog (--no-item-catalog): no piece of armor has the picture of its material and no instrument is told by the catalog"
@@ -2615,6 +3634,19 @@ def build(
         mobs = drop_mobs(table, listed)
         no_upgrade = no_upgrade_sources(table, listed)
         new = new_item_keys(listed, table, zone_aliases, quests, hand_lists)
+        places = search.item_places(keys, listed)
+        from trioforge.data import evidence  # (here and not at the top, for the reason read_catalog gives)
+
+        quest_table, ambiguous = load_quest_table(quests), evidence.ambiguous_names(listed.values())
+        sources_of_items = {key: zones.sources_of(listed[key], quest_table, ambiguous) for key in keys}
+        for key in keys:  # (an item the catalog lists no place for, whose table does: the table's summary is what its page has always said)
+            if sources_of_items[key].empty() and records[key].get("source"):
+                sources_of_items[key] = zones.sources_of_record(records[key]["source"])
+        place_effects = {key: listed[key].get("effects") for key in keys}
+        try:
+            pet_quests = petgear.quest_statuses(petgear.quest_records(quests), listed.values(), rules_obj.get("effects.raid_zones"))
+        except ValueError as error:
+            raise BuildError(f"the Pet gear section needs the quest table: {error}") from None
         if exalt is not None:
             donor_texts = donor_sources(data.donor_keys(exalt), listed, data.donor_access(exalt))
             check_source_column(donor_texts, (item for trio in trios for item in data.source_rows(trio)), data.donor_keys(exalt), earlier_source_columns(data.donor_keys(exalt), listed))  # (the Source column of every row of the shards and the runner-up tables)
@@ -2629,96 +3661,74 @@ def build(
         raise BuildError(f"{sources_manifest.name} has no wiki page for {len(uncredited)} item(s) with a page of their own, first {uncredited[0]}: an item page credits its wiki page")
     headers_text = render_headers(headers.read_text(encoding="utf-8"), noindex=noindex, analytics=analytics_token is not None, service=service_address if remote else None)
     no_melee = view.no_melee_roles(rules_obj)  # (the builds that score no weapon damage and no haste: a trio page marks their radios and points them to Melee damage)
-    # the stats of an item at a tier, as the model sees it (the same ``at_tier`` the pages of the items use), for the rows of Wear this
-    vecs = view.tier_vecs(records, table["defaults"], rules_obj)
+    # the zones (every place the items that have a page come from) and the published best kits (what each item is worn in): the pages of items and of zones, and the files they read, are made from these two
+    try:
+        zone_table = zones.build_zones(sources_of_items)
+        kit_index = reverse.build_index(trios)
+    except (zones.ZoneError, ValueError) as error:
+        raise BuildError(str(error)) from None
+    raid_names = rules_obj.get("effects.raid_zones")
+    new_definition = newitems.load_definition()
+    alias_table = _zone_alias_table(zone_aliases)
+    raid_rule = view.rule_ref(book, "effects.raid_zones")
 
-    def stat_lines(key: str, tier: int) -> str:
-        return view.item_stat_text(vecs(key, tier))
-
-    def piercer(key: str) -> bool:
-        """Whether an item of the item table is a piercing weapon that a Rogue can use (:func:`data.is_rogue_piercer`), for the line about the backstab of a trio with a Rogue."""
-        return data.is_rogue_piercer(records[key], table["defaults"])
+    # the section Pet gear: the items it names are the weapons and the haste items of the pool of the kits, at each tier a trio page offers; a trio with no class that has a pet has no section and no file
+    pet_facts = pets_module.checkout()
+    pet_tiers = sorted({tier for trio in trios if pets_module.has_pet(trio.meta.trio, pet_facts) for tier in trio.tiers})
+    try:
+        pet_pool = petgear.build_pool(table, rules_obj, pet_tiers, quests=pet_quests) if pet_tiers else None
+    except ValueError as error:
+        raise BuildError(f"the Pet gear section cannot be made from the item table: {error}") from None
 
     # 2. the assets, then the pages
-    assets, files = bundle_assets(engine=engine, service_address=service_address)
-    env = make_env()
-    env.globals["top_tier"] = top  # (the tiers of the picker of the Upgrade tab: +0 to the top tier of this world)
+    engine_job = workers.later(check_engine_data, items, trios, top)  # (the engine's own readers on the item table and the bundles of the trios, which Node takes a few seconds for: with jobs it goes on while the pages are made)
+    assets, files = assets_job.result()
     page_meta = SimpleNamespace(data_date=meta.data_date, game_patch=meta.game_patch, level=meta.level, data_tag=meta.data_tag)
     issues_url = _issues_url(owner)
     credit = credit_of(meta)
     level_rule = view.rule_ref(book, "level.current")
-
-    def render(
-        template: str, path: str, *, title: str, description: str, subject: str, report: str = "page-problem.yml",
-        report_view: Mapping[str, object] | None = None, canonical: bool = True, **extra,
-    ) -> bytes:
-        context = dict(
-            page_title=title,
-            page_description=description,
-            canonical=site_url + path if canonical else None,
-            noindex=noindex,
-            favicon=FAVICON,
-            assets=assets,
-            nav=_nav(path),
-            meta=page_meta,
-            disclaimer=DISCLAIMER,
-            attribution=ATTRIBUTION,
-            attribution_parts=attribution_parts(),
-            licence_sentence=LICENCE_SENTENCE,
-            level_rule=level_rule,
-            partial=bool(partial),
-            reports_not_open=REPORTS_NOT_OPEN,
-            report_url=_report_url(owner, site_url, path, subject, report, report_view),
-            analytics_token=analytics_token,  # (the frame puts the token in the head as data, in a block that the 404 page empties)
-            engine_remote=remote,  # (the About page says where the work is done and what is sent)
-            remote_privacy=REMOTE_PRIVACY,
-        )
-        context.update(extra)
-        return env.get_template(template).render(**context).encode("utf-8")
+    renderer = _Renderer(
+        site_url=site_url, noindex=noindex, assets=assets, partial=bool(partial), owner=owner, level_rule=level_rule, page_meta=page_meta, analytics_token=analytics_token, remote=remote, top=top
+    )
+    render = renderer.render
 
     pages: dict[str, bytes] = {}
     trio_files: list[str] = []
     live = []
     wearers: dict[str, list[tuple[str, str]]] = {}  # item key -> (slug, name) of the trios whose default answer wears it
-    for trio in trios:
+    finder_rows: list[finder.TrioRow] = []  # (what the trio finder lists of each trio: its page and the gear numbers of its best kits)
+    # the page, the card and the data files of each trio: made in this process, or (with jobs, and trios enough) by the processes that share the work, each reading its trio itself; the same bytes either way, and put into
+    # the site in the order of the trios
+    kit = _TrioKit(
+        renderer=renderer, book=book, rules_obj=rules_obj, tables_root=tables_root, top=top, remote=remote, with_page=with_page, new=new, no_melee=no_melee, table=table, records=records,
+        icons=icons, exalt=exalt, races=races, pet_pool=pet_pool, pet_facts=pet_facts, credit=credit,
+    )
+    if digests is not None:
+        made_trios = workers.map(_trio_outputs_task, [workers.share(kit)] * len(trios), [str(results / trio.meta.slug) for trio in trios], [book.version] * len(trios), digests)
+    else:
+        made_trios = (kit.outputs(trio) for trio in trios)
+    for trio, made in zip(trios, made_trios):
         for key in view.default_kit_keys(trio):
             wearers.setdefault(key, []).append((trio.meta.slug, view.trio_name(trio.meta.trio)))
-        caps = view.trio_caps(trio.meta.trio, trio.meta.level, rules_obj, tables_root)
-        try:
-            page = view.trio_page(trio, book, caps, with_page, vecs, exalt, races, icons.of_item, no_melee, piercer, remote=remote, tables_root=tables_root, top=top, new=new)
-        except ValueError as error:  # (an item the page can show has no page of its own: one line, naming the trio and the item)
-            raise BuildError(str(error)) from None
-        path = f"/trio/{trio.meta.slug}/"
-        name = f"trio/{trio.meta.slug}/index.html"
-        pages[name] = tighten_main(
-            render(
-                "trio.html.j2",
-                path,
-                title=page.title,
-                description=page.description,
-                subject=f"the {page.name} page",
-                report="wrong-item.yml",
-                report_view=page.default,
-                page=page,
-            )
-        )
-        trio_files.append(name)
-        live.append(SimpleNamespace(slug=trio.meta.slug, name=page.name, level=trio.meta.level))
-        for shard in trio.shards.values():
-            try:
-                files[f"data/{trio.meta.slug}/{shard.evidence}-{shard.buffs}.json"] = data.site_shard_json(shard, credit, stat_lines, icons, piercer if "ROG" in trio.meta.trio else None).encode("utf-8")
-            except ValueError as error:  # (a name or a number of icons that a data file cannot hold: said as a refusal)
-                raise BuildError(f"{trio.meta.slug}: {error}") from None
-        for role in trio.runnerups.roles():  # a file for each role, with every tier of the run in it
-            name = f"data/{trio.meta.slug}/runnerups/{role}.json"
-            files[name] = data.site_runnerups_json(trio.runnerups, role, credit).encode("utf-8")
-        files[f"data/{trio.meta.slug}/robust.json"] = data.site_robust_json(trio.robust, credit).encode("utf-8")
-        if exalt is not None and exalt.has(trio.meta.slug):
-            files[f"data/{trio.meta.slug}/{data.EXALT_NAME}"] = data.site_exalt_json(exalt, trio.meta.slug, table, credit).encode("utf-8")
+        pages[made.page_name] = made.page
+        trio_files.append(made.page_name)
+        live.append(SimpleNamespace(slug=trio.meta.slug, name=made.name, level=trio.meta.level))
+        finder_rows.append(made.row)
+        for name, content_bytes in made.files:
+            files[name] = content_bytes
     try:
         files[f"data/{data.ICONS_NAME}"] = data.site_icons_json(items, icons, credit).encode("utf-8")
         files[f"data/{newitems.SPOILERS_NAME}"] = newitems.spoilers_json(new, credit).encode("utf-8")
     except (ValueError, newitems.NewItemsError) as error:
+        raise BuildError(str(error)) from None
+    try:
+        files[f"data/{search.SEARCH_NAME}"] = search.index_json(search.build_index(table, keys, places, new, [trio.slug for trio in live]), credit).encode("utf-8")
+    except ValueError as error:  # (a trio that is not the code of a trio: said as a refusal)
+        raise BuildError(str(error)) from None
+    try:
+        preset_book = presets.load(unweighed=presets.unweighed_stats(rules_obj))  # (what a preset sets for a build is what the page really sets: a stat the build does not weigh stays Normal)
+        files[f"data/{presets.PRESETS_NAME}"] = presets.presets_json(preset_book, credit).encode("utf-8")
+    except presets.PresetError as error:
         raise BuildError(str(error)) from None
     if exalt is not None and exalt.trios:
         try:
@@ -2726,13 +3736,27 @@ def build(
         except ValueError as error:  # (a table of the sources of the donors that the file cannot hold: said as a refusal, in one line)
             raise BuildError(str(error)) from None
 
+    finder_tier = max(finder.tier_of(trio) for trio in trios)
+    files[finder.FILE] = finder.table_json(can_do, finder_rows, credit, finder_tier).encode("utf-8")
+    pages[finder.PAGE] = render(
+        "trios.html.j2",
+        finder.PATH,
+        title="Find a trio by what it can do · TrioForge",
+        description="Filter every class trio by what it can do (heals, haste, slow, resurrection, feign death and more) and by the classes it holds, and sort by the gear totals of its published kits.",
+        subject="the trio finder",
+        **finder.page_context(can_do, finder_rows, finder_tier),
+    )
+    try:
+        files[SOCIAL_DEFAULT] = cards.default_card()
+    except cards.CardError as error:
+        raise BuildError(f"the picture of the card of the other pages cannot be made: {error}") from None
     pages["index.html"] = render(
         "home.html.j2",
         "/",
         title="TrioForge: best gear for every class trio",
         description="Exact best-in-slot gear for every class trio, with the evidence and confidence behind every rule. A fan project.",
         subject="the home page",
-        **home_context(live),
+        **home_context(live, content.latest_news(blocks)),
     )
     pages["rules/index.html"] = render(
         "rules.html.j2",
@@ -2743,6 +3767,9 @@ def build(
         report="rule-correction.yml",
         book=book,
         seal_legend=[(key, label, meaning) for key, (label, meaning) in content.SEALS.items()],
+        pet_rules=petgear.rules_page_rows(pet_facts),
+        presets=preset_book,
+        preset_rows=presets.rows(preset_book),
     )
     revisions = revision_rows([key for key in sorted(shown) if key in manifest.items], manifest, with_page, new)  # the items the trio pages show, each linked to its own page where it has one (an item page carries its own credit)
     eqlt_rows = eqlt_item_rows(sorted(key for key in manifest.eqlt if key in shown or key in with_page), manifest, with_page, new)
@@ -2762,43 +3789,87 @@ def build(
         eqlt_site=content.EQLT_SITE,
     )
     item_files: list[str] = []
-    try:
-        made = [
-            view.item_page(
-                records[key],
-                defaults=table["defaults"],
-                rules=rules_obj,
-                book=book,
-                wiki=manifest.items[key] if view.has_wiki_page(records[key]) else None,
-                wearers=wearers.get(key, ()),
-                origin=manifest.eqlt[key][1] if key in manifest.eqlt else None,
-                own_icon=icons.of_item.get(key),
-                mobs=mobs.get(key),
-                new=key in new,
-                no_upgrade=no_upgrade.get(key),
-            )
-            for key in keys
-        ]
-    except ValueError as error:  # (a code of the evidence ladder that the site does not know: one line, naming the item)
-        raise BuildError(str(error)) from None
-    named = Counter(item.title for item in made)  # a title is a page's own: two items of one name are told apart by their keys
-    for item in made:
-        key = item.key
-        if named[item.title] > 1:
-            item = replace(item, title=f"{item.name} ({key}){view.TITLE_SUFFIX}")
-        name = f"item/{key}/index.html"
-        pages[name] = render(
-            "item.html.j2",
-            view.item_href(key),
-            title=item.title,
-            description=item.description,
-            subject=f"the page of {item.name}",
-            report="wrong-item.yml",
-            page=item,
-            licence_url=LICENCE_URL,
-            licence_name=LICENCE_NAME,
-        )
+    item_kit = _ItemKit(
+        renderer=renderer, records=records, defaults=table["defaults"], rules_obj=rules_obj, book=book, manifest=manifest, wearers=wearers, icons=icons, mobs=mobs, new=new, no_upgrade=no_upgrade, sources=sources_of_items,
+        zone_table=zone_table, kit_index=kit_index, effects=place_effects, release=meta.data_tag,
+        titles=Counter(view.item_title(records[key]["name"]) for key in keys),  # a title is a page's own: two items of one name are told apart by their keys
+    )
+    if workers.wants(len(keys), POOL_MIN_ITEMS):
+        item_runs = _pieces(keys, workers.processes * 3)
+        made_items = (page for run in workers.map(_item_pages_task, [workers.share(item_kit)] * len(item_runs), item_runs) for page in run)
+    else:
+        made_items = iter(item_kit.pages(keys))
+    for name, page_bytes in made_items:
+        pages[name] = page_bytes
         item_files.append(name)
+    # the page of the search (what a visitor without the page script gets from the form of the header, and the page that shows every answer of the one with it), and the A to Z list of the items that have a page
+    pages["search/index.html"] = render(
+        "search.html.j2",
+        "/search/",
+        title="Search · TrioForge",
+        description="Look for a trio, an item, a zone or a creature.",
+        subject="the search page",
+        canonical=False,
+        noindex=True,
+    )
+    groups = search.item_groups(table, keys, new)
+    letters = search.letter_links(groups)
+    pages["items/index.html"] = render(
+        "items.html.j2",
+        "/items/",
+        title="Items, A to Z · TrioForge",
+        description="Every item that has a page on TrioForge, from A to Z, with the slot it is worn in.",
+        subject="the list of items",
+        group=None,
+        letters=letters,
+    )
+    list_files = ["search/index.html", "items/index.html"]
+    for group in groups:
+        name = f"items/{group.letter}/index.html"
+        begins = "whose names begin with no letter" if group.letter == search.OTHER else f"whose names begin with {group.label}"
+        pages[name] = render(
+            "items.html.j2",
+            f"/items/{group.letter}/",
+            title="Other items · TrioForge" if group.letter == search.OTHER else f"Items beginning with {group.label} · TrioForge",
+            description=f"The items that have a page on TrioForge, {begins}, with the slot each is worn in.",
+            subject=f"the list of items under {group.label}",
+            group=group,
+            letters=letters,
+        )
+        list_files.append(name)
+    zone_files: list[str] = []
+    zone_slugs = sorted(zone_table.zones)
+    facts = {key: _zone_facts(records[key], table["defaults"], new) for key in keys}
+    counts = {key: (kit_index.of(key).worn_count(), kit_index.of(key).runner_count()) for key in keys}
+    zone_kit = _ZoneKit(
+        renderer=renderer, zone_table=zone_table, facts=facts, counts=counts, raid_names=raid_names, new_definition=new_definition, alias_table=alias_table, raid_rule=raid_rule, release=meta.data_tag
+    )
+    if workers.wants(len(zone_slugs), POOL_MIN_ZONES):
+        zone_runs = _pieces(zone_slugs, workers.processes * 2)
+        made_zones = (page for run in workers.map(_zone_pages_task, [workers.share(zone_kit)] * len(zone_runs), zone_runs) for page in run)
+    else:
+        made_zones = iter(zone_kit.pages(zone_slugs))
+    zone_views = []
+    for zone_view, name, page_bytes in made_zones:
+        zone_views.append(zone_view)
+        pages[name] = page_bytes
+        zone_files.append(name)
+    pages["zones/index.html"] = render(
+        "zones.html.j2",
+        "/zones/",
+        title="Zones: where the items come from · TrioForge",
+        description=f"Every zone that gives, sells or starts the quest for an item, with the items that published best kits wear. {len(zone_views):,} zones.",
+        subject="the index of the zones",
+        page=zones.zones_page(zone_views),
+        raid_rule=raid_rule,
+    )
+    files[f"data/{ZONE_PAGES_NAME}"] = zone_pages_json(zone_view.slug for zone_view in zone_views)
+    for key in keys:
+        use = kit_index.of(key)
+        if use.worn or use.runner:
+            files[f"data/{reverse.ITEM_USE_NAME.format(key=key)}"] = reverse.item_use_json(key, use, kit_index, credit).encode("utf-8")
+    for trio in trios:
+        files[f"data/{trio.meta.slug}/{reverse.MARKS_NAME}"] = reverse.trio_marks_json(trio.meta.slug, kit_index, credit).encode("utf-8")
     pages["about/index.html"] = render(
         "about.html.j2",
         "/about/",
@@ -2806,6 +3877,15 @@ def build(
         description="What TrioForge is, the fan-project disclaimer, privacy and how to report a problem.",
         subject="the about page",
         issues_url=issues_url,
+    )
+    pages["glossary/index.html"] = render(
+        "glossary.html.j2",
+        "/glossary/",
+        title="Glossary · TrioForge",
+        description="Plain words for the terms the pages use: trio, build, kit, tier, motes, exalt, seal, runner-up, difficulty and more.",
+        subject="the glossary",
+        terms=glossary.TERMS,
+        seals=[(label, meaning) for label, meaning in content.SEALS.values()],
     )
     pages["changelog/index.html"] = render(
         "changelog.html.j2",
@@ -2832,7 +3912,7 @@ def build(
     # 3. everything else, then the budgets
     files.update(pages)
     engine_data = publish_engine_data(files, items, trios, top)
-    engine_checked = check_engine_data(items, trios, top)  # the engine's own readers on what is about to be published
+    engine_checked = engine_job.result()  # the engine's own readers on what is about to be published
     files[MANIFEST_FILE] = render_manifest(assets.engine, engine_data)
     for slug in sorted(engine_data.bundles):
         files[trio_manifest_name(slug)] = render_trio_manifest(slug, engine_data)
@@ -2846,27 +3926,47 @@ def build(
         ("User-agent: *\nDisallow: /\n") if noindex else f"User-agent: *\nAllow: /\n\nSitemap: {site_url}/sitemap.xml\n"
     ).encode("utf-8")
     if not noindex:
-        urls = ["/"] + [f"/trio/{t.meta.slug}/" for t in trios] + ["/rules/", "/sources/", "/about/", "/changelog/"]
-        entries = "".join(
-            f"<url><loc>{xml_escape(site_url + url)}</loc><lastmod>{lastmod}</lastmod></url>\n" for url in urls
+        urls = (
+            ["/", finder.PATH]
+            + [f"/trio/{t.meta.slug}/" for t in trios]
+            + ["/zones/"]
+            + [f"/zone/{zone_view.slug}/" for zone_view in zone_views]
+            + ["/rules/", "/sources/", "/about/", "/changelog/", "/glossary/", "/items/"]
+            + [f"/items/{group.letter}/" for group in groups]
+            + [view.item_href(key) for key in keys]
         )
-        files["sitemap.xml"] = (
-            '<?xml version="1.0" encoding="UTF-8"?>\n'
-            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + entries + "</urlset>\n"
-        ).encode("utf-8")
+        files["sitemap.xml"] = render_sitemap(urls, site_url, lastmod)  # (the page of the search is not listed: it answers what was typed, and is no page to find)
     loaded = [assets.css.lstrip("/"), assets.boot.lstrip("/"), assets.app.lstrip("/")]
-    first_load = {name: loaded for name in [*trio_files, *item_files, "index.html"]}
+    first_load = {name: loaded for name in [*trio_files, *item_files, *list_files, *zone_files, "zones/index.html", "index.html"]}
+    first_load[finder.PAGE] = loaded  # (the finder loads what every page loads: its code and its table come when it is used)
     first_load["404.html"] = [assets.css.lstrip("/"), assets.boot.lstrip("/"), assets.notfound.lstrip("/")]  # (its own script, in place of the page script)
     sizes = check_budgets(
-        files, trio_pages=trio_files, first_load_assets=first_load, item_pages=item_files, entry_pages={"home": "index.html", "notfound": "404.html"}
+        files,
+        trio_pages=trio_files,
+        first_load_assets=first_load,
+        item_pages=item_files,
+        entry_pages={"home": "index.html", "notfound": "404.html", "finder": finder.PAGE},
+        list_pages=list_files,
+        zone_pages=zone_files,
+        zones_page="zones/index.html",
+        jobs=jobs,
     )
     check_counter(pages, analytics_token)
     sizes.update({f"checked_{name}": count for name, count in engine_checked.items()})
     sizes["new_items"] = len(new)
 
     # 4. write
-    _write(out, files)
+    _write(out, files, jobs)
     return SiteBuild(tuple(sorted(pages)), len(files), sizes, out, partial, icon_note)
+
+
+@functools.wraps(_build)
+def build(*args: Any, **kwargs: Any) -> SiteBuild:
+    jobs = kwargs.get("jobs", 1)
+    if not isinstance(jobs, int) or jobs < 1:
+        raise BuildError("the number of jobs is at least 1")
+    with _Workers(jobs) as workers:  # (the processes that share the work, if there are any, are stopped when the build is over, whether it made a site or stopped)
+        return _build(*args, workers=workers, **kwargs)
 
 
 def marker_path(out: Path) -> Path:
@@ -2895,7 +3995,7 @@ def _first_link(folder: Path) -> Path | None:
     return None
 
 
-def _write(out: Path, files: Mapping[str, bytes]) -> None:
+def _write(out: Path, files: Mapping[str, bytes], jobs: int = 1) -> None:
     """Replace the output folder with the site, whole or not at all.
 
     The files are written into a folder beside ``out`` (``<name>.<token>.trioforge-tmp``) and that folder takes the place of the old
@@ -2908,7 +4008,8 @@ def _write(out: Path, files: Mapping[str, bytes]) -> None:
 
     ``out`` is made absolute first, without following a link: the folders and the marker beside it are named after it, and a relative
     path such as ``.`` has no name to give them. Where the platform cannot move the folder a program is working in (Windows), ``.`` is a
-    BuildError like any folder that cannot be moved."""
+    BuildError like any folder that cannot be moved. The folders of the files are made first, once each, and the files are then written on ``jobs`` threads (each file is the same bytes, whoever writes it
+    and when; a file that cannot be written stops the build as it always did, and the folder it was written into is removed)."""
     out = Path(os.path.abspath(out))
     marker = marker_path(out)
     if _is_link(marker):
@@ -2930,10 +4031,20 @@ def _write(out: Path, files: Mapping[str, bytes]) -> None:
     aside = out.with_name(f"{out.name}.{token}.old{TEMP_SUFFIX}")
     scratch.mkdir()
     try:
-        for name, content_bytes in sorted(files.items()):
-            target = scratch / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(content_bytes)
+        ordered = sorted(files.items())
+        for folder in sorted({(scratch / name).parent for name, _ in ordered}):
+            folder.mkdir(parents=True, exist_ok=True)
+
+        def put(entry: tuple[str, bytes]) -> None:
+            (scratch / entry[0]).write_bytes(entry[1])
+
+        if jobs < 2 or len(ordered) < 2:
+            for entry in ordered:
+                put(entry)
+        else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(jobs, len(ordered))) as pool:
+                for _ in pool.map(put, ordered):  # (a file that cannot be written raises here, as it did in the loop)
+                    pass
         marker.write_text("A TrioForge build output. Every build replaces the folder it is named after.\n", encoding="utf-8")
         _swap(scratch, out, aside)
     except BaseException:
@@ -2944,6 +4055,23 @@ def _write(out: Path, files: Mapping[str, bytes]) -> None:
             with contextlib.suppress(OSError):
                 marker.unlink()
         raise
+
+
+#: how many times a folder is moved when the system refuses it for a permission (on Windows, "Access is denied" while a program that scans or indexes the new files still holds the folder), and the seconds between the tries
+SWAP_TRIES = 3
+SWAP_WAIT = 1.0
+
+
+def _replace(source: Path, target: Path) -> None:
+    """``os.replace``, tried again, up to :data:`SWAP_TRIES` times in all with :data:`SWAP_WAIT` seconds between, when it is refused for a permission; any other failure, and the last refusal, are raised at once."""
+    for attempt in range(SWAP_TRIES):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == SWAP_TRIES - 1:
+                raise
+            time.sleep(SWAP_WAIT)
 
 
 def _swap(new: Path, out: Path, aside: Path) -> None:
@@ -2962,8 +4090,8 @@ def _swap(new: Path, out: Path, aside: Path) -> None:
 
     try:
         if out.exists():
-            os.replace(out, aside)
-        os.replace(new, out)
+            _replace(out, aside)
+        _replace(new, out)
     except BaseException as error:
         if os.path.lexists(aside) and not os.path.lexists(out):
             try:
@@ -2990,6 +4118,18 @@ def _swap(new: Path, out: Path, aside: Path) -> None:
 
 def _kb(size: int) -> str:
     return f"{size / 1024:.1f} KB"
+
+
+def _process_limit() -> int | None:
+    """The most processes a pool can have: 61 on Windows, which is what ``ProcessPoolExecutor`` takes there whatever the computer has, and no limit elsewhere."""
+    return 61 if sys.platform == "win32" else None
+
+
+def default_jobs() -> int:
+    """The default of ``--jobs``: the processors of this computer less two (it stays usable while it builds), at least one, and no more than the processes a pool can have."""
+    jobs = max(1, (os.cpu_count() or 1) - 2)
+    limit = _process_limit()
+    return jobs if limit is None else min(jobs, limit)
 
 
 def main(argv: Sequence[str] | None = None, *, scopes: Mapping[str, Sequence[int]] | None = None) -> int:
@@ -3044,6 +4184,11 @@ def main(argv: Sequence[str] | None = None, *, scopes: Mapping[str, Sequence[int
         "sends only /v1/* to it (every other path is a static file, as in any build); the policy names no other origin. Only with --engine remote, and not with --service-address; a build that is not a --noindex "
         "preview refuses plain http:// unless the host is a loopback address",
     )
+    parser.add_argument(
+        "--jobs", type=int, default=default_jobs(), metavar="N",
+        help="how many threads and processes may share the work (the processors of this computer less two, and at least one by default). What is built does not depend on it: every file is the same byte for byte, "
+        "and --jobs 1 is the build in one process and one thread",
+    )
     catalogs = parser.add_mutually_exclusive_group()
     catalogs.add_argument(
         "--catalog", type=Path,
@@ -3083,6 +4228,7 @@ def main(argv: Sequence[str] | None = None, *, scopes: Mapping[str, Sequence[int
             engine=options.engine,
             service_address=options.service_address,
             service_origin=options.service_origin,
+            jobs=options.jobs,
             **({"catalog": options.catalog} if options.catalog is not None else {}),
             **({"without_item_catalog": True} if options.no_item_catalog else {}),
         )
@@ -3107,6 +4253,15 @@ def main(argv: Sequence[str] | None = None, *, scopes: Mapping[str, Sequence[int
     print(
         f"item pages: {sizes['item_pages']}, the largest {_kb(sizes['largest_item'])} raw (limit {LIMITS['item_html'] // 1024} KB), "
         f"{_kb(sizes['largest_item_gzip'])} gzip (limit {LIMITS['item_html_gzip'] // 1024} KB)"
+    )
+    print(
+        f"zone pages: {sizes['zone_pages']}, the largest {_kb(sizes['largest_zone'])} raw (limit {LIMITS['zone_html'] // 1024} KB), {_kb(sizes['largest_zone_gzip'])} gzip (limit {LIMITS['zone_html_gzip'] // 1024} KB); "
+        f"the index {_kb(sizes['zones_html'])} raw (limit {LIMITS['zones_html'] // 1024} KB), {_kb(sizes['zones_html_gzip'])} gzip (limit {LIMITS['zones_html_gzip'] // 1024} KB)"
+    )
+    print(
+        f"files of the kits (fetched when the detail of an item is opened, and when a trio is chosen on a zone page): {sizes['item_use_files']} for items, the largest {_kb(sizes['largest_item_use'])} raw "
+        f"(limit {LIMITS['item_use'] // 1024} KB), {_kb(sizes['largest_item_use_gzip'])} gzip (limit {LIMITS['item_use_gzip'] // 1024} KB); {sizes['marks_files']} for trios, the largest "
+        f"{_kb(sizes['largest_marks'])} raw (limit {LIMITS['marks'] // 1024} KB), {_kb(sizes['largest_marks_gzip'])} gzip (limit {LIMITS['marks_gzip'] // 1024} KB)"
     )
     print(
         f"first-load JS: {_kb(sizes['first_load_js_gzip'])} gzip (limit {LIMITS['first_load_js_gzip'] // 1024} KB), "
@@ -3138,8 +4293,15 @@ def main(argv: Sequence[str] | None = None, *, scopes: Mapping[str, Sequence[int
             f"effects to exalt (fetched once the page has shown): the shared file {_kb(sizes['effects'])} raw (limit {LIMITS['effects'] // 1024} KB), {_kb(sizes['effects_gzip'])} gzip "
             f"(limit {LIMITS['effects_gzip'] // 1024} KB); {sizes['exalt_files']} trio files, the largest {_kb(sizes['largest_exalt'])} raw, {_kb(sizes['largest_exalt_gzip'])} gzip (limit {LIMITS['exalt_gzip'] // 1024} KB)"
         )
+    if sizes["pets_files"]:
+        print(
+            f"pet gear (fetched when the section is opened): {sizes['pets_files']:,} trio files, the largest {_kb(sizes['largest_pets'])} raw (limit {LIMITS['pets'] // 1024} KB), "
+            f"{_kb(sizes['largest_pets_gzip'])} gzip (limit {LIMITS['pets_gzip'] // 1024} KB)"
+        )
     print(f"list of the pictures of the items (fetched with an answer of the optimizer): {_kb(sizes['icons'])} raw (limit {LIMITS['icons'] // 1024} KB), {_kb(sizes['icons_gzip'])} gzip (limit {LIMITS['icons_gzip'] // 1024} KB)")
     print(f"list of the new items ({sizes['new_items']:,}; fetched only with the spoiler filter on): {_kb(sizes['spoilers'])} raw (limit {LIMITS['spoilers'] // 1024} KB), {_kb(sizes['spoilers_gzip'])} gzip (limit {LIMITS['spoilers_gzip'] // 1024} KB)")
+    print(f"table of the trio finder (fetched when the finder or its section of a trio page is opened): {_kb(sizes['finder_table'])} raw (limit {LIMITS['finder_table'] // 1024} KB), {_kb(sizes['finder_table_gzip'])} gzip (limit {LIMITS['finder_table_gzip'] // 1024} KB)")
+    print(f"presets of the control for what a kit should be good at (fetched when it is drawn): {_kb(sizes['presets'])} raw (limit {LIMITS['presets'] // 1024} KB), {_kb(sizes['presets_gzip'])} gzip (limit {LIMITS['presets_gzip'] // 1024} KB)")
     print(f"first view with its data (first load + the largest shard): {_kb(sizes['first_view_gzip'])} gzip")
     print(f"files: {sizes['files']:,} (limit {LIMITS['files']:,}; Cloudflare Pages takes 20,000)")
     print(

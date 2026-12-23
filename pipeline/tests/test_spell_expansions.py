@@ -354,16 +354,19 @@ def test_the_committed_effect_spells_are_made_for_the_rule_and_agree_with_the_sp
 
 # ---- what a kit loses -------------------------------------------------------------------------------------------------------------------------------
 
-#: the own buffs that each class alone gains from the spells of levels 51 to 55 under the rule (what ``GAINED_OWN_BUFFS`` of test_known_spells.py counts in the whole file, less the seven the game does not have)
-GAINED_UNDER_THE_RULE = {"WAR": 0, "CLR": 6, "PAL": 1, "RNG": 5, "SHD": 1, "DRU": 6, "MNK": 0, "BRD": 0, "ROG": 0, "SHM": 6, "NEC": 2, "WIZ": 5, "MAG": 4, "ENC": 3, "BST": 8, "BER": 0}
-#: the seven own buffs of a class that stop being counted: (class, spell id, name)
+#: the own buffs that each class alone gains from the spells of levels 51 to 55 under the rule (what ``GAINED_OWN_BUFFS`` of test_known_spells.py counts in the whole file, less the fourteen the game does not have)
+GAINED_UNDER_THE_RULE = {"WAR": 0, "CLR": 5, "PAL": 1, "RNG": 4, "SHD": 1, "DRU": 5, "MNK": 0, "BRD": 0, "ROG": 0, "SHM": 6, "NEC": 2, "WIZ": 2, "MAG": 3, "ENC": 3, "BST": 8, "BER": 0}
+#: the fourteen own buffs of a class that stop being counted: (class, spell id, name). Seven are the ones the column of expansions of the client of 2026-12-09 gave away, and seven (Heroic Bond, Feral Pack, Strength of Nature,
+#: Elemental Cloak for two classes, Familiar and Magi Ward) are the ones that the column of the client of 2026-12-14 corrected to an expansion that the game does not have
 STOPPED = (
     ("PAL", 1288, "Divine Glory"), ("PAL", 4064, "Austerity"), ("SHM", 1431, "Form of the Great Bear"), ("SHM", 1819, "Primal Essence"),
     ("SHD", 4063, "Call of Darkness"), ("MAG", 2879, "Phantasmal Armor"), ("ENC", 1409, "Gift of Insight"),
+    ("CLR", 1536, "Heroic Bond"), ("DRU", 4058, "Feral Pack"), ("RNG", 1397, "Strength of Nature"), ("MAG", 3582, "Elemental Cloak"),
+    ("WIZ", 3582, "Elemental Cloak"), ("WIZ", 2557, "Familiar"), ("WIZ", 4070, "Magi Ward"),
 )  # fmt: skip
 
 
-def test_seven_own_buffs_of_a_class_are_no_longer_counted_and_the_other_own_buffs_are(root55):
+def test_fourteen_own_buffs_of_a_class_are_no_longer_counted_and_the_other_own_buffs_are(root55):
     from trioforge.model.buffs import own_buffs
 
     rules = levels.rules_at_55()
@@ -376,7 +379,29 @@ def test_seven_own_buffs_of_a_class_are_no_longer_counted_and_the_other_own_buff
     assert all(names[spell_id] == name for _, spell_id, name in STOPPED)
     known50 = cs.known_at(whole, 50)
     gained = {code: len(own_buffs((code,), 55, live, rules)) - len(own_buffs((code,), 55, known50, rules)) for code in GAINED_UNDER_THE_RULE}
-    assert gained == GAINED_UNDER_THE_RULE and sum(gained.values()) == 47  # (54 in the whole file, less 7)
+    assert gained == GAINED_UNDER_THE_RULE and sum(gained.values()) == 40  # (54 in the whole file, less 14)
+
+
+def test_no_buff_set_of_any_class_at_level_55_holds_a_spell_learned_at_51_or_above_of_an_expansion_the_game_does_not_have(root55):
+    """Every buff set that a kit is chosen with (the four sets and their haste twins: own, group, group and enchanter, raid), made the way the precompute makes them from the live files at level 55, for the 16 classes: a buff learned by a
+    class from level 51 is of an expansion that the rule lists, whichever set it is in. A buff of the sets is a spell of the known list, whose classes the rule has already cut, and the check reads the expansion in the whole file of the level."""
+    from trioforge.model.buffs import ALL_BUFF_SETS, keyed_buffsets
+
+    rules = levels.rules_at_55()
+    rule = rules_module.spell_expansions(rules)
+    assert rule is not None and rule.from_level == 51 and rule.in_game == frozenset({1, 2})
+    known = cs.known_spells(root55 / "derived" / "client", rules)
+    expansion = {spell["id"]: spell["expansion"] for spell in read(CLIENT / "spells-l55.json")["spells"]}
+    counted, late = set(), []
+    for code in CLASS_ORDER:
+        for key, chosen in keyed_buffsets((code,), 55, known, rules, ALL_BUFF_SETS).items():
+            for buff in (*chosen.always_on, *chosen.optional):
+                counted.add(buff.id)
+                late += [(code, key, buff.name, learned) for _, learned in buff.classes if not rule.counts(expansion[buff.id], learned)]
+    assert late == []
+    classes = {spell["id"]: spell["classes"] for spell in known["spells"]}
+    assert any(learned >= 51 and expansion[buff_id] == 2 for buff_id in counted for learned in classes[buff_id].values())  # (the check sees a spell of levels 51 to 55: Rulers of Kunark counts)
+    assert not counted & {spell_id for _, spell_id, _ in STOPPED} and len(counted) > 50  # (and none of the spells that the rule has taken out is in a set)
 
 
 def own_buff_set(trio, root):
@@ -400,4 +425,4 @@ def test_the_always_on_buffs_of_an_enchanter_and_a_magician_follow_the_next_vers
     totals = chosen.totals()
     assert {buff.name for buff in chosen.always_on} >= {"Gift of Magic", "Phantom Armor"}
     assert not {buff.name for buff in (*chosen.always_on, *chosen.optional)} & {"Gift of Insight", "Phantasmal Armor"}
-    assert (totals["AC"], totals["MANA"], totals["HPREG"], totals["MANAREG"]) == (202, 125, 5, 14)  # (227, 175, 6 and 15 while they counted)
+    assert (totals["AC"], totals["MANA"], totals["HPREG"], totals["MANAREG"]) == (202, 50, 5, 13)  # (227, 175, 6 and 15 while Gift of Insight and Phantasmal Armor counted, and 202, 125, 5 and 14 while Familiar, a wizard's spell of an expansion the game does not have, counted: the Lesser Familiar is the one a kit has)

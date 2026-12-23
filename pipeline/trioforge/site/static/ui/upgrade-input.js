@@ -766,7 +766,7 @@ class Updated extends Error {}
  */
 export function initUpgrade(
   root,
-  { doc = root.ownerDocument, win = doc.defaultView, fetch: fetchImpl = (...args) => win.fetch(...args), release = null, rulesVersion = null, files = [], onUpdated, reload, announce, track, view, onView, words, loadEngine, kit = null, remember = null, valueView, loadShared, onKitFailed, onEquipKit, stallMs = STARTUP_STALL_MS, bodyMs = STARTUP_COMPILE_MS } = {},
+  { doc = root.ownerDocument, win = doc.defaultView, fetch: fetchImpl = (...args) => win.fetch(...args), release = null, rulesVersion = null, files = [], onUpdated, reload, announce, track, view, onView, words, loadEngine, kit = null, remember = null, valueView, shareQuery, loadShared, onKitFailed, onEquipKit, stallMs = STARTUP_STALL_MS, bodyMs = STARTUP_COMPILE_MS } = {},
 ) {
   const trio = String(root.dataset.trio ?? "").split("-").map((part) => part.toUpperCase());
   const loadNode = root.querySelector("#upgrade-load");
@@ -788,7 +788,7 @@ export function initUpgrade(
       .then(
         (module) => {
           try {
-            const made = module.createSharedKit({ doc, win, announce, words, trio: String(root.dataset.trio ?? ""), level: Number(root.dataset.level), payload: kit.payload, valueView, onView, loadEngine, track, reload: reloadPage, onUpdated });
+            const made = module.createSharedKit({ doc, win, announce, words, trio: String(root.dataset.trio ?? ""), level: Number(root.dataset.level), payload: kit.payload, valueView, shareQuery, onView, loadEngine, track, reload: reloadPage, onUpdated });
             if (made === null || typeof made !== "object") throw new TypeError("no panel");
             shared = made;
           } catch {
@@ -992,6 +992,7 @@ export function initUpgrade(
             onGear: motes === null ? undefined : (source, pending) => motes.setGear(source, pending),
             trio: String(root.dataset.trio ?? ""),
             level: Number(root.dataset.level),
+            shareQuery,
             view,
             onView,
             words,

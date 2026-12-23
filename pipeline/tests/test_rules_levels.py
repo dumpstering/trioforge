@@ -109,7 +109,7 @@ def test_the_loader_refuses_a_second_row_for_an_id_and_a_table_that_breaks_its_s
 
 def test_the_counts_of_the_classes_are_the_ones_the_table_documents():
     counts = {name: len(ids_of_class(name)) for name in CLASSES}
-    assert counts == {"free": 31, "per-level": 2, "carried": 45, "display": 21}
+    assert counts == {"free": 32, "per-level": 2, "carried": 45, "display": 21}
     assert ids_of_class("per-level") == ["monk.weight_curve", "weapons.dual_wield_factor"]
 
 
@@ -342,7 +342,7 @@ def test_a_rule_that_is_superseded_is_a_rule_of_the_document_and_reading_it_rais
 def test_a_document_that_is_not_strict_is_not_held_to_it_and_the_frozen_document_still_loads():
     frozen = Rules(frozen_data())
     assert frozen.strict is False
-    assert {"level.spell_knowledge", "level.spell_expansions", "weapons.listed_bonus", "haste.wear_best", "tier.top", "tier.amplification", "archery.arrow", "archery.quiver"} == set(table()) - {rule["id"] for rule in frozen_data()["rules"]}  # (the eight rules added since)
+    assert {"level.spell_knowledge", "level.spell_expansions", "weapons.listed_bonus", "haste.wear_best", "tier.top", "tier.amplification", "tier.negatives_grow", "archery.arrow", "archery.quiver"} == set(table()) - {rule["id"] for rule in frozen_data()["rules"]}  # (the nine rules added since)
     assert Rules(without(frozen_data(), "stats.hard_cap", "mana.base_l50")).strict is False  # (no strict field: any row may be missing)
 
 
@@ -350,7 +350,7 @@ def test_the_helper_that_makes_a_frozen_document_strict_adds_the_rules_the_froze
     made = levels.make_strict(frozen_data())
     assert {rule["id"] for rule in made["rules"]} == set(table())
     assert [rule["id"] for rule in made["rules"][: len(frozen_data()["rules"])]] == [rule["id"] for rule in frozen_data()["rules"]]
-    assert {rule["id"] for rule in made["rules"][len(frozen_data()["rules"]) :]} == {"weapons.listed_bonus", "level.spell_knowledge", "level.spell_expansions", "haste.wear_best", "tier.top", "tier.amplification", "archery.arrow", "archery.quiver"}
+    assert {rule["id"] for rule in made["rules"][len(frozen_data()["rules"]) :]} == {"weapons.listed_bonus", "level.spell_knowledge", "level.spell_expansions", "haste.wear_best", "tier.top", "tier.amplification", "tier.negatives_grow", "archery.arrow", "archery.quiver"}
     assert Rules(made).strict is True
     for rule in made["rules"][len(frozen_data()["rules"]) :]:
         live = rule_of(live_data(), rule["id"])
@@ -391,7 +391,7 @@ def test_the_learn_limit_is_never_above_the_level():
 TOP = "tier.top"
 AMPLIFICATION = "tier.amplification"
 LIVE_AMPLIFICATION = {
-    "tier": 11, "divisor": 5, "stats": ["STR", "STA", "AGI", "DEX", "WIS", "INT"], "haste": 0, "damage": 5,
+    "tier": 11, "divisor": 5, "stats": ["STR", "STA", "AGI", "DEX", "WIS", "INT"], "haste": 5, "damage": 5,
     "plain": ["AC", "HP", "MANA", "END", "CHA", "FIRE", "COLD", "MAGIC", "POISON", "DISEASE", "CORRUPTION"],
 }  # fmt: skip
 #: the five terms every document holds; ``plain`` is the one that a document of an earlier release may lack
@@ -431,7 +431,7 @@ def test_the_live_document_holds_the_top_tier_and_the_amplification_and_the_read
 
 def test_the_reason_of_the_amplification_row_says_why_the_rule_is_carried():
     reason = table()[AMPLIFICATION]["reason"]
-    assert "haste" in reason and "damage" in reason and "top tier" in reason  # (the terms held at 0 until they are read in the game, and the tier that follows the top)
+    assert "haste" in reason and "damage" in reason and "top tier" in reason  # (the terms that follow the client and have been read in the game, and the tier that follows the top)
 
 
 def test_the_amplification_is_a_copy_the_caller_may_change():
@@ -465,9 +465,9 @@ def test_a_document_that_is_not_strict_may_hold_the_rules_and_is_read_by_them():
     rules = Rules(not_strict_with_the_tier_rules())
     assert rules.strict is False
     assert rules_module.top_tier(rules) == 11 and rules_module.amplification(rules) == LIVE_AMPLIFICATION
-    ten = Rules(not_strict_with_the_tier_rules(top=10, haste=5, damage=4))
+    ten = Rules(not_strict_with_the_tier_rules(top=10, haste=7, damage=4))
     assert rules_module.top_tier(ten) == 10
-    assert rules_module.amplification(ten) == {**LIVE_AMPLIFICATION, "tier": 10, "haste": 5, "damage": 4}  # (the haste term of the live document is 0 and its damage term 5; a document may hold others)
+    assert rules_module.amplification(ten) == {**LIVE_AMPLIFICATION, "tier": 10, "haste": 7, "damage": 4}  # (the haste term of the live document is 5 and its damage term 5; a document may hold others)
 
 
 def test_a_strict_document_holds_the_top_tier_and_the_amplification_and_the_loader_names_the_one_it_lacks():
@@ -647,8 +647,8 @@ def test_the_amplification_of_a_document_that_is_not_strict_without_a_top_tier_r
 
 @pytest.mark.parametrize("kind", sorted(DOCUMENTS))
 def test_an_amplification_with_other_terms_that_are_well_formed_is_loaded(kind):
-    value = rules_module.amplification(Rules(DOCUMENTS[kind](haste=5, damage=4, divisor=10, stats=["STR", "STA"])))
-    assert value == {"tier": 11, "divisor": 10, "stats": ["STR", "STA"], "haste": 5, "damage": 4, "plain": LIVE_AMPLIFICATION["plain"]}
+    value = rules_module.amplification(Rules(DOCUMENTS[kind](haste=3, damage=4, divisor=10, stats=["STR", "STA"])))
+    assert value == {"tier": 11, "divisor": 10, "stats": ["STR", "STA"], "haste": 3, "damage": 4, "plain": LIVE_AMPLIFICATION["plain"]}
 
 
 @pytest.mark.parametrize("kind", sorted(DOCUMENTS))

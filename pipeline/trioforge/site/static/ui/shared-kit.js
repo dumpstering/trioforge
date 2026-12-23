@@ -1,6 +1,6 @@
 // A kit that came in a link, shown at the top of the answer area of a trio page, before "Wear this".
 //
-//   createSharedKit({doc, win, announce, words, trio, level, payload, valueView, onView, loadEngine, track, reload, onUpdated}) -> {loading(), loaded(env), failed(text, button)}
+//   createSharedKit({doc, win, announce, words, trio, level, payload, valueView, shareQuery, onView, loadEngine, track, reload, onUpdated}) -> {loading(), loaded(env), failed(text, button)}
 //
 // `payload` is what first.js took out of the address (the text after `#k=`). The panel is made at once, with "A kit shared with you" and a line that says it is a shared kit, and says
 // that it is loading; the section's code drives the rest: `loaded({records, kitvalue, data})` when the item list is in (`records` its Map from a key to a record, `kitvalue` the
@@ -36,9 +36,9 @@ import { createShare } from "./share.js";
 /** What a file is called in a message, and the types it is served with: a script (the evaluator). */
 const SCRIPT_FILE = Object.freeze({ type: /^(?:text|application)\/(?:x-)?(?:java|ecma)script(?:$|[\s;])/i, noun: "The kit evaluator", stalled: "The kit evaluator download stalled" });
 
-const LEAD = "This is a shared kit. Its link lists the items and nothing else; this page works out its value.";
+const LEAD = "This is a shared kit. Its link lists the items and the settings of the page it came from, and nothing else; this page works out its value.";
 /** The same in a remote build (the kit service works the value out, not the page). */
-const LEAD_REMOTE = "This is a shared kit. Its link lists the items and nothing else; TrioForge's server works out its value.";
+const LEAD_REMOTE = "This is a shared kit. Its link lists the items and the settings of the page it came from, and nothing else; TrioForge's server works out its value.";
 const LOADING = "Loading the shared kit…";
 const WORKING = "Working out its value…";
 const UNREADABLE = "This kit link could not be read";
@@ -74,7 +74,7 @@ const BOW = "ranged"; // the one setup a link can name (upgrade-answer.js writes
 /** "pal-mnk-ber" -> "PAL/MNK/BER". */
 const trioWords = (code) => String(code).toUpperCase().split("-").join("/");
 
-export function createSharedKit({ doc, win, announce, words, trio, level, payload, valueView, onView, loadEngine, track, reload, onUpdated }) {
+export function createSharedKit({ doc, win, announce, words, trio, level, payload, valueView, shareQuery, onView, loadEngine, track, reload, onUpdated }) {
   const importModule = loadEngine ?? ((url) => import(url));
   const reloadPage = () => (typeof reload === "function" ? reload() : win.location.reload());
   const el = (tag, attributes = {}, ...children) => {
@@ -104,6 +104,7 @@ export function createSharedKit({ doc, win, announce, words, trio, level, payloa
     win,
     announce: (text) => say(text),
     id: "shared-kit-share",
+    query: shareQuery,
     build: () =>
       kit === null ? null : { kit: { v: 1, trio: kit.trio, race: kit.race, level: kit.level, slots: kit.slots.map((slot) => [slot.slotIndex, slot.pageId, slot.tier]), ...(kit.setup === BOW ? { setup: BOW } : {}) }, left: 0 },
   });

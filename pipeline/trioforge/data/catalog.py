@@ -48,6 +48,12 @@ Everything else keeps ``item_type`` ``null`` and the source ``null``. See :func:
 **Items that cannot be upgraded.** An item whose page says so has the tier rule ``never`` and the reason ``no_upgrade_source`` (``wiki``: the notes of the wiki page; ``eqlegendstools``: the restriction note of the item page of EQ Legends Tools,
 see :mod:`trioforge.data.eqlt_merge`). The hand list ``no_upgrade`` of ``rules/hand-lists.json`` says it of an item whose pages do not, and comes first: its reason is ``hand-list``. See :func:`assign_no_upgrade`.
 
+**Items whose negative stats grow with the tier.** An item whose wiki page carries the template parameter ``Neg`` = ``yes`` has the field ``negatives`` = ``grow`` and ``negatives_source`` = ``wiki`` (it keeps both when EQ Legends Tools overrides its numbers: that site is not asked
+for a marker). The hand list ``negatives_grow`` marks an item whose page does not, and comes first: its reason is ``hand-list``. An item with the marker has the field and its reason, and every other has neither. See :func:`assign_negatives_grow`.
+
+**Items whose class line lost Beastlord and Berserker in a rewrite.** The hand list ``class_restore`` names the items whose wiki class line was rewritten, between the pulls of 2026-12-12 and 2026-12-19, from ``ALL except X`` to the list of the classic classes
+(``scripts/class_restore.py`` finds them): such an item has the classes of its earlier line, unless a tooltip of EQ Legends Tools in this build states its classes, which decide, or the page has been written again with one of the two classes since. See :func:`apply_class_restore`.
+
 **Class and race lists.** A page that says ``Race: NONE`` (or ``Class: NONE``) states an empty list: nobody may wear
 (or use) the item. The list stays empty and the evidence ladder marks the item ``not-for-bis`` with the note
 ``race NONE`` (``class NONE``). A page with no ``Race:`` line is read as all races, as ever, and says nothing. A ``Class:`` or ``Race:`` line with nothing after it also gives an empty list, and the note says ``class left blank`` (``race left blank``), not NONE.
@@ -122,6 +128,7 @@ from trioforge.data.evidence import (
 from trioforge.data.jsonio import JsonFileError, load_strict, render
 from trioforge.data.normalize import (
     ITEM_TYPE_SOURCES,
+    NEGATIVES_SOURCES,
     NO_UPGRADE_SOURCES,
     SLOTS,
     _tier_rule,
@@ -148,16 +155,19 @@ __all__ = [
     "LICENSE",
     "OUTPUT_FILES",
     "SHIELD_NAME",
+    "apply_class_restore",
     "apply_source_overrides",
     "overrides_over_eqlt",
     "check_duplicate_originals",
     "assign_item_types",
+    "assign_negatives_grow",
     "assign_no_upgrade",
     "build_catalog",
     "check_client",
     "check_hand_decisions",
     "check_seen_output",
     "hand_decision_report",
+    "tooltip_classes",
     "load_community_keys",
     "load_seen_keys",
     "main",
@@ -850,6 +860,73 @@ def assign_no_upgrade(items: Sequence[dict[str, Any]], hand: HandLists) -> dict[
     return {"by_source": {source: by_source[source] for source in NO_UPGRADE_SOURCES}, "hand_list_stale": stale}
 
 
+def assign_negatives_grow(items: Sequence[dict[str, Any]], hand: HandLists) -> dict[str, Any]:
+    """Mark every item that the hand list ``negatives_grow`` names (``negatives`` = ``grow``, ``negatives_source`` = ``hand-list``), in place, and say what is there: the hand list comes first, so that an item whose page also carries
+    the marker has the hand list as its reason (what the pages said is read by :func:`trioforge.data.normalize.normalize`, and an item that EQ Legends Tools overrides keeps its wiki page's marker through :mod:`trioforge.data.eqlt_merge`).
+
+    Returns the counts for the summary: ``by_source`` (every marked item of the catalog, by the reason it gives, :data:`~trioforge.data.normalize.NEGATIVES_SOURCES`) and ``hand_list_stale`` (entries whose key is on no page of this
+    pull, or whose name is not the name of the item with that key: a key decides, the name is for the reader).
+    """
+    by_key = {item["key"]: item for item in items}
+    names = {key: title_key(item["name"]) for key, item in by_key.items()}
+    stale = 0
+    for key, entry in hand.negatives_grow.items():
+        item = by_key.get(key)
+        if item is None or names[key] != title_key(entry["name"]):
+            stale += 1
+        if item is not None:
+            item["negatives"], item["negatives_source"] = "grow", "hand-list"
+    by_source = Counter(item["negatives_source"] for item in items if "negatives" in item)
+    return {"by_source": {source: by_source[source] for source in NEGATIVES_SOURCES}, "hand_list_stale": stale}
+
+
+def tooltip_classes(report: Mapping[str, Any] | None) -> frozenset[str]:
+    """The keys of the items whose classes a tooltip of EQ Legends Tools settles in this build: the items the merge overrode (``report["overridden"]``) except those whose tooltip shows no ``Class:`` line, which keep the wiki's classes
+    (``report["left_unknown"]`` lists ``classes`` for them). ``report`` is :func:`trioforge.data.eqlt_merge.merge_eqlegendstools`'s; None (a build with no such fetch) settles none."""
+    if report is None:
+        return frozenset()
+    unknown = {entry["key"] for entry in report["left_unknown"] if "classes" in entry["fields"]}
+    return frozenset(entry["key"] for entry in report["overridden"]) - unknown
+
+
+def apply_class_restore(items: Sequence[dict[str, Any]], hand: HandLists, settled: Iterable[str] = ()) -> dict[str, Any]:
+    """Give each item that the hand list ``class_restore`` names the classes of the entry (the classes its wiki line meant before a rewrite left out Beastlord and Berserker), in place, and say what was done.
+
+    An entry is applied only to an item that has **neither** Beastlord nor Berserker (the signature of the rewrite): a page that the wiki wrote again with one of them is the wiki's word, and the entry steps aside (``edited_since``). An item whose
+    classes a tooltip settles (``settled``: :func:`tooltip_classes`) keeps them: the game's own word outranks both lines (``tooltip``). An entry that gives what the item has changes nothing (``idle``), and an entry whose key is on no page of the
+    pull or whose name is not the item's is ``stale`` and is not applied (a key that now names another item must not give it these classes).
+
+    Returns the counts for the summary: ``entries``, ``restored``, ``gained`` (items that now have Beastlord, and Berserker) and the keys of ``tooltip``, ``idle`` and ``edited_since``, and the number of ``stale`` entries.
+    """
+    by_key = {item["key"]: item for item in items}
+    settled = frozenset(settled)
+    tooltip: list[str] = []
+    idle: list[str] = []
+    edited: list[str] = []
+    gained = {"BST": 0, "BER": 0}
+    restored = stale = 0
+    for key, entry in hand.class_restore.items():
+        item = by_key.get(key)
+        if item is None or title_key(item["name"]) != title_key(entry["name"]):
+            stale += 1
+            continue
+        codes = set(CLASS_CODES) if entry["classes"] == ["ALL"] else set(entry["classes"])
+        wanted = ["ALL"] if codes == set(CLASS_CODES) else [code for code in CLASS_CODES if code in codes]
+        have = item["classes"]
+        if key in settled:
+            tooltip.append(key)
+        elif have == wanted:
+            idle.append(key)
+        elif have == ["ALL"] or {"BST", "BER"} & set(have):
+            edited.append(key)
+        else:
+            item["classes"] = wanted
+            restored += 1
+            for code in gained:
+                gained[code] += code in codes
+    return {"entries": len(hand.class_restore), "restored": restored, "gained": gained, "tooltip": tooltip, "idle": idle, "edited_since": edited, "stale": stale}
+
+
 def _counts(items: Sequence[Mapping[str, Any]], skipped: Counter) -> dict[str, Any]:
     by_level = Counter(item["evidence"]["level"] for item in items)
     wearable = [item for item in items if item["slots"]]
@@ -983,6 +1060,8 @@ def build_catalog(
     over_eqlt = overrides_over_eqlt(items, hand)
     idle_overrides = apply_source_overrides(items, hand)
     no_upgrade = assign_no_upgrade(items, hand)
+    negatives_grow = assign_negatives_grow(items, hand)
+    class_restore = apply_class_restore(items, hand, tooltip_classes(eqlt_report))
 
     context = context_for(
         items,
@@ -1044,6 +1123,8 @@ def build_catalog(
         "item_types": item_types,
         "hand_decisions": hand_decisions,
         "no_upgrade": no_upgrade,
+        "negatives_grow": negatives_grow,
+        "class_restore": class_restore,
         "unmapped_zones": [{"zone": zone, "items": count} for zone, count in unmapped[:MAX_UNMAPPED_ZONES]],
         "unmapped_zone_total": len(unmapped),
         "unknown_era_tags": {tag: report.unknown_eras[tag] for tag in sorted(report.unknown_eras)},
@@ -1154,6 +1235,14 @@ def _print_summary(summary: Mapping[str, Any], out: Path) -> None:
             print(f"  WARNING: {', '.join(found['over_eqlt'])} change the drops of an item that EQ Legends Tools has a page for, which the tools' page is the source of truth for")
     never = summary["no_upgrade"]
     print(f"cannot be upgraded ({sum(never['by_source'].values())}): " + ", ".join(f"{source} {n}" for source, n in never["by_source"].items()) + f"; {never['hand_list_stale']} stale")
+    growing = summary["negatives_grow"]
+    print(f"negatives grow ({sum(growing['by_source'].values())}): " + ", ".join(f"{source} {n}" for source, n in growing["by_source"].items()) + f"; {growing['hand_list_stale']} stale")
+    restore = summary["class_restore"]
+    gained = restore["gained"]
+    print(
+        f"class restore ({restore['entries']} entries): {restore['restored']} restored (Beastlord {gained['BST']}, Berserker {gained['BER']}), {len(restore['tooltip'])} by a tooltip, "
+        f"{len(restore['idle'])} idle, {len(restore['edited_since'])} edited since, {restore['stale']} stale"
+    )
     if counts["skipped"]:
         print("skipped pages: " + ", ".join(f"{reason} {n}" for reason, n in counts["skipped"].items()))
     print("hidden because: " + ", ".join(f"{code} {n}" for code, n in counts["hidden_by_reason"].items()))

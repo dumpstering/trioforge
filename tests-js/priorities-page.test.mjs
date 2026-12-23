@@ -1217,7 +1217,7 @@ describe("the preset Resists first", () => {
 });
 
 
-// ---- part E: the code of the weights that does not come (E10), the view that never settles (E11), a release of the data met by the rates and by Get these first (E12), one message (E14) -------------
+// ---- part E: the code of the weights that does not come (E10), the view that never settles (E11), a release of the data met by the rates and by Shared by the builds (E12), one message (E14) -------------
 
 describe("part E: the code of the weights cannot be had", () => {
   const NOT_LOADED_WEIGHTS = "Couldn't load the weights. Reload the page to try again.";
@@ -1323,7 +1323,7 @@ describe("part E: the view of the address that does not settle (E11)", () => {
   });
 });
 
-describe("part E: a release of the data met by the rates and by Get these first (E12)", () => {
+describe("part E: a release of the data met by the rates and by Shared by the builds (E12)", () => {
   const RELEASED = "data-2099-01-01";
 
   it("E12: the rates of a view whose shard is of a newer release say the data was updated, with a Reload, and not that they could not be worked out", async () => {
@@ -1333,7 +1333,7 @@ describe("part E: a release of the data met by the rates and by Get these first 
     expect([...$$("#status button")].map((button) => button.textContent)).toEqual(["Reload"]);
   });
 
-  it("E12: the section Get these first, opened on a page whose shard is of a newer release, says the data was updated, with a Reload", async () => {
+  it("E12: the section Shared by the builds, opened on a page whose shard is of a newer release, says the data was updated, with a Reload", async () => {
     const t = open({ shardRelease: RELEASED });
     await t.app.whenIdle();
     const box = $("#common");

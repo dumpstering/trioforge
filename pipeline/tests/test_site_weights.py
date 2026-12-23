@@ -152,7 +152,7 @@ def test_the_weights_code_is_a_chunk_of_its_own_that_the_page_script_loads_only_
 def test_the_first_load_does_not_grow_by_the_weights_code(site):
     out, summary = site
     text = read(out, PAGES["trio"])
-    scripts = re.findall(r'(?:src|href)="(/assets/[^"]+)"', text)
+    scripts = re.findall(r'(?:src|href)="(/assets/[^"]+)"', build._LAZY_PICTURE.sub("", text))  # (a picture that an img loads late, the pair of ogres in the footer, is no part of the first load)
     assert sorted(Path(s).name.split("-")[0] for s in scripts) == ["app", "boot", "site"]  # the page names the stylesheet and the two scripts, as before
     assert summary.sizes["first_load_js"] <= build.LIMITS["first_load_js"] and summary.sizes["first_load_js_gzip"] <= build.LIMITS["first_load_js_gzip"]
     assert summary.sizes["trio_html"] <= build.LIMITS["trio_html"]
@@ -239,7 +239,7 @@ def test_the_trio_page_of_the_real_results_stays_under_its_limit_with_the_weight
     summary = build.build(results=folder, out=out, noindex=True)
     pages = sorted((out / "trio").glob("*/index.html"))
     assert pages, "the build wrote no trio page"
-    assert max(p.stat().st_size for p in pages) == summary.sizes["trio_html"] <= build.LIMITS["trio_html"] == 76 * 1024
+    assert max(p.stat().st_size for p in pages) == summary.sizes["trio_html"] <= build.LIMITS["trio_html"] == 82 * 1024
     assert len(list((out / "assets").glob("weights-*.js"))) == 1
     assert summary.sizes["first_load_js"] <= build.LIMITS["first_load_js"] and summary.sizes["first_load_js_gzip"] <= build.LIMITS["first_load_js_gzip"]
     assert summary.sizes["lazy_chunk_js"] <= build.LIMITS["lazy_chunk_js"] and summary.sizes["lazy_chunk_js_gzip"] <= build.LIMITS["lazy_chunk_js_gzip"]

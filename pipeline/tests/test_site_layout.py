@@ -56,7 +56,8 @@ def test_every_trio_page_says_once_what_the_developer_and_the_model_markers_mean
         assert key.parent is answer, "the key is in the answer's section, under its heading and above the kit table, so that it is read before the first row"
         order = [n.get("id") for n in answer.iter() if n.get("id") in ("wear-h", "seal-key", "kit", "kit-rules")]
         assert order == ["wear-h", "seal-key", "kit", "kit-rules"], slug
-        assert "All the seals" in key.text() and key.find("a").get("href") == "/rules/#seals-h"
+        assert "All the seals" in key.text() and next(a for a in key.find_all("a") if a.text() == "All the seals").get("href") == "/rules/#seals-h"
+        assert key.find("a").text() == "Seals" and key.find("a").get("href") == "/glossary/#seal"  # (the word Seals leads to the glossary)
     # a page of another kind has no such line (the element is looked for by its id: the text of a node never holds one)
     for name in ("index.html", "about/index.html", "rules/index.html", "sources/index.html", "changelog/index.html"):
         other = page(five.out, name)
@@ -118,11 +119,12 @@ def test_the_assumptions_are_one_folded_details_element_whose_summary_says_the_c
 def test_the_home_page_has_one_picture_the_archway_in_the_first_words_and_none_of_the_other_two(site):  # noqa: F811
     out, _ = site
     html = page(out, PAGES["home"])
-    figures = html.find_all("figure", cls="shot")
+    figures = [f for f in html.find_all("figure", cls="shot") if "shot-yule-hero" not in f.classes]  # (the festive picture, where the site has one, is the festive art's)
     assert [[c for c in f.classes if c.startswith("shot-")] for f in figures] == [["shot-hero-trio"]]
     main = html.find("main")
     intro = figures[0].parent
-    assert intro.tag == "div" and intro.get("class") == "intro" and [c.get("class") for c in intro.children if not isinstance(c, str)] == ["lead", "shot shot-hero-trio"], "the words, then the picture: beside them on a wide window, under them on a phone"
+    assert intro.tag == "div" and (intro.get("class") or "").replace(" has-yule-hero", "") == "intro", "the words, then the picture: beside them on a wide window, under them on a phone"
+    assert [c.get("class") for c in intro.children if not isinstance(c, str) and "shot-yule-hero" not in c.classes] == ["lead", "shot shot-hero-trio"]
     assert not main.find_all("span", cls="art-plains") and not main.find_all("span", cls="art-dragon")
     assert not main.find_all("figcaption"), "the picture has no caption: a caption would say Pick three a fourth time"
     assert figures[0].get("aria-hidden") == "true", "a frame with nothing to read in it is hidden from assistive technology, as its picture is"
@@ -165,8 +167,8 @@ def test_the_footer_has_one_row_of_three_links_with_no_separator_when_the_report
     for name in [*PAGES.values(), NOT_FOUND]:
         footer, row = foot_row(out, name)
         items = row.find_all("li")
-        assert [i.text() for i in items] == ["Report a problem with this page", "About", "Changelog"], name
-        assert items[0].find("a").get("id") == "report-link" and [i.find("a").get("href") for i in items[1:]] == ["/about/", "/changelog/"], name
+        assert [i.text() for i in items] == ["Report a problem with this page", "About", "Changelog", "Glossary"], name  # (the row has the glossary since it is a page of the site)
+        assert items[0].find("a").get("id") == "report-link" and [i.find("a").get("href") for i in items[1:]] == ["/about/", "/changelog/", "/glossary/"], name
         assert not re.search(r"[·|•]", row.text()) and "&middot;" not in (out / name).read_text(encoding="utf-8").split('class="foot-links"', 1)[1].split("</ul>", 1)[0], name
         assert "Reports open when the project is public" not in footer.text(), name
 
@@ -175,10 +177,30 @@ def test_the_footer_row_is_clean_when_the_report_link_is_absent_and_has_the_note
     for name in [*PAGES.values(), NOT_FOUND]:
         footer, row = foot_row(site_closed, name)
         items = row.find_all("li")
-        assert [i.text() for i in items] == [build.REPORTS_NOT_OPEN, "About", "Changelog"], name
-        assert not items[0].find_all("a") and [i.find("a").get("href") for i in items[1:]] == ["/about/", "/changelog/"], name
+        assert [i.text() for i in items] == [build.REPORTS_NOT_OPEN, "About", "Changelog", "Glossary"], name
+        assert not items[0].find_all("a") and [i.find("a").get("href") for i in items[1:]] == ["/about/", "/changelog/", "/glossary/"], name
         assert not re.search(r"[·|•]", row.text()), name
         assert all(i.text() and not re.fullmatch(r"[s·|•/-]+", i.text()) for i in items), name  # never an item that is only a separator
+
+
+def test_the_status_line_of_the_picker_is_kept_at_the_bottom_of_a_phone_only_when_it_holds_the_link_and_has_a_background_there():
+    """Words that said "Pick 2 more classes." were kept at the bottom of the window as well, with no background, over the chips; the link is kept there, solid, and the window keeps room for it."""
+    css = re.sub(r"/\*.*?\*/", "", (STATIC / "site.css").read_text(encoding="utf-8"), flags=re.DOTALL)
+    phone = css[css.index("@media (max-width: 37.5rem)") :]
+    assert not re.search(r"#picker-status\s*\{[^}]*position:\s*sticky", phone), "the status line is not kept at the bottom whatever it holds"
+    sticky = re.search(r"#picker-status\.has-link\s*\{([^}]*)\}", phone)
+    assert sticky and "position: sticky" in sticky.group(1) and "bottom:" in sticky.group(1) and "safe-area-inset-bottom" in sticky.group(1)
+    link = re.search(r"#picker-status a\s*\{([^}]*)\}", phone)
+    assert link and "background: var(--accent-fill)" in link.group(1) and "box-shadow" in link.group(1)
+    padding = re.search(r"html:has\(#picker-status\.has-link\)\s*\{([^}]*scroll-padding-bottom:\s*([\d.]+)rem[^}]*)\}", phone)
+    assert padding and float(padding.group(2)) >= 8, "a chip that takes the focus is scrolled to a place above the link that is kept at the bottom, which is up to four lines of words tall at the largest text size"
+
+
+def test_the_grid_of_the_entry_cards_has_no_column_wider_than_the_window_whatever_the_size_of_the_text():
+    """15 rem is 360 px at the largest text size of a browser, 24 px to the rem, and the column of a 360 px phone is 328 px: a column that is at most the whole width never makes the page scroll sideways."""
+    css = re.sub(r"/\*.*?\*/", "", (STATIC / "site.css").read_text(encoding="utf-8"), flags=re.DOTALL)
+    grid = re.search(r"\.entry-cards\s*\{([^}]*)\}", css).group(1)
+    assert "grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr))" in grid
 
 
 def test_the_footer_links_are_a_flex_row_whose_links_are_flex_lines_so_that_the_report_link_keeps_its_picture_beside_its_words():

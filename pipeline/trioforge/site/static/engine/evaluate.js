@@ -5,10 +5,10 @@
 //
 //   profile      what `assembleProfile` gives, Profile.to_dict(): the fields the evaluator reads are `level`, `naked`, `weights`, `pools`,
 //                `buff_totals`, `haste_cap`, `softcap`, `cs_pct`, `pe_pct`, `defense_cap`, `monk`, `iksar_ac`, `placement`, `caps`, `bands` and
-//                `dw_factor` and `ranged_factor` (the latter optional: a profile written without it has 1), and `arrow_dmg` and `quiver_cut` (optional: a profile written without them has 0, which is every profile of the frozen
-//                level-50 world: a bow's shot then counts neither an arrow nor a quiver); the others are not looked at.
+//                `dw_factor` and `ranged_factor` (the latter optional: a profile written without it has 1), and `arrow_dmg`, `arrow_tiers` and `quiver_cut` (optional: a profile written without them has 0, which is every profile of the frozen
+//                level-50 world: a bow's shot then counts neither an arrow nor a quiver; `arrow_tiers` is the arrow's damage at +0, +1 and so on, of which the entry for the tier of the bow counts); the others are not looked at.
 //   kit          a list of the 22 places of SLOT_INSTANCES, each null or an item as `atTier` gives it (the fields read are `key`, `stats`, `sv`,
-//                `haste`, `weight10`, `weapon` and `is_shield`; `stats` and `sv` hold whole numbers).
+//                `haste`, `weight10`, `weapon` and `is_shield`, and `tier`, optional, 0 if it is left out: the arrow of a bow's shot is that of the bow's tier; `stats` and `sv` hold whole numbers).
 //   buffsChosen  null (or undefined): the buffs of the profile, the always-on ones. Else the ids of the optional buffs that are on, which
 //                needs `options.buffset`: the totals are then those of the always-on buffs of the set plus the chosen ones, which take the place
 //                of `profile.buff_totals` (formulas.evaluate takes totals in that place, `BuffSet.totals(chosen)`). An id twice counts once,
@@ -384,6 +384,8 @@ function compileProfile(raw) {
   // `quiver_cut` of formulas.py); a profile written without them has 0
   const arrowDmg = own(raw, "arrow_dmg") === undefined ? ZERO : nonNegative(own(raw, "arrow_dmg"), "profile.arrow_dmg");
   const quiverCut = own(raw, "quiver_cut") === undefined ? ZERO : nonNegative(own(raw, "quiver_cut"), "profile.quiver_cut");
+  // the arrow's damage at every tier (`arrow_tiers` of formulas.py), of which the entry for the bow's tier counts instead of `arrow_dmg`; a profile written without it has none
+  const arrowTiers = Object.freeze([].concat(own(raw, "arrow_tiers") ?? []).map((value) => nonNegative(value, "profile.arrow_tiers"))); // (a list; a number alone is a table of one entry)
   if (quiverCut.compare(ONE) >= 0) throw new EvaluateError("profile.quiver_cut, the part of the delay the quiver cuts, must be under 1");
   // the flat haste of Unbound Alacrity (10 with a Monk in the trio); a profile written without it has none
   const hasteBonus = own(raw, "haste_bonus") === undefined ? ZERO : nonNegative(own(raw, "haste_bonus"), "profile.haste_bonus");
@@ -460,6 +462,7 @@ function compileProfile(raw) {
     dwFactor,
     rangedFactor,
     arrowDmg,
+    arrowTiers,
     quiverCut,
     swing,
     agiShare,
@@ -764,7 +767,10 @@ export const RANGED_SKILL = /^(archery$|throwing)/i;
 /** The timer of a swing is never under 0.7 seconds, 7 tenths, the unit of a delay (`_SWING_FLOOR` of formulas.py). */
 export const SWING_FLOOR = q(7n);
 
-function weaponIndex(weapon, hand, setup, haste, dwFactor, rangedFactor, level, arrowDmg = ZERO, quiverCut = ZERO, swing = ONE) {
+/** The damage of the arrow for a bow at `tier`: the entry of the table for the tier (the last one for a tier past it), or the one `arrowDmg` where the profile has no table (`arrow_at_tier` of archery.py). */
+export const arrowAtTier = (arrowDmg, arrowTiers, tier) => (arrowTiers.length ? arrowTiers[Math.min(tier, arrowTiers.length - 1)] : arrowDmg);
+
+function weaponIndex(weapon, hand, setup, haste, dwFactor, rangedFactor, level, arrowDmg = ZERO, quiverCut = ZERO, swing = ONE, arrowTiers = [], tier) {
   if (setup === null || setup === "stick" || !(weapon.dmg > 0) || !(weapon.delay > 0)) return ZERO;
   let allowed;
   if (setup === "ranged") allowed = hand === RANGE && isBowWeapon(weapon); // the hands of the bow setup score nothing
@@ -775,7 +781,7 @@ function weaponIndex(weapon, hand, setup, haste, dwFactor, rangedFactor, level, 
   if (!allowed || (hand !== RANGE && RANGED_SKILL.test(weapon.skill ?? ""))) return ZERO; // (the builder refuses such a weapon a hand)
   const speed = ONE.add(haste.div(HUNDRED));
   if (hand === SECONDARY) return new Rational(BigInt(weapon.dmg), BigInt(weapon.delay)).mul(speed).mul(dwFactor);
-  if (hand === RANGE) return whole(weapon.dmg).add(arrowDmg).div(larger(whole(weapon.delay).mul(ONE.sub(quiverCut)).div(speed.mul(swing)), SWING_FLOOR)).mul(rangedFactor); // a bow's shot: its damage and the arrow's per delay, over one minus the quiver's cut of the delay; no bonus, which is a main hand's
+  if (hand === RANGE) return whole(weapon.dmg).add(arrowAtTier(arrowDmg, arrowTiers, tier)).div(larger(whole(weapon.delay).mul(ONE.sub(quiverCut)).div(speed.mul(swing)), SWING_FLOOR)).mul(rangedFactor); // a bow's shot: its damage and the arrow's per delay, over one minus the quiver's cut of the delay; no bonus, which is a main hand's
   const bonus = weapon.bonus !== null && weapon.bonus !== 0 ? whole(weapon.bonus) : fallbackBonus(weapon.two_handed, whole(weapon.delay), whole(weapon.dmg), level);
   return whole(weapon.dmg).add(bonus).div(weapon.delay).mul(speed);
 }
@@ -936,7 +942,7 @@ export function evaluate(profile, kit, buffsChosen, options) {
   for (const hand of WEAPON_PLACES) {
     const item = kit[hand];
     if (item !== null && item.weapon !== null) {
-      let index = weaponIndex(item.weapon, hand, setup, hasteAssumed, p.dwFactor, p.rangedFactor, p.level, p.arrowDmg, p.quiverCut, p.swing);
+      let index = weaponIndex(item.weapon, hand, setup, hasteAssumed, p.dwFactor, p.rangedFactor, p.level, p.arrowDmg, p.quiverCut, p.swing, p.arrowTiers, item.tier ?? 0);
       if (hand !== RANGE) index = index.mul(p.swing); // (the stance's factor: after the haste, on the hands that swing; a bow's timer takes it itself, before the quiver's cut and the floor)
       weaponPart = weaponPart.add(w.DMG.mul(index));
       if (index.sign() !== 0) swinging[hand] = item;

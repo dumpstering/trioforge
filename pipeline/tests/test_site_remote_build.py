@@ -114,12 +114,12 @@ def test_the_about_page_says_what_is_sent_to_the_server_in_a_remote_build_and_wh
     assert "agree to load the optimizer" not in remote
     assert "After you agree to send your items and counts to the server" in remote
     # what the page keeps in the browser is said in the same words as the default build's, but for the last sentence: the flag of the question is in session storage, for the browser session
-    for words in ("session storage", "for the browser session", "five things"):
+    for words in ("session storage", "for the browser session", "nine things"):
         assert words in " ".join(remote.lower().split()), words
     # "None of it is sent anywhere by the site" is not true of a build that asks a server: it says when the items and counts go
     assert "None of it is sent anywhere by the site" not in remote
     assert "It is sent only when you ask for a calculation: the items and counts then go to TrioForge's server and are not stored there." in " ".join(remote.split())
-    assert "None of it is sent anywhere by the site." in " ".join(default.split())
+    assert "None of it is sent anywhere by the site, except the request for the file of your trio that is said above." in " ".join(default.split())  # (a zone page asks this site for the file of a kept trio, which names it)
     assert PRIVACY not in default
     assert "sends no information about you anywhere" in default
     assert "After you agree to load the optimizer" in default
