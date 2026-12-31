@@ -153,7 +153,8 @@ describe("what the open section shows", () => {
   });
 
   it("writes names as text, never as markup (an item called <b>x</b> is a name, not an element)", async () => {
-    const { app } = mount();
+    const host = EXALT.roles.tank.plan[0].h;
+    const { app } = mount({ behaviour: { "/data/pal-mnk-ber/exalt.json": { json: { ...EXALT, names: { ...EXALT.names, [host]: "<b>x</b>" } } } } }); // (the invented item of that name is no host any more: a range item carries no proc)
     await open(app);
     expect($("#exalt-body b")).toBeNull();
     expect($("#exalt-plan-table").textContent).toContain("<b>x</b>");
@@ -225,8 +226,8 @@ describe("the plan follows the kit", () => {
     ]),
   );
   const infos = (key) => (records.has(key) ? itemInfo(records.get(key), ITEMS.defaults) : (donors.get(key) ?? null));
-  const matched = (role, kit, tier) =>
-    planKit({ options: EXALT.roles[role], kit, items: infos, effects: new Map(EFFECTS.effects.map((row) => [row.id, row])), mass: EFFECTS.mass, classes: EXALT.classes, tier });
+  const matched = (role, kit, tier, setup) =>
+    planKit({ options: EXALT.roles[role], kit, items: infos, effects: new Map(EFFECTS.effects.map((row) => [row.id, row])), mass: EFFECTS.mass, classes: EXALT.classes, tier, setup });
 
   it("makes the plan again for another tier (the kit of the shard at that tier), reads the item list once, and leaves the lists alone", async () => {
     const { app, calls } = mount();
@@ -240,7 +241,7 @@ describe("the plan follows the kit", () => {
     const shard = read(resolve(CONTRACT, "data/strict-own.json"));
     const row = shard.rows.find((r) => r[0] === "OGR" && r[1] === "tank" && r[2] === 0 && r[3] === app.shown.scenario.setup);
     const kit = shard.kits[row[4]].map((index, place) => (index < 0 ? null : { place: PLACES[place], key: shard.items[index][0] })).filter(Boolean);
-    const want = matched("tank", kit, 0);
+    const want = matched("tank", kit, 0, app.shown.scenario.setup);
     expect(planNames()).toEqual(want.rows.map((r) => names.get(r.e)));
     expect(want.rows).toEqual([]); // (nothing opens at +0)
     expect($("#exalt-noroom").textContent).toContain("below the tier its socket opens at");
@@ -261,13 +262,13 @@ describe("the plan follows the kit", () => {
     const unique = [...new Set(keys)];
     const kit = Array.from({ length: 22 }, () => null);
     unique.forEach((key, index) => (kit[index === 0 ? 0 : PLACES.indexOf(EXALT.roles.tank.plan.find((row) => row.h === key).p)] = { key, name: `Mine ${index}`, tier: index % 2 === 0 ? 4 : 1 }));
-    app.setEquipKit({ kit, record: (key) => records.get(key) ?? null, defaults: ITEMS.defaults });
+    app.setEquipKit({ kit, record: (key) => records.get(key) ?? null, defaults: ITEMS.defaults, setup: app.displayed.setup });
     await flush(app);
     expect($(".exalt-source").hidden).toBe(false);
     $('input[name="exalt-source"][value="equip"]').click();
     await flush(app);
     await vi.waitFor(() => expect($("#exalt-plan-lead").textContent).toContain("Equip now"));
-    const want = matched("tank", kit.map((it, i) => (it ? { place: PLACES[i], key: it.key, tier: it.tier } : null)).filter(Boolean), 0);
+    const want = matched("tank", kit.map((it, i) => (it ? { place: PLACES[i], key: it.key, tier: it.tier } : null)).filter(Boolean), 0, app.displayed.setup);
     expect(planNames()).toEqual(want.rows.map((r) => names.get(r.e)));
     expect(want.rows.length).toBeGreaterThan(0);
     const lowKeys = new Set(kit.filter((it) => it && it.tier === 1).map((it) => it.key));
@@ -502,7 +503,7 @@ describe("names and links", () => {
   const equipKit = (entries, record) => {
     const kit = Array.from({ length: 22 }, () => null);
     entries.forEach((entry, index) => (kit[index] = entry));
-    return { kit, record, defaults: ITEMS.defaults };
+    return { kit, record, defaults: ITEMS.defaults, setup: "dw" };
   };
 
   it("links the host names of a kit that has pages, and not an item of Equip now that has none", async () => {

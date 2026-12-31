@@ -20,6 +20,7 @@ from trioforge.data.jsonio import JsonFileError, load_strict
 __all__ = [
     "ChangelogBlock",
     "Manifest",
+    "News",
     "PRIVATE_LABEL",
     "RacePageRef",
     "Racial",
@@ -29,6 +30,7 @@ __all__ = [
     "SEALS",
     "SEALS_TO_EXPLAIN",
     "eqlt_item_url",
+    "latest_news",
     "load_changelog",
     "load_manifest",
     "load_racials",
@@ -459,6 +461,38 @@ def repository_links(blocks: tuple[ChangelogBlock, ...], owner: str | None, repo
     return tuple(
         ChangelogBlock(block.kind, tuple(one(s) for s in block.segments), tuple(tuple(one(s) for s in item) for item in block.items)) for block in blocks
     )
+
+
+@dataclass(frozen=True)
+class News:
+    """What the home page shows of the changelog: the newest heading, its first bullets, and how many more the heading has."""
+
+    heading: tuple[Segment, ...]
+    bullets: tuple[tuple[Segment, ...], ...]
+    more: int
+
+
+#: the bullets of the newest heading that the home page shows
+NEWS_BULLETS = 3
+
+
+def latest_news(blocks: tuple[ChangelogBlock, ...] | None, count: int = NEWS_BULLETS) -> News | None:
+    """The newest heading of the changelog (its first ``##``) and the first ``count`` of its bullets, in the order they are written, or None when the changelog has no heading with a bullet under it (or none at all). A
+    paragraph or a ``###`` heading under the newest heading is left out; the bullets are the ones of every list under it until the next ``##``."""
+    if not blocks:
+        return None
+    start = next((at for at, block in enumerate(blocks) if block.kind == "h2"), None)
+    if start is None:
+        return None
+    bullets: list[tuple[Segment, ...]] = []
+    for block in blocks[start + 1 :]:
+        if block.kind == "h2":
+            break
+        if block.kind == "ul":
+            bullets.extend(block.items)
+    if not bullets:
+        return None
+    return News(blocks[start].segments, tuple(bullets[:count]), max(0, len(bullets) - count))
 
 
 def load_changelog(path: str | Path) -> tuple[ChangelogBlock, ...] | None:

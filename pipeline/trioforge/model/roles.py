@@ -38,7 +38,8 @@ Melee template with the factors of the rule ``roles.ranged_template`` on some of
 the keys the evaluator reads:
 
 * ``SV`` becomes the five schools, ``SV_FIRE`` ... ``SV_DISEASE`` (Corruption is never scored).
-* The regen weights are ``10 ticks a minute x regen.value_minutes x`` the weight of the resource they return (HP, MANA, END).
+* The regen weights are ``10 ticks a minute x`` the window of the resource ``x`` the weight of the resource they return (HP, MANA, END). The windows are the rule ``regen.value_minutes``: a number of minutes for each
+  resource (:func:`regen_windows`; hit points and endurance one minute, mana three), or one number for the three in a document that holds one.
 * **Only reachable currencies are weighted.** A trio with no class that has a mana pool has no mana to gain, so its
   ``MANA`` and ``MANAREG`` weights are 0. (``mana_reachable`` says so explicitly; the default looks at
   ``mana.stat_by_class``.)
@@ -66,9 +67,10 @@ it is exact arithmetic on the decimals the weights are written as, rounded once 
 2. **Derived weights follow.** DMG is the role's own DMG times (ATK in effect / the role's own ATK): the rule
    ``weapons.damage_weight`` (450) times the ATK weight and the weapon factor of the build (0 for a build that scores no
    weapon damage). The regen weights are ``TICKS_PER_MINUTE x T x`` the weight in effect of the resource they return (HP,
-   MANA, END); when ``regen_T`` is None, or equal to the T the role's weights were made with (to one part in
-   :data:`REGEN_T_MATCH`, which is float noise), the role's own regen weights are kept to the last digit and only follow
-   the resource weight in effect, so that nothing moves unless something was asked.
+   MANA, END), where ``regen_T`` is one number that replaces the window of all three resources; when ``regen_T`` is None, or equal to the window the role's weight of
+   that resource was made with (to one part in :data:`REGEN_T_MATCH`, which is float noise), the role's own regen weight is kept to the last digit and only follows
+   the resource weight in effect, so that nothing moves unless something was asked (the windows of the resources differ: a ``regen_T`` of one minute is the role's own for hit points
+   and endurance and replaces the window of mana).
 3. **The sliders come last.** A slider multiplies every weight of its group, derived ones included, whatever is
    behind it: a custom ATK of 3 under ATK+HASTE x2 is an ATK of 6 and a DMG of 600 x 6 for a Tank. The MANA slider
    scales MANA only, and the regen slider scales the regen weights only, as in the robustness variants.
@@ -100,6 +102,7 @@ __all__ = [
     "MELEE_CLASSES",
     "MULTIPLIERS",
     "PET_CLASSES",
+    "REGEN_RESOURCES",
     "REGEN_SOURCES",
     "REGEN_T_MATCH",
     "REGEN_T_MAX",
@@ -112,6 +115,7 @@ __all__ = [
     "WEIGHT_GROUPS",
     "check_trio",
     "opening_role",
+    "regen_windows",
     "roles_for",
     "weapon_factor",
     "weights_for",
@@ -155,6 +159,7 @@ REGEN_T_MATCH = Fraction(1, 10**12)
 DERIVED_KEYS = ("DMG", "HPREG", "MANAREG", "ENDREG")
 DAMAGE_FOLLOWS = "ATK"
 REGEN_SOURCES = {"HPREG": "HP", "MANAREG": "MANA", "ENDREG": "END"}  # a regen weight and the resource it returns
+REGEN_RESOURCES = tuple(REGEN_SOURCES.values())  # the resources that have a window of their own in the rule ``regen.value_minutes`` (``trioforge.rules.REGEN_RESOURCES``, which a test ties to this)
 MANA_KEYS = ("MANA", "MANAREG")  # the weights that are 0 for a trio with no mana pool
 _GROUP_OF = {key: group for group, keys in WEIGHT_GROUPS.items() for key in keys}
 _ZERO, _ONE = Fraction(0), Fraction(1)
@@ -227,6 +232,18 @@ def _number(name: str, value: Any) -> Fraction:
     return fr(value)
 
 
+def regen_windows(rules: Any) -> dict[str, Fraction]:
+    """The window, in minutes, over which a point of regeneration of each resource is valued: ``{"HP": ..., "MANA": ..., "END": ...}`` from the rule ``regen.value_minutes``, which holds a number of minutes for each of
+    the three (the live document: hit points and endurance one minute, mana three: a caster's mana regeneration matters over a whole fight) or one number for all three (the frozen level-50 world's three minutes).
+    ``ValueError`` for a value that is neither (the loader refuses one already)."""
+    value = rules.get("regen.value_minutes")
+    if isinstance(value, Mapping):
+        if set(value) != set(REGEN_RESOURCES):
+            raise ValueError(f"regen.value_minutes must give a window for each of {', '.join(REGEN_RESOURCES)} and no other, not {sorted(map(str, value))}")
+        return {resource: _number(f"regen.value_minutes.{resource}", value[resource]) for resource in REGEN_RESOURCES}
+    return dict.fromkeys(REGEN_RESOURCES, _number("regen.value_minutes", value))
+
+
 def _template(templates: Any, name: str) -> dict[str, Fraction]:
     if not isinstance(templates, Mapping) or not isinstance(templates.get(name), Mapping):
         raise ValueError(f"roles.templates has no {name!r} template")
@@ -269,7 +286,7 @@ def weights_for(
         raise ValueError(f"role {role!r} is not offered to {' '.join(codes)}; its roles are {', '.join(offered)}")
     row = _ranged_template(rules) if role == "ranged" else _template(rules.get("roles.templates"), role)
 
-    minutes = _number("regen.value_minutes", rules.get("regen.value_minutes"))
+    windows = regen_windows(rules)
     damage = rules.get("weapons.damage_weight")
     if damage is not None:
         damage = _number("weapons.damage_weight", damage)
@@ -282,10 +299,8 @@ def weights_for(
         weights["MANA"] = Fraction(0)
     for school in SCHOOLS:
         weights[f"SV_{school}"] = row["SV"]
-    per_point = TICKS_PER_MINUTE * minutes
-    weights["HPREG"] = per_point * weights["HP"]
-    weights["MANAREG"] = per_point * weights["MANA"]
-    weights["ENDREG"] = per_point * weights["END"]
+    for regen, resource in REGEN_SOURCES.items():
+        weights[regen] = TICKS_PER_MINUTE * windows[resource] * weights[resource]
     if damage is not None:
         # the rule is per unit of ATK weight: the build is worth the rule times its own ATK times its weapon factor (0: no weapon damage)
         weights["DMG"] = damage * row["ATK"] * weapon_factor(rules, role)
@@ -318,7 +333,7 @@ def weights_override(
     ``base_weights`` are the role's weights (:func:`weights_for`, or a profile's ``weights``). ``multipliers`` maps a
     group of :data:`WEIGHT_GROUPS` to one of :data:`MULTIPLIERS` (a group left out is x1). ``custom`` maps a name of
     :data:`CUSTOM_KEYS` or ``SV`` (all five schools) to a weight from 0 to :data:`CUSTOM_MAX`. ``regen_T`` is the regen
-    window in minutes, from 0 to :data:`REGEN_T_MAX`, or None for the role's own. ``mana_reachable`` says whether the
+    window in minutes, from 0 to :data:`REGEN_T_MAX`, which replaces the window of all three resources, or None for the role's own windows. ``mana_reachable`` says whether the
     trio has a mana pool; None reads it from the base (``weights_for`` gives a trio with no mana pool a MANA of 0).
 
     The result is a new dict of floats with the keys of the base (and the custom weights the base lacks, sorted after

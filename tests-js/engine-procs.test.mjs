@@ -30,6 +30,18 @@ describe("the table of procs of a bundle", () => {
   });
 });
 
+describe("an item that cannot be upgraded", () => {
+  const block = { socket_tier: 4, effects: [["e0", "Zero", "5/2"]], donors: [["e0", "w1", ["PRIMARY"], ["WAR"], 0, 0]] };
+  const hosting = (changes) => Object.freeze({ key: "w2", slots: Object.freeze(["PRIMARY"]), classes: Object.freeze(["WAR"]), tier: 11, ...changes });
+
+  it("hosts no proc at any tier of the kit and counts its own alone, as Python's table does", () => {
+    const table = readProcs(block, ["WAR", "SHM", "ENC"]);
+    expect(table.every(hosting({}), "PRIMARY").map((entry) => entry.mode)).toEqual(["h"]); // (a plain item at +11 hosts the proc of the donor)
+    expect(table.every(hosting({ key: "w3", no_upgrade: true }), "PRIMARY")).toEqual([]);
+    expect(table.sources(hosting({ key: "w4", no_upgrade: true }), "PRIMARY", "e0")).toEqual([]);
+  });
+});
+
 describe("a block of procs that is not the shape the exporter writes (F14)", () => {
   const TRIO = ["WAR", "SHM", "ENC"];
   const good = () => ({ socket_tier: 4, effects: [["e0", "Zero", "5/2"]], donors: [["e0", "w1", ["PRIMARY"], ["WAR"], 0, 0]] });

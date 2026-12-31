@@ -19,16 +19,17 @@ import zlib
 from pathlib import Path
 from types import SimpleNamespace
 
+import frozen
 import pytest
 from release_helpers import SLUG, edit, load, save
 from test_privacy_helpers import commit, gitenv, make_repo, privacy_files, tell_line, write, write_key_file  # noqa: F401 (gitenv is a fixture)
 from test_privacy_helpers import git as run_git
 from test_release_assemble import make_junction
-from test_site_build import need_node
+from test_site_build import need_node, run_build
 
 from trioforge.precompute import assemble, release
 from trioforge.precompute.assemble import ReleaseRefused
-from trioforge.site import build
+from trioforge.site import build, reverse
 
 REPO = Path(__file__).resolve().parents[2]
 RESULTS = REPO / "fixtures" / "site" / "results"
@@ -392,19 +393,47 @@ def evidence_of(count: int, level: str = "wiki") -> dict[str, str]:
 
 
 def test_the_full_grid_with_2500_item_pages_is_counted_exactly_and_is_within_the_budget():
+    """The trios, the item pages and the fixed files are counted exactly. The zone pages and the file of the kits of each item are not known before the build reads the catalog and the kits, so the count allows for them at
+    their most: ``build.ZONE_PAGES_MOST`` zone pages and one file of kits for each item page (the real site has about 160 zones and a file for the items that some kit names)."""
     facts = facts_of_the_grid()
+    pages = sorted(evidence_of(2500))
     count = release.check_file_count(facts, evidence_of(2500), assets=ASSETS)
     names = build.site_files(
-        [build.TrioFiles(f.slug, f.roles, f.tiers, f.levels) for f in facts], assets=ASSETS, item_pages=sorted(evidence_of(2500)), noindex=False
+        [build.TrioFiles(f.slug, f.roles, f.tiers, f.levels) for f in facts], assets=ASSETS, item_pages=pages, noindex=False, zone_pages=build.zone_pages_allowed(), item_use=pages
     )
     assert count == len(names) <= 15_000 and 8_000 < count
+    bare = build.site_files([build.TrioFiles(f.slug, f.roles, f.tiers, f.levels) for f in facts], assets=ASSETS, item_pages=pages, noindex=False)
+    assert count == len(bare) + build.ZONE_PAGES_MOST + len(pages), "what the count adds to the exact files is the allowance, and nothing else"
+
+
+def test_the_allowance_for_the_zone_pages_and_the_item_files_is_more_than_the_real_site_has():
+    """The real site (the fixture's three-trio build) has fewer zone pages and files of kits than the allowance gives it: the count is a ceiling."""
+    assert len(build.zone_pages_allowed()) == build.ZONE_PAGES_MOST >= 400 > 160  # (about 160 zones in the real catalog)
+    assert len(set(build.zone_pages_allowed())) == build.ZONE_PAGES_MOST
+    build.site_files([], assets=ASSETS, zone_pages=build.zone_pages_allowed())  # (every address of the allowance is one a zone page can have)
 
 
 def test_only_the_strict_and_wiki_items_get_a_page(tmp_path):
     facts = facts_of_the_grid()
     evidence = {**evidence_of(100, "strict"), **{f"w{95000 + n}": "wiki" for n in range(50)}, **{f"w{96000 + n}": "hidden" for n in range(30)}, **{f"w{97000 + n}": "disputed" for n in range(20)}}
     base = release.check_file_count(facts, {}, assets=ASSETS)
-    assert release.check_file_count(facts, evidence, assets=ASSETS) == base + 150
+    assert release.check_file_count(facts, evidence, assets=ASSETS) == base + 2 * 150  # (a page, and the file of the kits that may name the item)
+
+
+def test_the_pages_of_the_list_of_items_are_counted_one_for_each_letter_and_the_letters_are_those_of_the_items_that_have_a_page():
+    facts = facts_of_the_grid()
+    base = release.check_file_count(facts, {}, assets=ASSETS)
+    assert release.check_file_count(facts, {}, assets=ASSETS, item_letters=["a", "c", "other"]) == base + 3
+    table = {
+        "items": [
+            {"id": 1, "name": "Crown of Rile", "slots": ["HEAD"], "evidence": {"level": "wiki"}},
+            {"id": 2, "name": "an Axe", "slots": ["PRIMARY"], "evidence": {"level": "strict"}},
+            {"id": 3, "name": "Hidden Ring", "slots": ["FINGER"], "evidence": {"level": "hidden"}},
+            {"id": 4, "name": "3rd Belt", "slots": ["WAIST"], "evidence": {"level": "wiki"}},
+            {"id": 5, "name": "Zeta Tome", "slots": [], "evidence": {"level": "wiki"}},  # (no slot a kit has: no page)
+        ]
+    }
+    assert release.item_letters(table) == ["a", "c", "other"]
 
 
 def test_the_file_of_the_search_console_is_counted_when_the_setting_is_on_and_the_exact_count_includes_it(monkeypatch):
@@ -423,7 +452,7 @@ def test_the_file_of_the_search_console_is_counted_when_the_setting_is_on_and_th
         release.check_file_count(facts, {}, assets=ASSETS)
     assert "not-a-file-name" not in str(caught.value)
     monkeypatch.delenv(build.VERIFICATION_ENV)
-    listed = build.site_files([build.TrioFiles(f.slug, f.roles, f.tiers, f.levels) for f in facts], assets=ASSETS, item_pages=[], noindex=False, verification=name)
+    listed = build.site_files([build.TrioFiles(f.slug, f.roles, f.tiers, f.levels) for f in facts], assets=ASSETS, item_pages=[], noindex=False, verification=name, zone_pages=build.zone_pages_allowed())
     assert release.check_file_count(facts, {}, assets=ASSETS, verification=name) == len(listed)
 
 
@@ -442,7 +471,104 @@ def test_the_real_page_code_is_bundled_for_the_count_when_no_assets_are_given():
     need_node()
     facts = facts_of_the_grid()[:2]
     count = release.check_file_count(facts, {}, assets=None)
-    assert count == len(build.site_files([build.TrioFiles(f.slug, f.roles, f.tiers, f.levels) for f in facts], assets=build.page_code_files(), noindex=False))
+    assert count == len(build.site_files([build.TrioFiles(f.slug, f.roles, f.tiers, f.levels) for f in facts], assets=build.page_code_files(), noindex=False, zone_pages=build.zone_pages_allowed()))
+
+
+# ---- the files of the kits of the items: exact when the kits are known, a ceiling when they are not -------------------------------------------------
+#
+# The site writes ``data/item/<key>.json`` for an item that some published best kit wears or has as a runner-up, and for no other: about 3,000 of the 3,700 item pages of a release. A
+# count that gave every item page one of these files turned a good release away at 16,160 files, when the whole live site has 12,878.
+
+
+def count(evidence, **over):
+    return release.check_file_count(facts_of_the_grid(), evidence, assets=ASSETS, **over)
+
+
+def test_the_files_of_the_kits_are_counted_exactly_for_the_items_a_kit_names():
+    evidence = evidence_of(300)
+    pages = sorted(evidence)
+    named = pages[10:70]
+    none = count(evidence, item_use=())
+    assert count(evidence, item_use=named) == none + 60
+    assert count(evidence, item_use=frozenset(named)) == none + 60, "any collection of keys"
+    assert count(evidence, item_use=set(reversed(named))) == none + 60, "in any order"
+    listed = build.site_files(
+        [build.TrioFiles(f.slug, f.roles, f.tiers, f.levels) for f in facts_of_the_grid()], assets=ASSETS, item_pages=pages, noindex=False, zone_pages=build.zone_pages_allowed(), item_use=named
+    )
+    assert count(evidence, item_use=named) == len(listed), "the length of the list the site build is held to, with the zone pages at their most"
+    assert count(evidence, item_use=pages) == none + 300
+
+
+def test_a_key_with_no_item_page_has_no_file_of_kits_counted():
+    evidence = {**evidence_of(20), **{f"w{96000 + n}": "hidden" for n in range(5)}, **{f"w{97000 + n}": "disputed" for n in range(3)}}
+    named = [*sorted(evidence_of(20)), *(f"w{96000 + n}" for n in range(5)), *(f"w{97000 + n}" for n in range(3)), "w99999"]  # (the last is in no table)
+    assert count(evidence, item_use=named) == count(evidence, item_use=()) + 20
+    assert count({}, item_use=named) == count({}, item_use=())
+
+
+def test_with_no_set_of_kits_every_item_page_is_counted_with_a_file_of_kits_as_before():
+    evidence = evidence_of(150)
+    ceiling = count(evidence)
+    assert count(evidence, item_use=None) == ceiling == count(evidence, item_use=sorted(evidence)) == count(evidence, item_use=()) + 150
+
+
+def test_a_release_the_ceiling_refuses_passes_when_the_kits_are_known_and_the_count_is_within_the_budget():
+    """The real case: 3,600 item pages, of which 1,000 are named by a kit. At a ceiling of one file of kits for each page the release has 15,107 files and is refused; the files it would write are 12,507."""
+    evidence = evidence_of(3600)
+    with pytest.raises(ReleaseRefused, match=r"over budget: the site has 15,107 files \(limit 15,000\)"):
+        count(evidence)
+    assert count(evidence, item_use=sorted(evidence)[:1000]) == 12_507
+
+
+def other_trio(slug: str, tiers: tuple[int, ...], trio, **over):
+    """A trio of the fixture's results under another name and with the tiers given (what the collector and the site's index read of a trio: its name and classes, its tiers, its default view, its shards and its runner-ups)."""
+    fields = dict(meta=SimpleNamespace(slug=slug, trio=("PAL", "SHD", "BER")), tiers=tiers, defaults=trio.defaults, shards=trio.shards, runnerups=trio.runnerups)
+    return SimpleNamespace(**{**fields, **over})
+
+
+def test_the_kits_are_read_at_the_tiers_every_trio_has_as_the_site_index_reads_them():
+    trio = frozen.load_trio(RESULTS / SLUG)
+    narrow = other_trio("pal-shd-ber", (0,), trio)
+    alone = release.ItemUseKeys()
+    alone(trio)
+    assert alone.keys([SLUG]) == set(reverse.build_index([trio]).use)
+    both = release.ItemUseKeys()
+    both(trio)
+    both(narrow)
+    expected = set(reverse.build_index([trio, narrow]).use)
+    assert both.keys([SLUG, "pal-shd-ber"]) == expected
+    assert expected < alone.keys([SLUG]), "the fixture's kits at +4 and +10 name items that its kits at +0 do not, which is what tells the two lists of tiers apart"
+
+
+def test_a_trio_the_collector_was_not_shown_is_refused_and_so_is_a_missing_view_at_a_tier_every_trio_has():
+    trio = frozen.load_trio(RESULTS / SLUG)
+    check = release.ItemUseKeys()
+    check(trio)
+    with pytest.raises(ReleaseRefused, match="war-clr-pal"):
+        check.keys([SLUG, "war-clr-pal"])
+    no_views = SimpleNamespace(view=lambda *args: None)
+    check(other_trio("pal-shd-ber", (0, 4, 10), trio, runnerups=no_views))
+    with pytest.raises(ReleaseRefused, match=r"pal-shd-ber.*no view"):
+        check.keys([SLUG, "pal-shd-ber"])
+    # (a view missing at +4 is no fault where another trio has no +4: the site reads the tiers that every trio has, and only those)
+    lenient = release.ItemUseKeys()
+    lenient(trio)
+    lenient(other_trio("pal-shd-ber", (0, 10), trio, runnerups=SimpleNamespace(view=lambda race, role, tier: trio.runnerups.view(race, role, tier) if tier != 4 else None)))
+    assert lenient.keys([SLUG, "pal-shd-ber"]) == set(reverse.build_index([trio, other_trio("pal-shd-ber", (0, 10), trio)]).use)
+
+
+def test_the_set_of_kits_the_release_counts_covers_every_file_of_kits_the_site_build_writes_for_the_fixture_results(tmp_path):
+    need_node()
+    out = tmp_path / "dist"
+    run_build(out, tmp_path, noindex=True)
+    written = {path.stem for path in (out / "data" / "item").glob("*.json")}
+    assert len(written) > 20, "the fixture's kits name items, and the site writes a file for each"
+    check = release.ItemUseKeys()
+    check(frozen.load_trio(RESULTS / SLUG))
+    evidence = assemble.evidence_map(load(RESULTS / "items.json"))
+    counted = {key for key in check.keys([SLUG]) if evidence.get(key) in ("strict", "wiki")}
+    assert written <= counted, "the count is never smaller than what the site writes"
+    assert written == counted
 
 
 # ---- the browser's own reader of the bundles --------------------------------------------------------------------------------------------------

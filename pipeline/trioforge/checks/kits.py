@@ -35,7 +35,7 @@ a high share of mana-pool points or a low share of the strength the pool could g
 ``K3.robe_worn``  a robe is worn anywhere in such a kit; scoreboard only
 ``K4``          one family everywhere: the item-name stems that are sets, and the share of all kits that wear two pieces or more of each (top ten)
 ``K5``          a bow in the Range slot (or an Any place) of the melee and archer kits of a trio with a Ranger: ``K5.bow`` is any item of the Archery
-                skill, ``K5.windstriker`` is the quest bow of the Ranger test of Plane of Sky. The Bow setup scores a bow in the Range place on its own damage per delay
+                skill, ``K5.windstriker`` is the quest bow of the Ranger test of Plane of Sky. The Bow setup scores a bow in the Range place on its shot per delay
 ``K6``          strength for melee: in the melee build, the strength of the kit (the naked character's and the gear's, under the stat cap) against the
                 most that the pool could give, an item that is not Lore worn in every place that takes it as the solver wears it; scoreboard only
 ``K7``          resists: the five resists of the kit, as the sheet counts them, summed; scoreboard only

@@ -12,12 +12,13 @@ import itertools
 import json
 from pathlib import Path
 
+import frozen
 import pytest
 
 from trioforge.classes import CLASS_CODES
 from trioforge.model import roles, weapons
 from trioforge.model.formulas import SCHOOLS, WEIGHT_KEYS
-from trioforge.rules import Rules
+from trioforge.rules import Rules, RulesError
 from trioforge.rules import load as load_rules
 
 REPO = Path(__file__).resolve().parents[2]
@@ -130,8 +131,11 @@ def test_the_role_rules_hold_for_all_560_trios():
 # ---- the weights ---------------------------------------------------------------------------------------
 
 
-def expected(template, school_weight, *, dmg, mana=True, minutes=3):
-    """The weights of one template: five schools, the regen weights worth 10 x T x what they return, and the weapon
+WINDOWS = {"HP": 1, "MANA": 3, "END": 1}  # (the live windows: hit points and endurance one minute, mana three)
+
+
+def expected(template, school_weight, *, dmg, mana=True, windows=WINDOWS):
+    """The weights of one template: five schools, the regen weights worth 10 x the window of the resource x what they return, and the weapon
     damage weight ``dmg`` (the rule times the template's ATK weight times its weapon factor)."""
     result = dict(template)
     result["DMG"] = dmg
@@ -139,9 +143,9 @@ def expected(template, school_weight, *, dmg, mana=True, minutes=3):
         result["MANA"] = 0
     for school in SCHOOLS:
         result[f"SV_{school}"] = school_weight
-    result["HPREG"] = 10 * minutes * result["HP"]
-    result["MANAREG"] = 10 * minutes * result["MANA"]
-    result["ENDREG"] = 10 * minutes * result["END"]
+    result["HPREG"] = 10 * windows["HP"] * result["HP"]
+    result["MANAREG"] = 10 * windows["MANA"] * result["MANA"]
+    result["ENDREG"] = 10 * windows["END"] * result["END"]
     return result
 
 
@@ -185,22 +189,84 @@ def test_the_resist_weight_is_spread_over_the_five_schools_and_no_bare_sv_key_is
     assert "SV_CORRUPTION" not in weights  # never scored
 
 
-def test_regen_weights_are_ten_ticks_a_minute_times_the_window_times_the_resource_weight():
+def all_three(minutes):
+    return {"HP": minutes, "MANA": minutes, "END": minutes}
+
+
+def test_regen_weights_are_ten_ticks_a_minute_times_the_window_of_the_resource_times_the_resource_weight():
     trio = ("PAL", "MNK", "BER")
-    assert roles.weights_for(trio, "tank", RULES)["HPREG"] == 10 * 3 * 1  # regen.value_minutes is 3
-    longer = roles.weights_for(trio, "melee", rules_with(**{"regen.value_minutes": 5}))
+    tank = roles.weights_for(trio, "tank", RULES)
+    assert tank["HPREG"] == 10 * 1 * 1  # the window of hit points is one minute (it was three until 2026-12-14: a point of regeneration counted as 30 hit points)
+    assert tank["MANAREG"] == pytest.approx(10 * 3 * 0.15) and tank["ENDREG"] == pytest.approx(10 * 1 * 0.5)  # (mana three minutes, endurance one)
+    longer = roles.weights_for(trio, "melee", rules_with(**{"regen.value_minutes": all_three(5)}))
     assert longer["HPREG"] == pytest.approx(10 * 5 * 1.3)
     assert longer["MANAREG"] == pytest.approx(10 * 5 * 0.15)
     assert longer["ENDREG"] == pytest.approx(10 * 5 * 0.3)
-    none = roles.weights_for(trio, "melee", rules_with(**{"regen.value_minutes": 0}))
+    apart = roles.weights_for(trio, "melee", rules_with(**{"regen.value_minutes": {"HP": 2, "MANA": 4, "END": 0.5}}))
+    assert apart["HPREG"] == pytest.approx(10 * 2 * 1.3) and apart["MANAREG"] == pytest.approx(10 * 4 * 0.15) and apart["ENDREG"] == pytest.approx(10 * 0.5 * 0.3)
+    none = roles.weights_for(trio, "melee", rules_with(**{"regen.value_minutes": all_three(0)}))
     assert none["HPREG"] == none["MANAREG"] == none["ENDREG"] == 0
 
 
-@pytest.mark.parametrize("minutes", [-1, True, "3"])
-def test_a_regen_window_that_is_not_a_non_negative_number_is_refused(minutes):
-    rules = rules_with(**{"regen.value_minutes": minutes})
-    with pytest.raises(ValueError, match="regen.value_minutes"):
-        roles.weights_for(("PAL", "MNK", "BER"), "tank", rules)
+def test_the_windows_are_the_rule_s_three_numbers_and_one_number_of_a_document_that_is_not_strict_is_all_three():
+    assert roles.regen_windows(RULES) == {"HP": 1, "MANA": 3, "END": 1}
+    assert list(roles.regen_windows(RULES)) == list(roles.REGEN_RESOURCES) == ["HP", "MANA", "END"]
+    assert roles.regen_windows(load_frozen()) == {"HP": 3, "MANA": 3, "END": 3}  # (the frozen level-50 world: one window of three minutes)
+    assert roles.weights_for(("PAL", "MNK", "BER"), "tank", load_frozen())["MANAREG"] == pytest.approx(10 * 3 * 0.15)
+
+
+def load_frozen():
+    import frozen
+
+    return frozen.rules()
+
+
+def test_a_regen_window_override_replaces_the_window_of_all_three_resources_and_the_own_window_of_each_is_kept():
+    base = roles.weights_for(("PAL", "MNK", "BER"), "melee", RULES)  # (hit points 1 minute, mana 3, endurance 1)
+    assert roles.weights_override(base, {}, {}, None) == base
+    for minutes in (0, 0.5, 2, 3, 10):  # (one number: the window of hit points, mana and endurance alike)
+        made = roles.weights_override(base, {}, {}, minutes)
+        assert made["HPREG"] == pytest.approx(10 * minutes * base["HP"]) and made["MANAREG"] == pytest.approx(10 * minutes * base["MANA"]) and made["ENDREG"] == pytest.approx(10 * minutes * base["END"]), minutes
+    assert roles.weights_override(base, {}, {}, 1)["HPREG"] == base["HPREG"]  # (a window that is the resource's own is the weight the role has, to the last digit)
+    assert roles.weights_override(base, {}, {}, 3)["MANAREG"] == base["MANAREG"]
+    assert roles.weights_override(base, {}, {}, 1)["MANAREG"] == pytest.approx(10 * 1 * base["MANA"]) != base["MANAREG"]  # (and a mana window of one minute is not the role's)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        -1, True, "3", 61, None, float("nan"),  # (a bare number is the one window of the three resources: from 0 to 60 minutes)
+        {"HP": 1, "MANA": 3}, {"HP": 1, "MANA": 3, "END": 1, "CHA": 1}, {},  # (the three keys, no more and no fewer)
+        {"HP": -1, "MANA": 3, "END": 1}, {"HP": 1, "MANA": 61, "END": 1}, {"HP": 1, "MANA": True, "END": 1}, {"HP": 1, "MANA": "3", "END": 1}, {"HP": 1, "MANA": None, "END": 1}, {"HP": 1, "MANA": float("inf"), "END": 1},
+        10**400, {"HP": 1, "MANA": 10**400, "END": 1}, -(10**400),  # (a whole number too large for a float is out of range, and is a refusal of the loader, no error of arithmetic)
+    ],
+)
+def test_a_regen_window_that_is_not_three_numbers_from_0_to_60_is_refused_by_the_loader(value):
+    with pytest.raises(RulesError, match=r"regen\.value_minutes"):
+        rules_with(**{"regen.value_minutes": value})
+
+
+@pytest.mark.parametrize("value", [100, {"HP": 500, "MANA": 3, "END": 1}])
+def test_a_regen_window_given_by_level_is_refused_in_a_document_that_is_not_strict(value):
+    data = json.loads(frozen.RULES_FILE.read_text(encoding="utf-8"))
+    assert data.get("strict_levels") is not True  # (the frozen world's file: a read with no level takes the entry of level 50, which no check of the value would see)
+    for rule in data["rules"]:
+        if rule["id"] == "regen.value_minutes":
+            rule["levels"] = {"50": value}
+    with pytest.raises(RulesError, match=r"regen\.value_minutes|has levels"):
+        Rules(data)
+
+
+@pytest.mark.parametrize("minutes", [0, 0.25, 60])
+def test_a_window_of_zero_to_sixty_minutes_is_taken(minutes):
+    assert roles.regen_windows(rules_with(**{"regen.value_minutes": {"HP": minutes, "MANA": 3, "END": minutes}}))["HP"] == minutes
+    assert roles.regen_windows(rules_with(**{"regen.value_minutes": minutes})) == all_three(minutes)  # (one number: the window of all three, as the frozen world has it)
+
+
+def test_the_resources_and_the_longest_window_are_the_loaders_too():
+    import trioforge.rules as rules_module
+
+    assert roles.REGEN_RESOURCES == rules_module.REGEN_RESOURCES and roles.REGEN_T_MAX == rules_module.REGEN_WINDOW_CEILING
 
 
 def test_a_trio_with_no_mana_class_gets_no_mana_or_mana_regen_weight():

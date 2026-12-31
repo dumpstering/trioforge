@@ -128,7 +128,7 @@ describe("the stance note follows the setup (R11)", () => {
     await app.whenIdle();
     expect($("#stance-note").hidden).toBe(false);
     expect($("#stance-note-bow").hidden).toBe(true);
-    expect($("#stance-note-bow").textContent).toContain("not a bow's shot");
+    expect($("#stance-note-bow").textContent).toContain("the bow's shot is faster too");
     app.paintAssumptions({ ...app.displayed, setup: "ranged" });
     expect($("#stance-note").hidden).toBe(true);
     expect($("#stance-note-bow").hidden).toBe(false);

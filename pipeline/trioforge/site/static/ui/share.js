@@ -3,10 +3,13 @@
 //   createShare({doc, win, announce, id, build}) -> {node, show(on), reset()}
 //   slotsOfIdents(idents)                         -> {slots: [[slotIndex, pageId, tier]], left}
 //
-// `build()` gives the kit to share, `{kit: {v: 1, trio, race, level, slots}, left}` (`left` how many items of it have no place in a link), or null when there is none. The link is the
-// address of the page (its own address: the origin and the path, with no query and no fragment of the page's) and `#k=` and the canonical text of the kit (input/kitcode.js,
-// encodeKit); it lists the items of the kit, each with its place and its tier, and, for a kit made for the Bow setup (the kit's `setup`), that setup, and nothing else: not what the visitor owns, not how many, not where it is, not a value, not a word.
-// The words beside the button say so ("This link lists the items in this kit.").
+// `build()` gives the kit to share, `{kit: {v: 1, trio, race, level, slots}, left}` (`left` how many items of it have no place in a link), or null when there is none. `query()` gives the
+// switches of the view the page shows (`race=OGR&role=tank&tier=11&buffs=own`: what the page writes in its own address when a switch is moved, and nothing when it shows the view it was made with),
+// so that the link opens the page the way the sharer saw it: the same race, the same build and tier. The link is the address of the page (its own address: the origin and the path, and that query, and no other
+// part of the page's query and no fragment of the page's) and `#k=` and the canonical text of the kit (input/kitcode.js,
+// encodeKit); it lists the items of the kit, each with its place and its tier, and, for a kit made for the Bow setup (the kit's `setup`), that setup, and the switches of the view (the race, the build, the tier, the
+// weapons, the buffs and the sliders and priorities the visitor set), and nothing else: not what the visitor owns, not how many, not where it is, not a value, not a word.
+// The words beside the button say so (WORDS), and the page's switches are named in them since the link carries them.
 //
 // The link is copied on the click of the button and at no other time. When the browser has no clipboard or refuses it, the link is shown in a read-only text field, selected, with
 // "Copy the link from here"; the focus stays on the button either way. An item whose key is not "w" and a page number (the number the codec holds) cannot be in a link: it is left out,
@@ -17,7 +20,7 @@
 
 import { encodeKit, pageIdFromKey } from "../input/kitcode.js";
 
-const WORDS = "This link lists the items in this kit.";
+const WORDS = "This link lists the items in this kit and the settings you changed on this page: race, build, tier, weapons, buffs, sliders and priorities. It holds nothing else.";
 const NO_KIT = "There is no kit to share yet.";
 const NOTHING = "Nothing in this kit can be shared.";
 const CANNOT = "This kit cannot be shared.";
@@ -40,13 +43,23 @@ export function slotsOfIdents(idents) {
   return { slots, left };
 }
 
-/** The address of the page itself: its origin and its path. */
-function addressOf(win) {
+/**
+ * The address of the page itself: its origin and its path, and the part of its query that is the page's own view (`query()`: the race, the build, the tier and the other switches the page shows, in the form
+ * the page writes them in its address; the page gives it, since it knows its own names). The rest of the query is somebody else's and the fragment is the visitor's own: neither is in the link.
+ */
+function addressOf(win, query) {
   const url = new URL(win.location.href);
-  return url.origin + url.pathname;
+  let own = "";
+  try {
+    const text = typeof query === "function" ? query() : "";
+    own = typeof text === "string" ? text.replace(/^\?/, "") : "";
+  } catch {
+    own = "";
+  }
+  return url.origin + url.pathname + (own === "" ? "" : "?" + own);
 }
 
-export function createShare({ doc, win, announce, id, build }) {
+export function createShare({ doc, win, announce, id, build, query }) {
   const make = (tag, attributes = {}, text) => {
     const node = doc.createElement(tag);
     for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
@@ -126,7 +139,7 @@ export function createShare({ doc, win, announce, id, build }) {
     }
     let link;
     try {
-      link = `${addressOf(win)}#k=${encodeKit(built.kit)}`;
+      link = `${addressOf(win, query)}#k=${encodeKit(built.kit)}`;
     } catch {
       tell(CANNOT);
       say(CANNOT + also);

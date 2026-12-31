@@ -17,6 +17,10 @@ with ``lv`` holding every class that can use the spell (level below 255), whatev
 the wiki calls the spell by it (the layer finds those spells by name); the other rows, the class spells that only say what a class casts, have the name ``""``: nothing reads
 it, and a spell name is a game word that the privacy scan of the repository may read as a private name.
 
+A class that learns a spell at the level the rule ``level.spell_expansions`` names or above (51) is left out of its ``lv`` unless the spell comes from an expansion the game has (column 137 of the client's text, :data:`trioforge.sources.client_spells.EXPANSION`):
+the text gives such classes to spells of expansions that are not in the game. A spell with no class left is no class spell (it stays, with an empty ``lv``, when an item effect of the wiki names it). The file records the rule's value as its ``expansions`` (a document
+whose rules hold none makes a file without the record and leaves every class in), so that a file made for other expansions is told from one made for these.
+
 A spell whose name starts with the client's developer-test prefix (``BetaTestSpell``, :func:`trioforge.sources.client_spells.is_developer_test`) is left out, as the other reader of the text leaves it out: no player can learn one.
 
 The learn limit is the rules' own (``level.spell_knowledge``, read as :func:`trioforge.rules.learn_limit` reads it from the rules document the command is given), never a number written here: the file
@@ -66,9 +70,10 @@ def _whole(text: str) -> int:
     return int(float(text)) if text else 0
 
 
-def read_rows(path: str | Path, names: Iterable[str], *, learn_cap: int) -> list[dict[str, Any]]:
+def read_rows(path: str | Path, names: Iterable[str], *, learn_cap: int, expansions: Any = None) -> list[dict[str, Any]]:
     """The spells of ``spells_us.txt`` that a class gets at ``learn_cap`` or below (the learn limit of the rules: a class spell is kept when some class learns it at or below it, and the level its numbers are
-    worked out for is another thing, which the caller decides), or that are called one of ``names``, sorted by id.
+    worked out for is another thing, which the caller decides), or that are called one of ``names``, sorted by id. ``expansions`` is the rule ``level.spell_expansions`` as :func:`trioforge.rules.spell_expansions` reads it
+    (None: no rule): a class that learns a spell from the rule's level of an expansion the game does not have is left out of the row's ``lv``.
 
     The file is held to the checks of :mod:`trioforge.sources.client_spells`: a row that is not a spell, has too few columns or a width unlike the first row's,
     a repeated id, or no effect slots anywhere in the file is refused, naming the line."""
@@ -77,6 +82,7 @@ def read_rows(path: str | Path, names: Iterable[str], *, learn_cap: int) -> list
     rows: list[dict[str, Any]] = []
     first_line: dict[int, int] = {}
     count = with_effects = 0
+    pinned: dict[int, str] = {}
     width = None
     for number, text in tables.read_lines(source):
         if not text.strip() or text.startswith("#"):
@@ -92,6 +98,8 @@ def read_rows(path: str | Path, names: Iterable[str], *, learn_cap: int) -> list
             raise tables.problem(source, number, f"expected {width} columns like the first row, found {len(fields)}")
         tables.remember(source, number, first_line, int(fields[cs.ID]), "spell id")
         count += 1
+        if int(fields[cs.ID]) in cs.EXPANSION_PINS:
+            pinned[int(fields[cs.ID])] = fields[cs.EXPANSION]
         if "|" in fields[-1]:
             with_effects += 1
         levels = {}
@@ -101,6 +109,9 @@ def read_rows(path: str | Path, names: Iterable[str], *, learn_cap: int) -> list
                 levels[code] = at
         if cs.is_developer_test(fields[cs.NAME]):
             continue  # (a spell the client's developers keep to try things out: no player learns it, and it must not be a class spell whatever its level)
+        if expansions is not None:
+            expansion = tables.whole(source, number, fields[cs.EXPANSION], "expansion", low=-1, high=cs.LARGEST_EXPANSION)
+            levels = {code: at for code, at in levels.items() if expansions.counts(expansion, at)}
         if not (levels and min(levels.values()) <= learn_cap) and fields[cs.NAME] not in wanted:
             continue
         rows.append(
@@ -119,6 +130,8 @@ def read_rows(path: str | Path, names: Iterable[str], *, learn_cap: int) -> list
             }
         )
     tables.enough_rows(source, count)
+    if expansions is not None:
+        cs.check_expansion_column(source, pinned, count)  # (the rule asks the column: a file in which it is not where it was is refused)
     if count >= 100 and with_effects == 0:
         raise ValueError(f"{source.name}: no spell row has effect slots in its last column; has the layout changed?")
     rows.sort(key=lambda row: row["id"])
@@ -128,7 +141,9 @@ def read_rows(path: str | Path, names: Iterable[str], *, learn_cap: int) -> list
 def generate(client_dir: str | Path, out_dir: str | Path, catalog: str | Path, generated: str, rules: str | Path) -> str:
     """Read ``spells_us.txt``, the effect names of the catalog and the learn limit of the rules document at ``rules``, write ``effect-spells.json`` and update the manifest, all or nothing.
     The rules are read first, so a document that is missing or refused stops the run before anything is written."""
-    learn_cap = rules_module.learn_limit(rules_module.load(rules))
+    document_rules = rules_module.load(rules)
+    learn_cap = rules_module.learn_limit(document_rules)
+    expansions = rules_module.spell_expansions(document_rules)
     root = Path(client_dir)
     if not (root / cs.SPELLS_FILE).is_file():
         raise tables.MissingInput(f"missing input file: {cs.SPELLS_FILE}")
@@ -136,17 +151,18 @@ def generate(client_dir: str | Path, out_dir: str | Path, catalog: str | Path, g
     names = effect_names(document)
     out = Path(out_dir)
     known = tables.read_manifest(out)
-    record, rows = tables.read_checked(root, cs.SPELLS_FILE, lambda path: read_rows(path, names, learn_cap=learn_cap))
+    record, rows = tables.read_checked(root, cs.SPELLS_FILE, lambda path: read_rows(path, names, learn_cap=learn_cap, expansions=expansions))
     earlier = known[0].get(cs.SPELLS_FILE)
     if earlier is not None and earlier["sha256"] == record["sha256"]:
         record = earlier  # the same file again (a copy of it has a date of its own): the manifest keeps the date it has
     floor = tables.MINIMUM_ROWS["spells"]
     if len(rows) < floor:
         raise ValueError(f"{cs.SPELLS_FILE}: only {len(rows)} spells for the effects layer, fewer than the {floor} a whole file has")
+    header = {"provenance": tables.provenance([record], generated, GENERATOR), "cap": learn_cap}
+    if expansions is not None:
+        header["expansions"] = expansions.value()  # (the rule's own value: a reader holds the file to the rules it runs under by it)
     texts = {
-        FILE: tables.render_json(
-            {"provenance": tables.provenance([record], generated, GENERATOR), "cap": learn_cap, "catalog_names": sorted(names), "spells": rows}
-        ),  # (the effect names of the catalog the spells were looked for by: a catalog with a name that is not here has an effect that this file has no spell for)
+        FILE: tables.render_json({**header, "catalog_names": sorted(names), "spells": rows}),  # (the effect names of the catalog the spells were looked for by: a catalog with a name that is not here has an effect that this file has no spell for)
     }
     outputs = [{"file": FILE, "inputs": [cs.SPELLS_FILE], "generated": generated}]
     texts[tables.MANIFEST_FILE] = tables.render_json(tables.merge_manifest(known, [record], outputs, generated))

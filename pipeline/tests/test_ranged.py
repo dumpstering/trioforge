@@ -11,6 +11,7 @@ Every item, bow and name here is invented; the classes, the trios and the skill 
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import json
 from fractions import Fraction as F
@@ -436,7 +437,14 @@ def test_the_pruning_keeps_what_a_best_kit_needs_in_the_ranged_setup():
         make_item("it-sword", {"PRIMARY"}, stats={"HP": 5}),
     ]
     prof = profile()
-    kept = prune(items, prof, 0, "ranged", None, BuildOptions(any_rule="explicit", haste_assumed=0))
+
+    class Held(type(prof)):  # (a profile of the Melee damage build, which the rule haste.wear_best holds to one haste: its pruning compares bows at that haste)
+        role = "melee"
+
+    held = Held(**{field.name: getattr(prof, field.name) for field in dataclasses.fields(prof) if field.init})
+    unheld = prune(items, prof, 0, "ranged", None, BuildOptions(any_rule="explicit", haste_assumed=0))
+    assert {"it-a", "it-b", "it-c", "it-d"} <= {item.key for item in unheld}  # (a build that is not held is solved at several hastes, and the order of two bows depends on the haste: no bow replaces another)
+    kept = prune(items, held, 0, "ranged", None, BuildOptions(any_rule="explicit", haste_assumed=0, wear_best_haste=frozenset({"melee"})))
     full, _ = best(items, "ranged")
     pruned, _ = best(list(kept), "ranged")
     assert pruned.F == pytest.approx(full.F, rel=1e-12)
@@ -473,6 +481,28 @@ def test_the_space_of_kits_agrees_with_the_builder_on_a_small_ranged_instance():
     result = check_instance(inst)
     assert result.ok, result.message
     assert Space(inst).best()[0] > 0
+
+
+def test_the_space_of_kits_holds_a_bow_to_the_stance_and_the_floor_and_agrees_with_the_builder_where_the_floor_binds():
+    """The brute force scores a bow by its own arithmetic (written out in the helper, not by the evaluator it is held against): the stance divides the timer, the quiver cuts the delay and a shot is never
+    under 7 tenths of a second. Berserker, a haste of 51: the Wind Saber's 26 in 22 (arrow of 12) meets the floor, and the quicker the bow the less it gains from the haste."""
+    from solver_helpers import Instance, check_instance
+
+    items = [
+        bow("it-saber", 26, 22, stats={"HP": 6}), bow("it-striker", 90, 60, stats={"HP": 30}),
+        make_item("it-ring", {"FINGER"}, stats={"HP": 12}),
+    ]
+    prof = EvalProfile(
+        level=50, naked=NAKED, weights={"HP": 1, "DMG": 300}, pools=POOLS, haste_cap=85, arrow_dmg=12, quiver_cut=F(3, 20), stance={"swing_factor": F(21, 10), "agi_share": 0},
+    )
+    inst = Instance(label="berserker-ranged", profile=prof, items=items, setup="ranged", buffset=None, haste_assumed=51, any_rule="explicit")
+    space = Space(inst)
+    shot = lambda dmg, delay: (dmg + 12) / max(delay * (1 - 3 / 20) / (1.51 * 2.1), 7.0)  # noqa: E731  (the arithmetic of the client's timer, written out)
+    kit_saber = next(n for n, kit in enumerate(space.kits) if "it-saber" in [item.key for item in space.groups_of(kit)["RANGE"]])
+    assert space.feat["WEAPON"][kit_saber] == pytest.approx(shot(26, 22))
+    assert shot(26, 22) == pytest.approx(38 / 7)  # (the floor binds: 22 x 17/20 / (1.51 x 2.1) is 5.9 tenths)
+    result = check_instance(inst)
+    assert result.ok, result.message
 
 
 def test_a_spare_bow_in_an_any_place_does_not_take_the_range_place_from_the_damage_bow():

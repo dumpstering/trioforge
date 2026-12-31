@@ -27,11 +27,13 @@ from functools import cache
 import pytest
 
 import frozen
+from solver_helpers import make_item
 from trioforge import rules as rules_module
 from trioforge.model import formulas as fm
 from trioforge.model import profile as profile_module
+from trioforge.model import tables as tables_module
 from trioforge.model import weapons as wp
-from trioforge.model.items import SLOT_GROUPS, SLOT_INSTANCES, at_tier
+from trioforge.model.items import SLOT_GROUPS, SLOT_INSTANCES, WeaponVec, at_tier
 from trioforge.model.profile import Profile, make_profile
 from trioforge.model.roles import roles_for
 from trioforge.solver import robust
@@ -273,6 +275,25 @@ def test_the_weapon_variant_changes_the_items_not_the_profile():
     weapon = described["Weapon damage +5%"]
     assert weapon.profile == full() and dict(weapon.item_options) == {"weapon_pct": 5}
     assert all(dict(p.item_options) == {} for label, p in described.items() if label != "Weapon damage +5%")
+
+
+def test_the_weapon_variant_makes_the_arrow_of_the_bow_again_at_five_percent_and_no_other_variant_does():
+    """Under the live rules the arrow has the tier of the bow, so a profile carries the arrow's damage at every tier (Shardwing Arrow, ``12 + 12 * n * pct // 100``: 25 at +11 at ten percent a tier, 18 at five). The variant with the rate of five percent
+    takes the items at five percent through ``weapon_pct``, and must take the arrow at five percent too: the items at five and the arrow at ten would pay a bow an arrow that the variant's own rule does not give. The other variants keep the table of the live rule.
+    (The frozen level-50 world of the other tests here has no arrow: a variant that forgot the table passed them all.)"""
+    live = tables_module.load()
+    bow = make_item("it-bow", {"RANGE"}, classes=("RNG",), weapon=WeaponVec("Archery", 20, 40, None, False))
+    base = make_profile("HUM", ("RNG", "WAR", "CLR"), live.rules.get("level.current"), "ranged", None, None, live, items=[bow])
+    base = dataclasses.replace(base, weights={**base.weights, "DMG": 1})
+    ten = (12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 24, 25)
+    five = (12, 12, 13, 13, 14, 15, 15, 16, 16, 17, 18, 18)
+    assert base.arrow_dmg == 12 and base.arrow_tiers == ten
+    described = {p.label: p for p in describe_perturbations(base, live.rules, setup="ranged")}
+    assert "Weapon damage +5%" in described and len(described) > 1
+    weapon = described["Weapon damage +5%"]
+    assert weapon.profile.arrow_tiers == five and weapon.profile.arrow_dmg == 12 and dict(weapon.item_options) == {"weapon_pct": 5}
+    assert dataclasses.replace(weapon.profile, arrow_tiers=ten) == base  # (and nothing else of the profile changes)
+    assert all(p.profile.arrow_tiers == ten for label, p in described.items() if label != "Weapon damage +5%")
 
 
 def test_every_variant_names_the_test_that_settles_it():

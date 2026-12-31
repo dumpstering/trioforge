@@ -391,13 +391,13 @@ def test_a_kit_of_plus_11_items_prints_the_numbers_the_client_works_out_by_hand_
     WIS 72 + 31 + 63 = 166 (heroic 3 + 6 = 9), INT 60 + 21 = 81 (heroic 2). The game counts min(total, 510) + heroic: STR 390, STA 562, AGI 218, DEX 193, WIS 175, INT 83.
 
     Hit points: STA' = 255 + (562 - 255) // 2 = 408; the pools: Paladin floor(5.6 x 408) = 2284, Monk and Berserker floor(4.958 x 408) = 2022; with the 5 and the base each: 5 + 1680 + 2284 = 3969,
-    5 + 1488 + 2022 = 3515 (twice): the two best 3969 + 3515 = 7484, and the flat points: the ring's 210 hit points and 10 x 52 = 520 of heroic stamina: 8214 (7940 if the heroic points were
+    5 + 1488 + 2022 = 3515 (twice): the two best 3969 + 3515 = 7484, and the flat points: the ring's 230 hit points (100 gives 210 and its fifth, 20, is added at +11) and 10 x 52 = 520 of heroic stamina: 8234 (7960 if the heroic points were
     not in the stamina the pools read: 382 gives 2139 and 1893).
 
-    Mana: WIS 175 reads 100 + 2.5 x 75 = 287.5, whole 287; the Paladin's pool is the only one: 1050 + floor(5.25 x 287) = 1050 + 1506 = 2556, and 168 from the ring and 10 x 9 = 90 of heroic wisdom: 2814.
+    Mana: WIS 175 reads 100 + 2.5 x 75 = 287.5, whole 287; the Paladin's pool is the only one: 1050 + floor(5.25 x 287) = 1050 + 1506 = 2556, and 184 from the ring (80 gives 168 and its fifth, 16) and 10 x 9 = 90 of heroic wisdom: 2830.
 
     Endurance: the average of 390, 562, 193 and 218 is 1363 / 4 = 340.75, the curve reads 100 + 2.5 x 101 + 1.25 x 139.75 = 527.1875, whole 527; the pools: Paladin 717 + floor(3.575 x 527) = 717 + 1884 = 2601, Monk 1050 + floor(5.25 x 527) =
-    1050 + 2766 = 3816, Berserker 1095 + floor(4.675 x 527) = 1095 + 2463 = 3558: the two best 3816 + 3558 = 7374, the ring's 126 and 10 x 3 classes x ((20 + 52 + 9 + 12) // 4 = 23) = 690: 8190."""
+    1050 + 2766 = 3816, Berserker 1095 + floor(4.675 x 527) = 1095 + 2463 = 3558: the two best 3816 + 3558 = 7374, the ring's 138 (60 gives 126 and its fifth, 12) and 10 x 3 classes x ((20 + 52 + 9 + 12) // 4 = 23) = 690: 8202."""
     def record(key, slot, **stats):
         return {"key": key, "name": key, "slots": [slot], "classes": ["ALL"], "races": ["ALL"], "deity": None, "flags": [], "stats": stats, "sv": {}, "weight": 0.1, "item_type": None, "weapon": None}
 
@@ -423,13 +423,13 @@ def test_a_kit_of_plus_11_items_prints_the_numbers_the_client_works_out_by_hand_
     from trioforge.precompute import grid, shards  # (here and not at the top: the module pulls in the solver, which the formulas tests do not need)
 
     window = dict(zip(shards.TOTALS_KEYS, grid.totals_vector(trio, 55, live55, None, kit, {}, breakdown), strict=True))
-    assert (window["hp"], window["mana"], window["end"]) == (8214, 2814, 8190)
+    assert (window["hp"], window["mana"], window["end"]) == (8234, 2830, 8202)
     # the window counts the stat's heroic points the way the objective does: the exact value of each pool is within the floors of the window's whole numbers
-    assert abs(float(totals["pools"]["HP"]) - 8214) < 8 and abs(float(totals["pools"]["MANA"]) - 2814) < 5 and abs(float(totals["pools"]["END"]) - 8190) < 12  # (the evaluator has no whole numbers: STA' is 408.5 where the window reads 408)
-    # the same kit read with no heroic point at all: STA' of 510 is 382 (Paladin floor(5.6 x 382) = 2139, Monk floor(4.958 x 382) = 1893): 5 + 1680 + 2139 + 5 + 1488 + 1893 + 210 = 7420; WIS 166 reads 100 + 2.5 x 66 = 265, the
-    # pool 1050 + floor(5.25 x 265) = 1050 + 1391, and 168: 2609; the average of 370, 510, 184 and 206 is 317.5, which reads 498.125, whole 498: Monk 1050 + 2614 = 3664, Berserker 1095 + 2328 = 3423, and 126: 7213
-    none = fm.stat_window(trio, 55, totals["attributes"], {"HP": 210, "MANA": 168, "END": 126}, {}, live55)
-    assert (none["HP"], none["MANA"], none["END"]) == (7420, 2609, 7213)
-    # the flat points alone (10 a point: 520 of hit points) on the stamina of 510 would print 7940: the 274 more of the client are the heroic stamina going through the stamina the pools read
-    flat_only = fm.stat_window(trio, 55, totals["attributes"], {"HP": 210 + 520, "MANA": 168, "END": 126}, {}, live55)
-    assert flat_only["HP"] == 7940 and window["hp"] - flat_only["HP"] == 274
+    assert abs(float(totals["pools"]["HP"]) - 8234) < 8 and abs(float(totals["pools"]["MANA"]) - 2830) < 5 and abs(float(totals["pools"]["END"]) - 8202) < 12  # (the evaluator has no whole numbers: STA' is 408.5 where the window reads 408)
+    # the same kit read with no heroic point at all: STA' of 510 is 382 (Paladin floor(5.6 x 382) = 2139, Monk floor(4.958 x 382) = 1893): 5 + 1680 + 2139 + 5 + 1488 + 1893 + 230 = 7440; WIS 166 reads 100 + 2.5 x 66 = 265, the
+    # pool 1050 + floor(5.25 x 265) = 1050 + 1391, and 184: 2625; the average of 370, 510, 184 and 206 is 317.5, which reads 498.125, whole 498: Monk 1050 + 2614 = 3664, Berserker 1095 + 2328 = 3423, and 138: 7225
+    none = fm.stat_window(trio, 55, totals["attributes"], {"HP": 230, "MANA": 184, "END": 138}, {}, live55)
+    assert (none["HP"], none["MANA"], none["END"]) == (7440, 2625, 7225)
+    # the flat points alone (10 a point: 520 of hit points) on the stamina of 510 would print 7960: the 274 more of the client are the heroic stamina going through the stamina the pools read
+    flat_only = fm.stat_window(trio, 55, totals["attributes"], {"HP": 230 + 520, "MANA": 184, "END": 138}, {}, live55)
+    assert flat_only["HP"] == 7960 and window["hp"] - flat_only["HP"] == 274

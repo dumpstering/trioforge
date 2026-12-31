@@ -65,3 +65,15 @@ export function resultsChoice({ args, env }) {
   }
   return { catalog: false, given: args[0] ?? env.TRIOFORGE_RESULTS };
 }
+
+/**
+ * Whether a preview is the one for the trio finder (TRIOFORGE_PREVIEW_TRIOS=1, the fifth server of the browser tests): the fixture results with copies of their trio under the addresses of other
+ * trios (pipeline/tests/preview_trios.py), so that there is something to filter and a swap to follow. It is always that fixture, whatever $TRIOFORGE_RESULTS says, and a folder given on the command
+ * line is refused. It is not one of the other previews: `others` names the ones the environment also asks for, and a preview that is two things is refused.
+ */
+export function triosPreview({ args, env }) {
+  if (env.TRIOFORGE_PREVIEW_TRIOS !== "1") return false;
+  if (args.length > 0) throw new Error("TRIOFORGE_PREVIEW_TRIOS=1 builds the fixture that pipeline/tests/preview_trios.py makes: it takes no results folder");
+  if (env.TRIOFORGE_PREVIEW_CATALOG === "1" || env.TRIOFORGE_PREVIEW_EXALT === "1") throw new Error("TRIOFORGE_PREVIEW_TRIOS, TRIOFORGE_PREVIEW_CATALOG and TRIOFORGE_PREVIEW_EXALT are three previews: set one");
+  return true;
+}

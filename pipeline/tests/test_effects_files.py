@@ -6,6 +6,7 @@ import gzip
 import json
 import re
 import shutil
+from collections import defaultdict
 from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
@@ -27,6 +28,7 @@ from trioforge.sources import client_tables as ct
 
 REPO = Path(__file__).resolve().parents[2]
 J = frozen.judgment()  # (the numbers of this file are written for level 50: the judgment of the frozen rules, whatever the live rules' level is)
+DW = defaultdict(lambda: "dw")  # (the weapon setup of every role of a kit made here: the plan of a proc needs one, and these tests do not look at which)
 PLACES = ["HEAD", "FACE", "EAR1", "EAR2", "NECK", "SHOULDERS", "ARMS", "BACK", "WRIST1", "WRIST2", "HANDS", "FINGER1", "FINGER2", "CHEST", "LEGS", "FEET", "WAIST", "RANGE", "ANY1", "ANY2", "PRIMARY", "SECONDARY"]  # fmt: skip
 
 
@@ -72,6 +74,8 @@ CLASS_ORDER = "WAR CLR PAL RNG SHD DRU MNK BRD ROG SHM NEC WIZ MAG ENC BST BER".
 def spell_line(spell_id, name, classes, effects, *, good=1, target=5, cast_ms=2000, mana=10, width=174):
     fields = ["0"] * width
     fields[0], fields[1], fields[8], fields[14], fields[28], fields[30] = str(spell_id), name, str(cast_ms), str(mana), str(good), str(target)
+    if width > cs.EXPANSION:  # (a row too short for the column is the test of a short row)
+        fields[cs.EXPANSION] = "1"  # (the original game: the live rules count a class spell learned at 51 or above only when its expansion is one the game has, and these rows are about the learn limit)
     for position in range(16):
         fields[36 + position] = "255"
     for code, level in classes.items():
@@ -411,7 +415,7 @@ def test_no_trio_file_names_an_effect_that_the_shared_file_skipped(built):
     assert "e999" in skipped and len(skipped) > 1 and not skipped & shared_ids
     for classes in (["PAL", "MNK", "BER"], ["WAR", "CLR", "PAL"], ["WIZ", "MAG", "ENC"]):
         kit = pseudo_kit(more, classes)
-        doc = files.trio_document(more, "-".join(c.lower() for c in classes), "OGR", 4, {role: kit for role in roles_for(classes)})
+        doc = files.trio_document(more, "-".join(c.lower() for c in classes), "OGR", 4, {role: kit for role in roles_for(classes)}, DW)
         named = {row["e"] for entry in doc["roles"].values() for part in ("focus", "click", "carry", "worn", "proc", "plan", "noroom") for row in entry[part]}
         assert named and not named & skipped
         assert named <= shared_ids
@@ -424,7 +428,7 @@ def test_the_shared_file_has_no_unresolved_effect_and_no_fingerprint_and_no_evid
 
 def test_a_trio_file_has_the_offered_roles_only_and_item_keys_only(built):
     kit = pseudo_kit(built, ["PAL", "MNK", "BER"])
-    doc = files.trio_document(built, "pal-mnk-ber", "OGR", 4, {"tank": kit, "caster": kit})
+    doc = files.trio_document(built, "pal-mnk-ber", "OGR", 4, {"tank": kit, "caster": kit}, DW)
     assert list(doc["roles"]) == ["tank"]  # a caster build is not offered to a trio of PAL, MNK and BER, and melee had no kit
     entry = doc["roles"]["tank"]
     assert set(entry) == {"focus", "click", "carry", "worn", "proc", "plan", "noroom"}
@@ -441,7 +445,7 @@ def test_one_focus_for_each_type_in_a_plan_and_one_effect_of_a_kind_for_each_hos
     for slug in ("pal-mnk-ber", "clr-shd-shm", "wiz-mag-enc", "brd-nec-dru"):
         classes = [c.upper() for c in slug.split("-")]
         kit = pseudo_kit(built, classes)
-        doc = files.trio_document(built, slug, "OGR", 4, {role: kit for role in roles_for(classes)})
+        doc = files.trio_document(built, slug, "OGR", 4, {role: kit for role in roles_for(classes)}, DW)
         for role, entry in doc["roles"].items():
             types = [row["t"] for row in entry["focus"]]
             assert len(types) == len(set(types))
@@ -457,7 +461,7 @@ def test_a_plan_follows_the_rules_for_real_items(built, catalog):
     for slug in ("pal-mnk-ber", "clr-shd-shm", "wiz-mag-enc"):
         classes = [c.upper() for c in slug.split("-")]
         kit = pseudo_kit(built, classes)
-        doc = files.trio_document(built, slug, "OGR", 4, {role: kit for role in roles_for(classes)})
+        doc = files.trio_document(built, slug, "OGR", 4, {role: kit for role in roles_for(classes)}, DW)
         for entry in doc["roles"].values():
             assert entry["plan"]
             for row in entry["plan"]:
@@ -474,7 +478,7 @@ def test_the_trio_files_stay_under_the_budget_for_roles_full_of_rows(built):
     worst = 0
     for combo in sample:
         kit = pseudo_kit(built, list(combo))
-        doc = files.trio_document(built, "-".join(c.lower() for c in combo), "OGR", 4, {role: kit for role in roles_for(list(combo))})
+        doc = files.trio_document(built, "-".join(c.lower() for c in combo), "OGR", 4, {role: kit for role in roles_for(list(combo))}, DW)
         packed = files.gzip_size(jsonio.render(doc).encode("utf-8"))
         worst = max(worst, packed)
         assert packed <= files.TRIO_GZIP_LIMIT
@@ -525,6 +529,31 @@ def test_the_kit_of_the_opening_build_is_in_the_setup_defaults_json_names(tmp_pa
     defaults["setup"] = "ranged"  # (a setup the shard has no row for at that race and tier: the best row stands, and the file is not trusted over the rows)
     (folder / "defaults.json").write_text(json.dumps(defaults), encoding="utf-8")
     assert files.default_kits(folder)[2]["tank"] == kit(rows["dw"])
+
+
+def test_default_choices_name_the_setup_of_the_row_each_kit_is_read_from(tmp_path):
+    """The plan of a proc needs the weapon setup a kit is worn under, and it is the setup of the row the kit is read from (never worked out from the hands)."""
+    folder = tmp_path / "pal-mnk-ber"
+    shutil.copytree(REPO / "fixtures" / "site" / "results" / "pal-mnk-ber", folder)
+    shard = json.loads((folder / "strict-own.json").read_text(encoding="utf-8"))
+    rows = {r[3]: r for r in shard["scenarios"] if r[0] == "OGR" and r[1] == "tank" and r[2] == 4}
+    keys = [row[0] for row in shard["items"]]
+
+    def kit(row):
+        return [(place, keys[i]) for place, i in zip(shard["places"], shard["kits"][row[4]], strict=True) if i >= 0]
+
+    race, tier, chosen = files.default_choices(folder)
+    assert (race, tier) == ("OGR", 4) and chosen["tank"] == (kit(rows["dw"]), "dw")
+    assert files.default_kits(folder) == (race, tier, {role: found for role, (found, _) in chosen.items()})
+    best_melee = max((r for r in shard["scenarios"] if r[0] == "OGR" and r[1] == "melee" and r[2] == 4), key=lambda r: r[5])
+    assert chosen["melee"] == (kit(best_melee), best_melee[3])
+    defaults = json.loads((folder / "defaults.json").read_text(encoding="utf-8"))
+    defaults["setup"] = "2h"
+    (folder / "defaults.json").write_text(json.dumps(defaults), encoding="utf-8")
+    assert files.default_choices(folder)[2]["tank"] == (kit(rows["2h"]), "2h")
+    defaults["race"] = None
+    (folder / "defaults.json").write_text(json.dumps(defaults), encoding="utf-8")
+    assert files.default_choices(folder) is None
 
 
 def test_a_trio_with_no_default_race_has_no_kits(tmp_path):
@@ -615,7 +644,7 @@ def test_the_check_refuses_an_effect_the_shared_file_lacks_and_a_trio_made_for_a
 
 def test_the_check_refuses_a_host_the_item_table_lacks(results, built, catalog):
     kit = pseudo_kit(built, ["PAL", "MNK", "BER"])
-    doc = files.trio_document(built, "pal-mnk-ber", "OGR", 4, {"tank": kit})
+    doc = files.trio_document(built, "pal-mnk-ber", "OGR", 4, {"tank": kit}, DW)
     (results / "pal-mnk-ber").mkdir(exist_ok=True)
     (results / "pal-mnk-ber" / "exalt.json").write_text(jsonio.render(doc), encoding="utf-8")
     (results / "effects.json").write_text(jsonio.render(files.shared_document(built), per_line=("effects",)), encoding="utf-8")
@@ -803,7 +832,7 @@ def test_an_item_worn_in_an_any_place_of_a_real_kit_hosts_by_its_own_catalog_slo
         kit = pseudo_kit(built, classes)
         any_items = {key: place for place, key in kit if place.startswith("ANY")}
         assert len(any_items) == 2
-        doc = files.trio_document(built, slug, "OGR", 4, {role: kit for role in roles_for(classes)})
+        doc = files.trio_document(built, slug, "OGR", 4, {role: kit for role in roles_for(classes)}, DW)
         for entry in doc["roles"].values():
             for row in entry["plan"]:
                 if row["h"] in any_items:
@@ -847,7 +876,7 @@ def test_the_check_refuses_a_trio_row_whose_best_or_other_donor_or_plan_donor_th
     # data-2026-10-27: 16 trio files named the AMMO mounts as donors; the check looked at hosts only.
     # check_release refuses a shared-file donor the table lacks before it reads a trio file, so the trio check is called on its own here: a donor the shared file lists and the table lacks.
     kit = pseudo_kit(built, ["PAL", "MNK", "BER"])
-    doc = files.trio_document(built, "pal-mnk-ber", "OGR", 4, {"tank": kit})
+    doc = files.trio_document(built, "pal-mnk-ber", "OGR", 4, {"tank": kit}, DW)
     shared = files.shared_document(built)
     ids = {e["id"] for e in shared["effects"]}
     known = {key for e in shared["effects"] for key, _ in e["d"]}
@@ -885,3 +914,58 @@ def test_every_donor_of_the_real_shared_file_is_a_wearable_of_the_item_table(bui
     donors = {key for e in files.shared_document(built)["effects"] for key, _ in e["d"]}
     assert donors and all(grid.WEARABLE_SLOTS & slots[key] for key in donors)
     assert any(item["slots"] == ["AMMO"] and item["effects"] for item in catalog["items"])  # (the catalog has AMMO-only items with effects, none of them a donor)
+
+
+# ---- where a host is worn, what swings, and the items that cannot be upgraded ------------------------------------------------------------------------------------------------------------
+
+
+def test_the_hosts_the_plan_reads_carry_the_tier_rule_and_the_weapon_that_the_evaluator_would_build(built, catalog):
+    by_key = {item["key"]: item for item in catalog["items"]}
+    shield = next(item for item in catalog["items"] if "SECONDARY" in item["slots"] and (item.get("item_type") or "").lower() == "shield")
+    assert built.items[shield["key"]]["weapon"] is None  # (a shield has no weapon for the evaluator, whatever its page lists)
+    weapon = next(item for item in catalog["items"] if item["weapon"] and item["weapon"]["dmg"] and item["weapon"]["delay"] and "PRIMARY" in item["slots"])
+    assert built.items[weapon["key"]]["weapon"] == {"skill": weapon["weapon"]["skill"], "dmg": weapon["weapon"]["dmg"], "delay": weapon["weapon"]["delay"]}
+    assert built.items[weapon["key"]]["tier_rule"] == by_key[weapon["key"]]["tier_rule"]
+    assert files.hand_weapon({"slots": ["PRIMARY"], "weapon": {"skill": "1H Blunt", "dmg": None, "delay": 20}}) is None  # (no damage on the page: no weapon)
+    assert files.hand_weapon({"slots": ["PRIMARY"], "weapon": {"skill": "1H Blunt", "dmg": 5, "delay": None}}) is None
+    assert files.hand_weapon({"slots": ["PRIMARY"], "weapon": None}) is None and files.hand_weapon({"slots": ["HEAD"]}) is None
+    assert files.hand_weapon({"slots": ["PRIMARY"], "item_type": "Shield", "weapon": {"skill": "1H Blunt", "dmg": 5, "delay": 20}})["dmg"] == 5  # (a shield is an item of the off hand)
+    assert files.hand_weapon({"slots": ["SECONDARY"], "item_type": "SHIELD", "weapon": {"skill": "1H Blunt", "dmg": 5, "delay": 20}}) is None
+
+
+def test_a_proc_of_a_kit_goes_only_on_a_weapon_in_a_hand_that_swings_under_the_setup_the_kit_is_worn_under(built):
+    classes = ["PAL", "MNK", "BER"]
+    kit = pseudo_kit(built, classes)
+    for setup in ("stick", "ranged"):
+        entry = files.trio_document(built, "pal-mnk-ber", "OGR", 4, {"tank": kit}, {"tank": setup})["roles"]["tank"]
+        assert entry["proc"] and not [row for row in entry["plan"] if row["k"] == "proc"], setup
+        assert {row["w"] for row in entry["noroom"] if row["k"] == "proc"} <= {"swing", "primary", "slot", "place", "class", "taken"}
+        assert any(row["w"] == "swing" for row in entry["noroom"] if row["k"] == "proc")
+    for setup in ("1h-shield", "2h", "dw"):
+        entry = files.trio_document(built, "pal-mnk-ber", "OGR", 4, {"tank": kit}, {"tank": setup})["roles"]["tank"]
+        for row in entry["plan"]:
+            if row["k"] == "proc":
+                assert plan.swings(built.items[row["h"]], row["p"], setup) and row["p"] in ("PRIMARY", "SECONDARY"), (setup, row)
+
+
+def test_an_item_that_cannot_be_upgraded_is_no_donor_of_the_layer_the_shared_file_or_the_plan_but_a_carried_click_keeps_its_item(catalog, built):
+    from trioforge.effects import donors as dn
+    from trioforge.effects import layer
+
+    def eligible(effect):
+        return [d for d in effect["items"] if d["eligible"]]
+
+    sole = next(e for e in built.effects if e["kind"] in ("focus", "click", "worn", "proc") and e.get("mode") != "carry" and len(eligible(e)) == 1 and e.get("category") != "unresolved")
+    carried = next(e for e in built.effects if e["kind"] == "click" and e.get("mode") == "carry" and eligible(e))
+    marked = {eligible(sole)[0]["key"], eligible(carried)[0]["key"]}
+    other = files.build(dict(catalog, items=[dict(item, tier_rule="never") if item["key"] in marked else item for item in catalog["items"]]), frozen.spell_book(), J, "test")
+    assert all(not dn.movable(d) for e in other.effects for d in e["items"] if d["key"] in marked) and dn.movable({"tier_rule": "drop"}) and dn.movable({})
+    shared = {row["id"]: row for row in files.shared_document(other)["effects"]}
+    assert sole["id"] not in shared or eligible(sole)[0]["key"] not in [key for key, _ in shared[sole["id"]]["d"]]
+    assert eligible(carried)[0]["key"] in [key for key, _ in shared[carried["id"]]["d"]]  # (an Any Slot click is carried as it is: nothing moves)
+    for classes in (["PAL", "MNK", "BER"], ["WIZ", "MAG", "ENC"], ["CLR", "SHM", "DRU"]):
+        for role in roles_for(classes, bow=None):
+            wanted = {sole["id"]: eligible(sole)[0]["key"]}
+            for entries in layer.layer(classes, role, other.ctx).values():
+                for option in entries:
+                    assert option["effect"] not in wanted or wanted[option["effect"]] not in (option["donor"], *option["others"])

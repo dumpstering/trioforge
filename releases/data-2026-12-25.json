@@ -1,0 +1,12 @@
+{
+ "format": 1,
+ "release": "data-2026-12-25",
+ "asset_sha256": "dad7f33be19d60d4167dc558a0e347c0d0a22f8a944ad199da75faa0f3cf2b6f",
+ "catalog_sha256": "a8e67c665da414c910f60c57dc8ae27a82980cd75d5ce09e1d5ed76d34173a13",
+ "catalog_date": "2026-12-19",
+ "rules_version": "2026-12-19",
+ "code_hash": "5f3a884a286ac93cfdcb99a998af4391a7c5ef3a138df4eff6fd6cbd4daa096d",
+ "solver": {"canonical":true,"mip_rel_gap":0.0,"mip_abs_gap":1e-09,"presolve":"off","random_seed":0,"threads":1,"mip_feasibility_tolerance":1e-09,"primal_feasibility_tolerance":1e-09,"time_limit":null,"highs":"1.15.1","revision":"04024d7"},
+ "build_options": {"any_rule":"all","haste_assumed":null,"wear_best_haste":["melee","ranged","tank"]},
+ "snapshot_id": "7070d8e0c6aba5945dc0ee248d59b435"
+}

@@ -596,7 +596,7 @@ def test_the_page_of_an_item_has_the_places_picture_only_where_every_place_it_fi
     assert [sorted(n.classes) for n in heading.find_all("span")] == ([["art", f"art-{want}"]] if want else [])
     assert heading.text() == "Cap of the Archmage"  # (the name as it was, with or without a picture)
     if want is None:
-        assert [n for n in html.find("main").find_all("span") if "art" in n.classes] == []
+        assert [n for n in html.find("main").find_all("span") if "art" in n.classes and not any(c.startswith("art-yule-") for c in n.classes)] == []  # (the festive figures at the top of the page are no places picture)
     shard = json.loads((out / "data" / "pal-mnk-ber" / "wiki-own.json").read_text(encoding="utf-8"))
     assert shard["icons"]  # (the other items of the page's shards have theirs)
 

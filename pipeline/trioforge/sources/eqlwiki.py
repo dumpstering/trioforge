@@ -607,13 +607,37 @@ def fixture_slug(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", ascii_text.lower().replace("'", "")).strip("-")
 
 
+def _reply_titles(reply: Any) -> list[str]:
+    """The titles of the pages of a raw API reply, in reply order (none for anything that is not such a reply)."""
+    pages = (reply.get("query") or {}).get("pages") if isinstance(reply, dict) else None
+    return [page["title"] for page in pages if isinstance(page, dict) and isinstance(page.get("title"), str)] if isinstance(pages, list) else []
+
+
+def _refuse_other_page(path: Path, titles: list[str]) -> None:
+    """Raise :class:`_Refusal` when ``path`` exists and does not hold the page(s) ``titles``. The file name is the title in lower case (:func:`fixture_slug`), and the wiki tells apart two pages whose titles differ
+    by case ("Unfortunate news", "Unfortunate News"): the second one recorded must not replace the first without a word. A file that holds no page title cannot be told from another page and is refused too."""
+    if not path.exists():
+        return
+    try:
+        stored = _reply_titles(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        stored = []
+    if stored != titles:
+        holds = " and ".join(repr(title) for title in stored) or "no page"
+        raise _Refusal(
+            f"{path} holds {holds}, not {' and '.join(repr(title) for title in titles) or 'this page'}: file names are lower case, so two titles that differ by case would share it. "
+            "Nothing was written to it; move or rename that file first (a page can be saved under another name by hand), or record into another folder."
+        )
+
+
 def run_record(client: PoliteClient, titles: Sequence[str], out: Path, say=print) -> list[Path]:
-    """Save the raw API reply for each title, one request per title, to ``out/<slug>.json``."""
+    """Save the raw API reply for each title, one request per title, to ``out/<slug>.json``. A file that holds another page (a title that differs only by case) is not overwritten: :class:`_Refusal`."""
     out.mkdir(parents=True, exist_ok=True)
     written = []
     for title in titles:
         response = client.get_json({**_REVISION_PARAMS, "titles": title})
         path = out / f"{fixture_slug(title)}.json"
+        _refuse_other_page(path, _reply_titles(response) or [title])
         _atomic_write(path, _json_bytes(response, indent=1))
         written.append(path)
         for record in page_records(response):

@@ -84,6 +84,9 @@ def spell_from_row(row: dict[str, Any], level: int) -> dict[str, Any]:
     }  # fmt: skip
 
 
+_NOT_ASKED: Any = object()  # (``SpellBook.load`` with no ``expansions``: the file's record of them is not asked)
+
+
 class SpellBook:
     """The rows of the derived spell file, found by name, and the spells every class learns up to the learn limit the file was made for.
 
@@ -104,9 +107,11 @@ class SpellBook:
         self._class_spells: dict[int, list[dict[str, Any]]] = {}
 
     @classmethod
-    def load(cls, path: str | Path, *, learn_cap: int) -> SpellBook:
+    def load(cls, path: str | Path, *, learn_cap: int, expansions: Any = _NOT_ASKED) -> SpellBook:
         """Read the derived file (``ValueError`` if it is not one, or if it was made for another learn limit than ``learn_cap``, the one the rules say: the file selects its class spells by it, and a file that
-        holds the spells of another limit would be taken for the spells a character knows)."""
+        holds the spells of another limit would be taken for the spells a character knows). ``expansions`` is the rule ``level.spell_expansions`` as :func:`trioforge.rules.spell_expansions` gives it
+        (a ``SpellExpansions``, or None for rules that hold none): a file whose record of expansions is not the rule's value is refused as one of another learn limit is, because it counts the spells of
+        other expansions; a caller that gives none asks nothing of the record (a test of something else)."""
         document = json.loads(Path(path).read_text(encoding="utf-8"))
         if not isinstance(document, dict) or not isinstance(document.get("spells"), list) or type(document.get("cap")) is not int:
             raise ValueError(f"{Path(path).name} is not a derived spell file for the effects layer")
@@ -115,6 +120,13 @@ class SpellBook:
                 f"{Path(path).name} was derived for the spells learned at level {document['cap']} or below, but the learn limit of the rules is {learn_cap}: derive it again (python -m trioforge.effects.derive) "
                 "or give the rules the learn limit the file was made for"
             )
+        if expansions is not _NOT_ASKED:
+            wanted = None if expansions is None else expansions.value()
+            if document.get("expansions") != wanted:
+                raise ValueError(
+                    f"{Path(path).name} was derived for the expansions {document.get('expansions')!r}, but the rules say {wanted!r} (level.spell_expansions): derive it again (python -m trioforge.effects.derive) "
+                    "or give the rules the expansions the file was made for"
+                )
         inputs = (document.get("provenance") or {}).get("inputs") or [{}]
         names = document.get("catalog_names")
         if names is not None and (not isinstance(names, list) or not all(isinstance(name, str) for name in names)):

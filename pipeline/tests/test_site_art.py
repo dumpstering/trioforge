@@ -105,7 +105,8 @@ def test_every_animation_of_the_stylesheets_is_stopped_for_reduced_motion():
     css = (STATIC / "site.css").read_text(encoding="utf-8")
     block = re.search(r"@media \(prefers-reduced-motion: reduce\)\s*\{(.*?)\n\}", css, re.DOTALL)
     assert block, "no reduced-motion block"
-    assert re.search(r"\*,\s*\*::before,\s*\*::after\s*\{[^}]*animation:\s*none\s*!important", block.group(1))
+    mark = r':root:not\(\[data-motion="on"\]\)'  # (the visitor who chose movement for the festive art, in the weeks, has that mark on the root: the rule is for every other root, which is every root of a page out of the weeks; test_site_season_pages.py holds the rest)
+    assert re.search(rf"{mark} \*,\s*{mark} \*::before,\s*{mark} \*::after\s*\{{[^}}]*animation:\s*none\s*!important", block.group(1))
     sprites = (ART / "art.css").read_text(encoding="utf-8")
     for name in re.findall(r"animation:(art-[a-z0-9-]+) ", sprites):
         assert f"@keyframes {name}{{to{{background-position:" in sprites  # the first frame is where the sprite rests (position 0 0), the keyframe only moves it

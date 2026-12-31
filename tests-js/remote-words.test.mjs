@@ -136,9 +136,9 @@ describe("the panel of a shared kit", () => {
   }
 
   it("says that this page works out the value in the default build and that TrioForge's server does in a remote one", () => {
-    expect(lead(false)).toBe("This is a shared kit. Its link lists the items and nothing else; this page works out its value.");
+    expect(lead(false)).toBe("This is a shared kit. Its link lists the items and the settings of the page it came from, and nothing else; this page works out its value.");
     document.body.innerHTML = "";
-    expect(lead(true)).toBe("This is a shared kit. Its link lists the items and nothing else; TrioForge's server works out its value.");
+    expect(lead(true)).toBe("This is a shared kit. Its link lists the items and the settings of the page it came from, and nothing else; TrioForge's server works out its value.");
   });
 });
 

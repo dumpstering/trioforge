@@ -3,6 +3,7 @@
 //   npm run e2e                                    the whole suite; it builds the site and starts the preview itself
 //   npm run e2e -- --project=phone-dark -g axe     one view, some tests
 //   TRIOFORGE_RESULTS=build/results npm run e2e    against real results instead of the synthetic fixture
+//   TRIOFORGE_LOOK=season npm run e2e              every test looks at the site on a day inside the weeks of the festival (14 December to 6 January), where they look at it on a day outside them by default
 //
 // A project is one of the four views the checks run in: a 1280 px or a 360 px wide window, with the system in light or in dark
 // mode. A test whose title has @once does not depend on the view and runs once, in the project "once".
@@ -25,9 +26,14 @@ export const ANALYTICS_ORIGIN = `http://127.0.0.1:${ANALYTICS_PORT}`;
 export const ANALYTICS_TOKEN = "0123456789abcdef0123456789abcdef";
 
 // the fourth preview is the fixture made from a small catalog of its own (pipeline/tests/preview_catalog.py, TRIOFORGE_PREVIEW_CATALOG=1 for scripts/preview.mjs), so that the page of an item names who drops it:
-// only tests-e2e/item-creatures.spec.mjs and tests-e2e/spoilers.spec.mjs use it (the catalog also tags some items as new, for the spoiler filter). It is always that generated fixture, whatever TRIOFORGE_RESULTS says (scripts/preview-plan.mjs: resultsChoice).
+// only tests-e2e/item-creatures.spec.mjs, tests-e2e/spoilers.spec.mjs and tests-e2e/pets.spec.mjs use it (the catalog also tags some items as new, for the spoiler filter, and the results hold a second trio, a copy of the fixture's named for a trio with a Shadow Knight, whose page has the section Pet gear). It is always that generated fixture, whatever TRIOFORGE_RESULTS says (scripts/preview-plan.mjs: resultsChoice).
 const CATALOG_PORT = Number(process.env.TRIOFORGE_PREVIEW_CATALOG_PORT ?? PORT + 3);
 export const CATALOG_ORIGIN = `http://127.0.0.1:${CATALOG_PORT}`;
+
+// the fifth preview is the fixture with copies of its trio under the addresses of other trios (pipeline/tests/preview_trios.py, TRIOFORGE_PREVIEW_TRIOS=1 for scripts/preview.mjs), so that the trio finder has
+// something to filter and a swap to follow: only tests-e2e/finder.spec.mjs uses it. It is always that generated fixture, whatever TRIOFORGE_RESULTS says.
+const TRIOS_PORT = Number(process.env.TRIOFORGE_PREVIEW_TRIOS_PORT ?? PORT + 4);
+export const TRIOS_ORIGIN = `http://127.0.0.1:${TRIOS_PORT}`;
 
 const WINDOWS = { desktop: { width: 1280, height: 900 }, phone: { width: 360, height: 740 } };
 const matrix = Object.entries(WINDOWS).flatMap(([size, viewport]) =>
@@ -90,6 +96,13 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 180_000,
       env: { TRIOFORGE_PREVIEW_PORT: String(CATALOG_PORT), TRIOFORGE_PREVIEW_CATALOG: "1", TRIOFORGE_PREVIEW_DIST: "site/dist-catalog" },
+    },
+    {
+      command: "node scripts/preview.mjs",
+      url: `${TRIOS_ORIGIN}/`,
+      reuseExistingServer: false,
+      timeout: 180_000,
+      env: { TRIOFORGE_PREVIEW_PORT: String(TRIOS_PORT), TRIOFORGE_PREVIEW_TRIOS: "1", TRIOFORGE_PREVIEW_DIST: "site/dist-trios" },
     },
   ],
 });

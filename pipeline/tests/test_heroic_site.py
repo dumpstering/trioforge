@@ -37,12 +37,12 @@ def record(stats, **changes):
 
 def test_a_row_of_wear_this_names_the_heroic_stats_after_the_plain_ones():
     vec = at_tier(record({"AC": 10, "STR": 20, "STA": 40}), 11, LIVE)
-    assert view.item_stat_text(vec) == "AC +21, STR +42, STA +84, Heroic STR +4, Heroic STA +8, Weight 0.1"
+    assert view.item_stat_text(vec) == "AC +23, STR +42, STA +84, Heroic STR +4, Heroic STA +8, Weight 0.1"  # (AC 10: 21 by the tier rule and a fifth of 10, 2)
 
 
 def test_the_heroic_stats_come_in_the_order_of_the_model_and_before_the_haste_and_the_resists():
     vec = at_tier(record({"INT": 30, "WIS": 10, "AGI": 25, "HASTE": 20}, sv={"FIRE": 10}), 11, LIVE)
-    assert view.item_stat_text(vec).split(", ") == ["AGI +52", "WIS +21", "INT +63", "Heroic AGI +5", "Heroic WIS +2", "Heroic INT +6", f"Haste +{vec.haste}%", "FR +21", "Weight 0.1"]
+    assert view.item_stat_text(vec).split(", ") == ["AGI +52", "WIS +21", "INT +63", "Heroic AGI +5", "Heroic WIS +2", "Heroic INT +6", f"Haste +{vec.haste}%", "FR +23", "Weight 0.1"]  # (FR 10: 21 and a fifth, 2)
 
 
 def test_a_row_below_the_top_tier_and_a_row_of_the_frozen_world_has_no_heroic_figure():
@@ -83,6 +83,17 @@ def test_the_rules_of_a_table_with_heroic_rows_name_the_amplification():
     assert [ref.id for ref in with_heroic] == ["tier.stat_rule", "tier.amplification", "tier.weight_pct", "tier.weight_floor"]
     without = view._rules_of(view._rows(tiers_to_11({"CHA": 20})), book)
     assert "tier.amplification" not in [ref.id for ref in without]
+
+
+def test_the_rules_of_a_table_name_the_amplification_for_a_number_it_changed_that_is_no_heroic_row():
+    """An item with charisma or a resist only has no heroic row, and its figure at +11 is still the Amplification's (a fifth of the untiered value): the page says ``amplified`` and the rule is named."""
+    book = content.load_rulebook(REPO / "rules" / "rules.json")
+    vecs = tiers_to_11({"CHA": 20})
+    assert [row.key for row in view._rows(vecs)] == ["CHA", "WEIGHT"] and view._amplified(vecs[11]) and not view._amplified(vecs[10])
+    assert [ref.id for ref in view._rules_of(view._rows(vecs), book, amplified=True)] == ["tier.stat_rule", "tier.amplification", "tier.weight_pct", "tier.weight_floor"]
+    assert "tier.amplification" not in [ref.id for ref in view._rules_of((), book, amplified=True)]  # (no row, no table to name it under)
+    assert view.stat_rule_ids(True) == (view.STAT_RULES[0], view.AMPLIFICATION_RULE, *view.STAT_RULES[1:]) and view.stat_rule_ids(False) == view.STAT_RULES
+    assert view._amplified(dataclasses.replace(vecs[10], heroic={"STR": 1}))  # (a vector made by hand with a heroic stat counts as well)
 
 
 # ---- the totals a shard publishes -----------------------------------------------------------------------------------------------------

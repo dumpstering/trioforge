@@ -154,6 +154,25 @@ def test_a_field_the_tooltip_leaves_out_keeps_the_wiki_value_and_the_report_says
     assert {"weight", "size", "races", "deity"} <= set(unknown["fields"])
 
 
+def test_a_wiki_line_left_blank_that_the_tooltip_does_not_replace_keeps_its_warning_so_the_note_says_left_blank():
+    """The wiki wrote pages with blank Class and Race lines on 2026-12-18. A tooltip that states the class and no race leaves the race of the wiki in place, an empty list: its warning stays too, or the note would say
+    that the page states race NONE, which it does not. The warning of a line the tooltip replaced (the class here) goes, as ever: the parse warnings are those of the tooltip for what it states."""
+    from trioforge.data import evidence
+
+    blank = WIKI_CHECKMATE.replace("Class: WAR MNK ROG BER<br>", "Class: <br>").replace("Race: ALL<br>", "Race: <br>")
+    wiki = wiki_item(content=blank)
+    assert wiki["classes"] == [] and wiki["races"] == [] and {"code": "bad-value", "field": "race"} in wiki["parse_warnings"]
+    page = tooltip(["Slot: EAR", "AC: 6", "Class: BER"])
+    (merged,), report = eqlt_merge.merge_eqlegendstools([wiki], [page])
+    assert merged["classes"] == ["BER"] and merged["races"] == []
+    assert {"code": "bad-value", "field": "race"} in merged["parse_warnings"] and {"code": "bad-value", "field": "class"} not in merged["parse_warnings"]
+    assert evidence._empty_list(merged, "races", "race") == "left blank"
+    assert "races" in report["left_unknown"][0]["fields"]
+    stated = tooltip(["Slot: EAR", "AC: 6", "Class: BER", "Race: HUM ERU"])  # a tooltip that states the race replaces the wiki's list and its warning
+    (merged,), _ = eqlt_merge.merge_eqlegendstools([wiki], [stated])
+    assert merged["races"] and {"code": "bad-value", "field": "race"} not in merged["parse_warnings"]
+
+
 def test_a_new_item_with_no_weight_has_none_not_zero():
     (added,), _ = eqlt_merge.merge_eqlegendstools([], [tooltip(["Slot: EAR", "Class: ALL"])])
     assert added["weight"] is None and added["size"] is None and added["stats"] == {}
@@ -323,3 +342,57 @@ def test_a_skipped_new_page_still_reports_its_parse_warnings():
     items, report = eqlt_merge.merge_eqlegendstools([], [page])
     assert items == [] and report["skipped"] == [{"slug": "warned-ring", "name": "Warned Ring", "missing": ["class"]}]
     assert [w["slug"] for w in report["parse_warnings"]] == ["warned-ring"] and report["parse_warnings"][0]["warnings"]
+
+
+# ---- an item that cannot be upgraded --------------------------------------------------------------------------------------
+
+WIKI_CANNOT = WIKI_CHECKMATE.replace("|notes = super rare and low drop rate", "|notes = Item cannot be upgraded with motes")
+SAYS_CANNOT = copy.copy(CHECKMATE)
+SAYS_CANNOT.no_upgrade = True
+
+
+def test_a_tooltip_that_says_the_item_cannot_be_upgraded_gives_the_rule_never_and_names_its_site_as_the_reason():
+    (merged,), _ = eqlt_merge.merge_eqlegendstools([wiki_item()], [SAYS_CANNOT])
+    validate_item(merged)
+    assert merged["tier_rule"] == "never" and merged["no_upgrade_source"] == "eqlegendstools"
+    assert merged["sources"]["drops"] == [{"zone": "Nektropos Castle", "npcs": ["The Game Master"]}]  # (it still drops: the rule is no source)
+
+
+def test_an_item_the_wiki_lacks_that_the_site_says_cannot_be_upgraded_is_added_with_the_rule_never():
+    (added,), _ = eqlt_merge.merge_eqlegendstools([], [SAYS_CANNOT])
+    validate_item(added)
+    assert added["key"] == "rlt-checkmate" and added["tier_rule"] == "never" and added["no_upgrade_source"] == "eqlegendstools"
+
+
+def test_a_tooltip_that_says_nothing_leaves_the_rule_of_an_ordinary_item_as_it_was():
+    (merged,), _ = eqlt_merge.merge_eqlegendstools([wiki_item()], [CHECKMATE])
+    assert merged["tier_rule"] == "drop" and "no_upgrade_source" not in merged
+    (added,), _ = eqlt_merge.merge_eqlegendstools([], [CHECKMATE])
+    assert added["tier_rule"] == "drop" and "no_upgrade_source" not in added
+
+
+def test_a_wiki_page_that_says_so_keeps_the_rule_when_the_tooltip_says_nothing_and_the_site_comes_first_when_both_say_it():
+    wiki = wiki_item(content=WIKI_CANNOT)
+    assert wiki["tier_rule"] == "never" and wiki["no_upgrade_source"] == "wiki"
+    (kept,), _ = eqlt_merge.merge_eqlegendstools([wiki], [CHECKMATE])
+    validate_item(kept)
+    assert kept["tier_rule"] == "never" and kept["no_upgrade_source"] == "wiki"  # (one source that says it is enough: a tooltip that is silent says nothing against it)
+    (both,), _ = eqlt_merge.merge_eqlegendstools([wiki], [SAYS_CANNOT])
+    assert both["tier_rule"] == "never" and both["no_upgrade_source"] == "eqlegendstools"
+
+
+def test_two_wiki_pages_of_one_item_are_told_apart_by_the_spelling_of_the_name_that_is_the_sites_letter_for_letter():
+    exact = wiki_item(pageid=1, title="Checkmate")
+    other = wiki_item(pageid=2, title="Checkmate", content=WIKI_CHECKMATE.replace("itemname = Checkmate", "itemname = Checkmat`e"))  # (a copy whose name differs in a mark that the comparison ignores)
+    other["name"] = "Check`mate"
+    assert eqlt_merge._same_name(other["name"]) == eqlt_merge._same_name(exact["name"]) and other["name"] != exact["name"]
+    items, report = eqlt_merge.merge_eqlegendstools([other, exact], [CHECKMATE])
+    by_key = {item["key"]: item for item in items}
+    assert by_key["w1"]["origin"] == {"source": "eqlegendstools", "slug": "checkmate", "overrides_wiki": True}  # (the page that is spelled as the site spells it)
+    assert "origin" not in by_key["w2"] and by_key["w2"]["stats"] == other["stats"]  # (the other is left as the wiki has it)
+    assert report["overridden"] == [{"key": "w1", "name": "Checkmate", "slug": "checkmate"}] and report["added"] == []
+
+
+def test_two_wiki_pages_that_both_have_the_sites_spelling_are_still_a_build_error():
+    with pytest.raises(ValueError, match=r"Checkmate.*w1.*w2"):
+        eqlt_merge.merge_eqlegendstools([wiki_item(pageid=1), wiki_item(pageid=2)], [CHECKMATE])

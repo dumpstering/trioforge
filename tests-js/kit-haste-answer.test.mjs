@@ -5,6 +5,9 @@
 // shard lists has no stats text to take the haste from. The item then carries its worn haste at the tier of the answer, from its record, made by the one rule the engine's `atTier` uses
 // (`wornHaste`, engine/tiers.js: `atTier` calls it too), and the step a tier is the page's own (`data-haste-tier` of the main element, the rule `haste.worn_per_tier` as the build read it).
 //
+// At the top tier of a world with the Amplification the item has 5 more worn haste (the rule `tier.amplification`, its haste term), which the page says by `data-amp-haste` and `data-amp-haste-tier` of the main element
+// (the engine's `atTier` has no Amplification, and a world without the slot writes neither attribute); the chip of such a row says it too.
+//
 // Every name and number of the item is invented (pipeline/tests/test_site_fixture_items.py).
 
 import { readFileSync } from "node:fs";
@@ -39,11 +42,16 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function open(extra) {
+function open(extra, amplification = null) {
   const table = { ...TABLE, count: TABLE.items.length + extra.length, items: [...TABLE.items, ...extra] };
   const site = makeSite({ items: encode(table) });
   mountPage();
   document.getElementById("main").dataset.ev = "wiki";
+  if (amplification !== null) {
+    // (a world with the slot: the build writes the two attributes; the fixture's shards go to +10, so the tier that opens the slot is one of theirs here, where the live world's is +11)
+    document.getElementById("main").dataset.ampHaste = String(amplification.bonus);
+    document.getElementById("main").dataset.ampHasteTier = String(amplification.tier);
+  }
   window.history.replaceState(null, "", "/trio/pal-mnk-ber/");
   site.files.set("/engine-manifest.json", encode(site.manifestJson));
   const net = siteFetch(site);
@@ -69,7 +77,7 @@ const seen = (row) => {
 };
 const chips = () => rows().map(seen);
 
-async function solved(t, kit, count = 1) {
+async function solved(t, kit, count = 1, tier = "10") {
   if (count === 1) {
     $("#buffs-own").checked = true;
     change($("#buffs-own"));
@@ -82,7 +90,7 @@ async function solved(t, kit, count = 1) {
     slider.checked = true;
     change(slider);
   } else {
-    $("#sw-tier").value = "10";
+    $("#sw-tier").value = tier;
     change($("#sw-tier"));
   }
   await sent(t, count);
@@ -115,6 +123,35 @@ describe("the rule the chip and the engine share", () => {
   it("has its step from the page, the same as the bundle's rule (the build reads it from the rules: pipeline/tests/test_site_kit_haste.py)", () => {
     mountPage();
     expect(document.getElementById("main").dataset.hasteTier).toBe(String(STEP));
+  });
+});
+
+describe("an answer of the optimizer in a world with the Amplification", () => {
+  const AMPLIFICATION = { bonus: 5, tier: 10 };
+  const RIGID = { ...SASH, id: 90997, name: "Rigid Sash", tier_rule: "never" };
+
+  it("adds the haste of the slot at its tier and not below it", async () => {
+    const t = open([SASH], AMPLIFICATION);
+    await solved(t, kitWith([WAIST, "w90999@4"]));
+    expect(seen(rows()[WAIST])).toBe(`Haste ${37 + 4 * STEP}%`);
+    await solved(t, kitWith([WAIST, "w90999@10"]), 2, "10");
+    await vi.waitFor(() => expect(seen(rows()[WAIST])).toBe(`Haste ${37 + 10 * STEP + AMPLIFICATION.bonus}%`));
+  });
+
+  it("adds none to an item with no worn haste, to a slow one, or to one that cannot be upgraded", async () => {
+    for (const [record, ident, chip] of [[PLAIN, "w90998@10", ""], [{ ...SASH, stats: { HASTE: -5 } }, "w90999@10", ""], [RIGID, "w90997@10", "Haste 37%"]]) {
+      const t = open([record], AMPLIFICATION);
+      await solved(t, kitWith([WAIST, ident]));
+      await solved(t, kitWith([WAIST, ident]), 2, "10");
+      await vi.waitFor(() => expect(seen(rows()[WAIST]), ident).toBe(chip));
+      document.body.innerHTML = "";
+    }
+  });
+
+  it("adds nothing when the page says none: the attributes of a world without the slot are not written", () => {
+    mountPage();
+    expect(document.getElementById("main").dataset.ampHaste).toBeUndefined();
+    expect(document.getElementById("main").dataset.ampHasteTier).toBeUndefined();
   });
 });
 

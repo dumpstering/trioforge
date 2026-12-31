@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TrioForge kit presets",
+  "description": "The presets of the trio page: a plain name and sentence for a position of the page's own priorities and sliders, the builds it is offered for, and the multipliers it sets. Read by trioforge.site.presets.",
+  "type": "object",
+  "required": ["version", "seal", "source", "notes", "presets", "left_out"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "seal": { "enum": ["model"] },
+    "source": { "type": "string", "pattern": "\\S" },
+    "notes": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
+    "presets": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/preset" } },
+    "left_out": { "type": "array", "items": { "$ref": "#/$defs/left_out" } }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$" },
+    "sentence": { "type": "string", "minLength": 8, "maxLength": 300, "pattern": "\\S" },
+    "build": { "enum": ["tank", "shield", "melee", "ranged", "castertank", "caster"] },
+    "stat": { "enum": ["hp", "ac", "mana", "atk", "dex", "haste", "resists", "end"] },
+    "group": { "enum": ["AC", "MANA", "ATK+HASTE", "SV", "regen"] },
+    "priorities": {
+      "description": "The stats of the priorities control that are not Normal, each with its multiplier of the build's own weight: 0 (Off), 0.5 (Low), 2 (High) or 4 (Top).",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/stat" },
+      "additionalProperties": { "enum": [0, 0.5, 2, 4] }
+    },
+    "groups": {
+      "description": "The groups of the sliders that are not at x1, each with its position: 0.5 or 2.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/group" },
+      "additionalProperties": { "enum": [0.5, 2] }
+    },
+    "sets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "priorities": { "$ref": "#/$defs/priorities" },
+        "groups": { "$ref": "#/$defs/groups" }
+      }
+    },
+    "preset": {
+      "type": "object",
+      "required": ["id", "label", "says", "builds"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "label": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^\\S(.*\\S)?$" },
+        "says": { "$ref": "#/$defs/sentence" },
+        "builds": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/build" } },
+        "priorities": { "$ref": "#/$defs/priorities" },
+        "groups": { "$ref": "#/$defs/groups" },
+        "by_build": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/build" },
+          "additionalProperties": { "$ref": "#/$defs/sets" }
+        }
+      }
+    },
+    "left_out": {
+      "type": "object",
+      "required": ["id", "label", "says", "why"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "label": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "says": { "$ref": "#/$defs/sentence" },
+        "why": { "type": "string", "minLength": 8, "pattern": "\\S" }
+      }
+    }
+  }
+}

@@ -35,14 +35,16 @@ from __future__ import annotations
 
 import argparse
 import codecs
+import concurrent.futures
 import hashlib
 import itertools
 import json
+import multiprocessing
 import os
 import re
 import stat
 import sys
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import NamedTuple
 
 from . import logshape
@@ -97,6 +99,10 @@ CHUNK_SIZE = 1 << 20
 SAMPLE_SIZE = 8192
 # A line longer than this is scanned in pieces, so one huge line cannot fill the memory.
 MAX_LINE = 1 << 20
+# The files named on the command line are scanned by several processes when there are at least this many (starting them takes a second or two).
+POOL_MIN_FILES = 500
+# A task of the processes is this many files at most, so that the heavy ones (the long pages) do not all fall to one process.
+POOL_CHUNK_FILES = 16
 # After this many findings in one file the scan of that file stops.
 MAX_FINDINGS_PER_FILE = 10_000
 # The set of tokens known to be harmless is emptied when it grows past this size.
@@ -976,6 +982,101 @@ def scan_paths(
     return found
 
 
+# ---- several processes ---------------------------------------------------------------------
+
+
+def _process_limit() -> int | None:
+    """The most processes a pool can have: 61 on Windows, which is what ``ProcessPoolExecutor`` takes there whatever the computer has, and no limit elsewhere."""
+    return 61 if sys.platform == "win32" else None
+
+
+def default_jobs() -> int:
+    """The default of ``--jobs``: the processors of this computer less two, at least one, and no more than the processes a pool can have."""
+    jobs = max(1, (os.cpu_count() or 1) - 2)
+    limit = _process_limit()
+    return jobs if limit is None else min(jobs, limit)
+
+
+#: What a process of the pool scans with: the same context a one-process scan makes (:class:`_Ctx`), made once by each from the key and the lists it was handed.
+_POOL_CTX: _Ctx | None = None
+
+
+def _start_pool_process(key, deny, allow, phrases, line_allow) -> None:
+    """Make the context of a process of the pool. What it was handed (the key, the lists, the masker) is the parent's own data, sent over the pipe that starts the process: no command line, environment
+    variable, file or log carries it. A failure is said in words that hold none of it."""
+    global _POOL_CTX
+    try:
+        _POOL_CTX = _Ctx(key, deny, allow, phrases, line_allow, None)
+    except Exception:
+        raise RuntimeError("a process of the scan could not be set up") from None
+
+
+def _scan_chunk(chunk: Sequence[tuple[str, str]]) -> tuple[list[Finding], int, int]:
+    """Scan the files of a chunk (each a display path and a real path) as :func:`scan_paths` does, and give back what it found, the number of files and the number it skipped."""
+    ctx = _POOL_CTX
+    if ctx is None:
+        raise RuntimeError("a process of the scan was not set up")
+    stats = {"files": 0, "skipped": 0}
+    reader = _worktree_reader(dict(chunk), set())
+    found: list[Finding] = []
+    for display, _real in chunk:
+        found.extend(_scan_file(ctx, display, reader, None, stats))
+    return found, stats["files"], stats["skipped"]
+
+
+def _map_in_processes(function: Callable, tasks: Sequence, jobs: int, initializer: Callable | None = None, initargs: tuple = ()) -> Iterator:
+    """``function`` of each task, in ``jobs`` processes (started by spawn, which every platform has), the results in the order of the tasks. The first task that fails raises what it raised (a file that cannot be read
+    raises :class:`FileReadError`, as in the one process); a process that stops without an answer is a :class:`ScanError`, never a result."""
+    if not tasks:
+        return
+    limit = _process_limit()
+    try:
+        executor = concurrent.futures.ProcessPoolExecutor(
+            max_workers=min(jobs, len(tasks), jobs if limit is None else limit), mp_context=multiprocessing.get_context("spawn"), initializer=initializer, initargs=initargs
+        )
+    except (ValueError, OSError):
+        raise ScanError("the processes of the scan could not be started") from None
+    try:
+        try:
+            yield from executor.map(function, tasks)
+        except concurrent.futures.BrokenExecutor:  # (BrokenProcessPool: a process died, or could not be started)
+            raise ScanError("a process of the scan stopped before it answered: the scan is not complete") from None
+    finally:
+        executor.shutdown(wait=True, cancel_futures=True)
+
+
+def scan_files_in_processes(
+    paths: Sequence[str],
+    real_of: Mapping[str, str],
+    key: bytes | None,
+    deny: Iterable[str],
+    allow: Iterable[str],
+    phrases=None,
+    *,
+    line_allow=None,
+    stats: dict | None = None,
+    jobs: int,
+) -> list[Finding]:
+    """What :func:`scan_paths` finds in the files ``paths`` (display paths, with ``real_of`` the real path of each), made by ``jobs`` processes: the findings are the same, in the order of the files, and so are the
+    counts put in ``stats``. Each process opens its own files, as the reader of :func:`_worktree_reader` does. A file that cannot be read stops the scan with :class:`FileReadError` (the first, in the order of the
+    files), and a scan in which any file was not scanned is an error."""
+    size = max(1, min(POOL_CHUNK_FILES, len(paths) // (jobs * 8) or 1))
+    chunks = [[(path, real_of[path]) for path in paths[start : start + size]] for start in range(0, len(paths), size)]
+    initargs = (key, deny, allow, phrases, line_allow)
+    found: list[Finding] = []
+    files = skipped = 0
+    for part, scanned, left in _map_in_processes(_scan_chunk, chunks, jobs, _start_pool_process, initargs):
+        found.extend(part)
+        files += scanned
+        skipped += left
+    if files != len(paths):
+        raise ScanError("a process of the scan did not scan every file: the scan is not complete")
+    if stats is not None:
+        stats["files"] = stats.get("files", 0) + files
+        stats["skipped"] = stats.get("skipped", 0) + skipped
+    return found
+
+
 # ---- history and identity ----------------------------------------------------------------------
 
 
@@ -1449,6 +1550,16 @@ class _Parser(argparse.ArgumentParser):
         raise _Exit(status)
 
 
+def _jobs_argument(text: str) -> int:
+    try:
+        number = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("not a number") from None
+    if number < 1:
+        raise argparse.ArgumentTypeError("at least 1")
+    return number
+
+
 def _build_parser(out, err) -> _Parser:
     parser = _Parser(out, err)
     parser.add_argument("paths", nargs="*", metavar="PATH", help="files or folders to scan")
@@ -1470,6 +1581,16 @@ def _build_parser(out, err) -> _Parser:
         "--explain",
         action="store_true",
         help="also print the matched text (refused in CI and when output is not a terminal)",
+    )
+    parser.add_argument(
+        "--jobs",
+        type=_jobs_argument,
+        default=None,
+        metavar="N",
+        help=(
+            "how many processes scan the files named on the command line (the processors of this computer less two, and at least one, by default; "
+            "only for a scan of at least %d files). The findings, their order, the summary and the exit code do not depend on it; --jobs 1 scans in one process" % POOL_MIN_FILES
+        ),
     )
     parser.add_argument("--commit-msg", metavar="FILE", help="scan a commit message file")
     parser.add_argument(
@@ -1769,10 +1890,16 @@ def _run(argv, env, out, err, default_key_file, stdin) -> int:
             findings += _run_all(git, root, key, deny, allow, masker, stats, common)
         if args.paths:
             mapping = _expand_paths(root, args.paths)
-            reader = _worktree_reader(mapping, set())
-            findings += scan_paths(
-                sorted(mapping), key, deny, allow, reader, masker, stats=stats, **common
-            )
+            jobs = default_jobs() if args.jobs is None else args.jobs
+            if jobs > 1 and explain is None and len(mapping) >= POOL_MIN_FILES:
+                findings += scan_files_in_processes(
+                    sorted(mapping), mapping, key, deny, allow, masker, line_allow=line_allow, stats=stats, jobs=jobs
+                )
+            else:
+                reader = _worktree_reader(mapping, set())
+                findings += scan_paths(
+                    sorted(mapping), key, deny, allow, reader, masker, stats=stats, **common
+                )
         if args.commit_msg:
             findings += _run_commit_msg(args.commit_msg, key, deny, allow, masker, stats, common)
         if args.history:

@@ -176,10 +176,10 @@ def test_a_name_on_two_wiki_pages_stops_the_build_and_names_the_item(tmp_path, q
 @pytest.mark.skipif(not (REPO / "derived" / "catalog.json").is_file(), reason="derived/catalog.json is not built")
 def test_the_committed_catalog_keeps_the_tools_items_and_none_of_its_reasons_says_the_client_does_not_flag_their_zone():
     """The client flags Nektropos Castle since the zone names of 2026-11-09 and the hand list no longer says the zone is unflagged: the 47 items of the zone page (46 until the fetch of 2026-12-09) are live by the client's flag, at the wiki level,
-    and no public reason of any item says that the client does not flag that zone. The pages of Rulers of Kunark add 129 items, 176 in all (two of them are hidden: they have no known source)."""
+    and no public reason of any item says that the client does not flag that zone. The pages of Rulers of Kunark and the rest of the pull of 2026-12-14 (26 zone pages, 311 item pages) decide 311 items in all (one is hidden: it has no known source, and one is disputed)."""
     items = read_json(REPO / "derived" / "catalog.json")["items"]
     tools = [item for item in items if (item.get("origin") or {}).get("source") == "eqlegendstools"]
-    assert len(tools) == 176 and all("source-eql-tools" in [reason["code"] for reason in item["evidence"]["reasons"]] for item in tools)
+    assert len(tools) == 311 and all("source-eql-tools" in [reason["code"] for reason in item["evidence"]["reasons"]] for item in tools)
     castle = [item for item in tools if any(drop["zone"] == "Nektropos Castle" for drop in item["sources"]["drops"])]  # (the items of the page of that zone)
     assert len(castle) == 47
     assert not [item["key"] for item in items if item["evidence"]["level"] == "strict"]

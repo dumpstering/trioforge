@@ -1317,7 +1317,7 @@ test("Share this kit copies the link of Equip now, and the link opened in a new 
   await pathEnded(page);
   const equip = await equipOf(page);
   await expect(page.locator("#upgrade-share-button")).toHaveText("Share this kit");
-  await expect(page.locator("#upgrade-share-words")).toHaveText("This link lists the items in this kit.");
+  await expect(page.locator("#upgrade-share-words")).toHaveText("This link lists the items in this kit and the settings you changed on this page: race, build, tier, weapons, buffs, sliders and priorities. It holds nothing else.");
   expect(await copied(page), "nothing is copied until the visitor asks").toEqual([]);
   await page.locator("#upgrade-share-button").click();
   await expect(page.locator("#upgrade-share-result")).toHaveText(/^Link copied/);

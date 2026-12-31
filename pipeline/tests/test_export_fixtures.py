@@ -165,6 +165,13 @@ def sample_docs(sample_manifest):
 # ---- a run: what it writes ---------------------------------------------------------------------------------------------------
 
 
+def test_the_sample_is_a_golden_of_one_shape_its_item_records_carry_no_source_mobs_in_any_case(sample_docs):
+    """The sample is frozen and not written again as a whole (its README): its item records are those of the day before the creatures of a drop were added (``source.mobs``), so a case that was made again for
+    a new number (the bow in the stance) is made again without the field, like every other, and the numbers are the new ones."""
+    carrying = [name for name, doc in sample_docs.items() if any("mobs" in (record.get("source") or {}) for record in doc.get(fixtures.RECORD_FIELD.get(doc.get("kind"), "records"), ()))]
+    assert carrying == []
+
+
 def test_a_run_writes_every_family_and_a_manifest_that_lists_every_file(mini, inputs):
     out, manifest = mini
     assert manifest["complete"] is True and manifest["scale"] == "mini" and manifest["seed"] == SEED

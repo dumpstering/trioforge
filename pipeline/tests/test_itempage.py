@@ -1296,6 +1296,108 @@ def test_item_removed_from_game_in_the_drop_list_sets_the_removed_note_flag():
     assert parsed(dropsfrom="[[Zorblax Keep]]").page_flags == []
 
 
+# -- the note of a page that says the item does not drop in EverQuest Legends
+
+# The two pages that carry it on the wiki say "Not dropping in Everquest Legends as of 28 August 2026" in their notes parameter.
+NOT_DROPPING = "Not dropping in Everquest Legends as of 28 August 2026"
+
+
+def test_a_note_that_the_item_is_not_dropping_in_everquest_legends_sets_the_removed_note_flag():
+    result = parsed(notes=NOT_DROPPING, dropsfrom="[[Zorblax Keep]]\n* [[a Zorblax guard]]")
+    assert result.page_flags == ["removed_note"]
+    assert result.drops == [{"zone": "Zorblax Keep", "npcs": ["a Zorblax guard"]}]  # what the page lists is kept: the flag is the word of the wiki, the evidence ladder decides
+    assert result.notes_lore is None
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [
+        "Not dropping in EverQuest Legends",
+        "Not dropping in Everquest Legends.",
+        "Not dropping in EQ Legends as of 28 August 2026",
+        "NOT DROPPING IN EVERQUEST LEGENDS as of 28 August 2026",
+        "Not dropping in Everquest Legends as of 28 August 2026 (Chardok only), and Lower Guk too.",  # (the clause of the date may go on)
+        "not dropping in eq legends",
+        "  Not   dropping\tin Everquest Legends",
+        "\nNot dropping in Everquest Legends",
+        "'''Not dropping in Everquest Legends''' as of 28 August 2026",
+        "''Not dropping in EQ Legends''",
+        "<!-- checked -->Not dropping in Everquest Legends",
+        "<br>Not dropping in Everquest Legends",
+        "{{Item Lore Missing}}<br />Not dropping in Everquest Legends",
+        "* Not dropping in Everquest Legends",
+        "(Not dropping in Everquest Legends as of 28 August 2026)",
+    ],
+)
+def test_the_not_dropping_note_is_found_whatever_its_case_spacing_and_light_markup(notes):
+    assert parsed(notes=notes).page_flags == ["removed_note"]
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [
+        # the phrase is not what the note begins with
+        "Verified: Not dropping in Everquest Legends as of 28 August 2026",
+        "This item was not dropping in Everquest Legends for a while, and drops again since the patch.",
+        "Replaced the [[Warding Star]], which is not dropping in Everquest Legends.",
+        "[[Zorblax Keep]]: not dropping in Everquest Legends",
+        # it begins with the name of the game, which is another sense (a real note of a page that is in the game)
+        "EQ Legends: This can be obtained by doing JUST the small independent steps within the quest.",
+        "Everquest Legends does not drop this item any more",
+        # the same words about another game or another word
+        "Not dropping in Everquest Live",
+        "Not dropping in EQ Legendary",
+        "Not dropping in Project 1999",
+        "Not dropping in Everquest",
+        "Not dropping",
+        # no note, a blank note, other notes about drops
+        "",
+        "   ",
+        "No longer drops as of 2/10/19",
+        "Item is no longer Lore",
+        "Custom EQL Plane of Sky reward.",
+        # the phrase begins the note and the note takes itself back, or says it is for another time or another place
+        "<s>Not dropping in Everquest Legends as of 28 August 2026</s> Drops again since the December patch.",
+        "<strike>Not dropping in Everquest Legends as of 28 August 2026</strike> Drops again since the December patch.",
+        "<del>Not dropping in Everquest Legends as of 28 August 2026</del> Drops again since the December patch.",
+        "Not dropping in Everquest Legends until the Kunark launch (9 December 2026).",
+        "Not dropping in Everquest Legends? Seen on Innoruuk 2 December 2026.",
+        "Not dropping in Everquest Legends?",  # (a question is no statement, with a date after it or without)
+        "Not dropping in Everquest Legends? As of 28 August 2026",
+        "Not dropping in Everquest Legends as of 28 August 2026?",  # (the date does not make a question a statement)
+        "Not dropping in Everquest Legends as of 28 August 2026 (Chardok only)?",
+        "Not dropping in Everquest Legends beta; drops on live.",
+        "Not dropping in Everquest Legends-style revamped Hate",
+    ],
+)
+def test_a_note_that_does_not_begin_with_the_not_dropping_phrase_sets_no_flag(notes):
+    assert parsed(notes=notes).page_flags == []
+
+
+def test_the_not_dropping_phrase_counts_in_the_notes_parameter_only():
+    assert parsed().page_flags == []
+    assert parsed(dropsfrom="[[Zorblax Keep]]").page_flags == []
+    assert parsed(statsblock="Slot: EAR\nNot dropping in Everquest Legends").page_flags == []
+    outside = NOT_DROPPING + "\n" + template(itemname="Zorblax Ring", statsblock="Slot: EAR")
+    assert parse(outside).page_flags == []  # the page text beside the template is not its notes
+    assert parse(template(itemname="Zorblax Ring", statsblock="Slot: EAR") + "\n" + NOT_DROPPING).page_flags == []
+    assert parsed(notes="{{Item Lore|Not dropping in Everquest Legends}}").page_flags == []  # the lore is the item's story, not a note about it
+    assert parsed(notes="<!-- Not dropping in Everquest Legends -->").page_flags == []  # a comment is not shown
+
+
+def test_the_not_dropping_note_and_the_drop_list_note_give_the_one_flag_once():
+    both = parsed(notes=NOT_DROPPING, dropsfrom="ITEM REMOVED FROM GAME")
+    assert both.page_flags == ["removed_note"]
+    banner = parse("{{delete}}\n" + template(itemname="Zorblax Ring", statsblock="Slot: EAR", notes=NOT_DROPPING))
+    assert banner.page_flags == ["removed_note", "wiki_banner_delete"]
+
+
+def test_the_not_dropping_note_keeps_the_lore_of_the_notes_and_the_rest_of_the_page():
+    result = parsed(notes=NOT_DROPPING + " {{Item Lore|An old shield}}")
+    assert result.page_flags == ["removed_note"] and result.notes_lore == "An old shield"
+    assert result.warnings == []
+
+
 # -- banners
 
 
@@ -1431,3 +1533,140 @@ def test_a_line_with_words_between_two_parentheses_is_not_a_note():
     assert [d["zone"] for d in parsed(dropsfrom="(Upper) Zorblax Keep (Lower)").drops] == ["(Upper) Zorblax Keep (Lower)"]
     assert parsed(dropsfrom="[[Zorblax Keep]]\n(rare (north gate))").drops == [{"zone": "Zorblax Keep", "npcs": []}, {"zone": "(rare (north gate))", "npcs": []}]
     assert parsed(dropsfrom="[[Zorblax Keep]]\n  ''(rare)''  ").drops == [{"zone": "Zorblax Keep", "npcs": [], "notes": ["rare"]}]
+
+
+# ---- the sentence that says an item cannot be upgraded ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [
+        "Item cannot be upgraded with motes",
+        "Item cannot be upgraded with motes.",  # (a full stop at the end is tolerated)
+        "item CANNOT be upgraded with motes",
+        "This item can not be upgraded with motes.",
+        "Item  cannot\n be   upgraded with motes",
+        "''Item cannot be upgraded with motes''<br>",
+        "{{Item Lore | Zorblax Ring}}<br>Item cannot be upgraded with motes.",  # (next to the lore of the item, which the template gives)
+        "Cannot add motes to level",  # (the wording of another page: a sentence about motes that cannot be put on the item)
+        "item CAN NOT ADD  MOTES",
+        "Cannot add motes. Drops in Chardok.",  # (the sentence ends there and the notes go on with another: "$" is the end of the sentence, not of the whole text)
+        "Cannot add motes.<br>Drops in Chardok.",
+        "Cannot add motes<br>Drops in Chardok.",  # (a line break ends the sentence too)
+        "Cannot add motes!",
+        "Item cannot add motes to level 1.",  # (level 1 is the first upgrade: no motes up to it means no upgrade at all)
+        "Cannot add motes to level 1",
+        "Cannot add motes\nDrops in Chardok.",  # (a line ends the sentence, in the text of the notes as the page shows it)
+        "(Cannot add motes)",
+        "Cannot add motes, drops in Chardok.",
+        "Cannot add motes; drops in Chardok.",
+        "Item cannot be upgraded with motes (see below).",
+        "Cannot add motes to level. Drops in Chardok.",
+        "{{Item Lore | Zorblax Ring}}<br>Can not add motes to level",
+    ],
+)
+def test_the_notes_that_say_an_item_cannot_be_upgraded_with_motes_are_read_as_a_boolean(notes):
+    assert parsed(notes=notes).no_upgrade is True
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [
+        "Acts as a major light source when equipped.",
+        "Item can be upgraded with motes",
+        "{{Item Lore | Zorblax Ring}}",
+        "cannot be upgraded past +4 by anyone who has not paid",  # (another sentence: only the one about motes counts)
+        "Motes can be added to level 5",
+        "You cannot add motes past +4",  # (a limit: there is an upgrade up to it)
+        "Cannot add motes past level 4.",
+        "Cannot add motes to a worn item until it is attuned",
+        "Cannot add motes to level 5",  # (a level is named: a limit, and there is an upgrade up to it)
+        "Cannot add motes to level 5. Drops in Chardok.",
+        "<s>Item cannot be upgraded with motes</s>",  # (a note that the page has struck out is taken back)
+        "<strike>Cannot add motes.</strike> Drops in Chardok.",
+        "Cannot add motes to level past +4.",
+        "Cannot add motes to level 10",  # (only level 1 is the first upgrade)
+        "Cannot add motes to level 2.",
+        "Item cannot be upgraded with motes past +4.",  # (a limit: the upgrade is there up to it)
+        "Item cannot be upgraded with motes beyond +4",
+        "<!-- Item cannot be upgraded with motes.<br> -->",  # (a comment that holds a line break is a comment)
+        "{{Item Lore|Cannot add motes.<br>Second line}}",  # (and so is a template: the lore is the story of the item)
+        "Cannot add motes past level 4, but drops in Chardok.",
+        "",
+    ],
+)
+def test_other_notes_say_nothing_of_the_kind(notes):
+    assert parsed(notes=notes).no_upgrade is False
+
+
+def test_a_page_with_no_notes_says_nothing_of_the_kind():
+    assert parsed().no_upgrade is False
+
+
+def test_the_sentence_is_read_in_the_notes_and_not_in_the_prose_of_the_page_or_in_a_drop_list():
+    prose = "Item cannot be upgraded with motes"
+    assert parsed(dropsfrom=f"[[Zorblax Keep]]\n* {prose}").no_upgrade is False
+    result = parse(template(itemname="Zorblax Ring", statsblock="Slot: EAR") + f"\n\n{prose}\n")
+    assert isinstance(result, ParsedPage) and result.no_upgrade is False
+
+
+def test_the_notes_that_say_it_do_not_change_the_lore_the_template_gives():
+    result = parsed(notes="{{Item Lore | Zorblax lore}}<br>Item cannot be upgraded with motes.")
+    assert (result.no_upgrade, result.notes_lore) == (True, "Zorblax lore")
+
+
+# -- the bullets of a drop list that are notes and no creature
+
+
+def test_a_bullet_that_says_no_longer_drops_is_no_creature_and_leaves_its_zone_out_and_with_no_other_source_the_page_is_marked_removed():
+    result = parsed(dropsfrom="[[Chardok]]\n*No longer drops.")
+    assert result.drops == [] and result.page_flags == ["removed_note"]
+    other_zone = parsed(dropsfrom="[[Chardok]]\n*No longer drops.\n[[Zorblax Keep]]\n* [[a Zorblax guard]]")
+    assert other_zone.drops == [{"zone": "Zorblax Keep", "npcs": ["a Zorblax guard"]}] and other_zone.page_flags == []  # (another zone of the list is a source left)
+    vendor = parsed(dropsfrom="[[Chardok]]\n*No longer drops.", soldby="{{ItemWhereRow|Zorblax Keep|a Zorblax vendor||}}")
+    assert vendor.drops == [] and vendor.sold_by and vendor.page_flags == []  # (and so is a vendor)
+    assert parsed(dropsfrom="[[Chardok]]\n*  ''no longer drops'' since the patch").drops == []  # (in any case, with markup, and the sentence may go on)
+
+
+def test_a_note_that_says_no_longer_drops_under_a_creature_is_about_that_creature_and_not_about_the_zone():
+    kept = parsed(dropsfrom="[[Chardok]]\n* [[a guard]]\n* [[a sentry]]\n** No longer drops the rare version")
+    assert kept.drops == [{"zone": "Chardok", "npcs": ["a guard"]}] and kept.page_flags == []  # (the sentry goes, the guard and the zone stay)
+    alone = parsed(dropsfrom="[[Chardok]]\n* [[a guard]]\n** No longer drops the rare version")
+    assert alone.drops == [] and alone.page_flags == ["removed_note"]  # (the only creature goes, and with it the zone, which has no other source)
+    two_zones = parsed(dropsfrom="[[Chardok]]\n* [[a guard]]\n** No longer drops\n[[Zorblax Keep]]\n* [[a Zorblax guard]]")
+    assert two_zones.drops == [{"zone": "Zorblax Keep", "npcs": ["a Zorblax guard"]}] and two_zones.page_flags == []
+    assert parsed(dropsfrom="[[Chardok]]\n* [[a guard]]\n*No longer drops.").drops == []  # (a note at the depth of the creatures is about the zone, as before)
+
+
+def test_a_note_is_about_the_last_creature_at_its_depth_or_above_and_a_new_zone_starts_the_list_over():
+    siblings = parsed(dropsfrom="[[Chardok]]\n* [[a guard]]\n** [[a deputy]]\n** No longer drops")
+    assert siblings.drops == [{"zone": "Chardok", "npcs": ["a guard"]}] and siblings.page_flags == []  # (the note is about the deputy before it, and the guard one depth out stays)
+    fresh = parsed(dropsfrom="[[Chardok]]\n* [[a guard]]\n[[Zorblax Keep]]\n** [[a deputy]]\n** No longer drops")
+    assert fresh.drops == [{"zone": "Chardok", "npcs": ["a guard"]}] and fresh.page_flags == []  # (the guard of the zone before is no creature of this one: the deputy is, and goes with the zone)
+    after = parsed(dropsfrom="[[Chardok]]\n* [[Mob A]]\n** No longer drops\n* [[Mob B]]")
+    assert after.drops == [{"zone": "Chardok", "npcs": ["Mob B"]}] and after.page_flags == []  # (a creature that is listed after the one that is gone keeps the zone)
+    # one rule at every depth: a note that says an item no longer drops is about the creature just before it that is still listed, and about the zone only when no creature stands before it in the zone
+    removed = parsed(dropsfrom="[[Chardok]]\n* [[Mob A]]\n** [[Mob B]]\n*** No longer drops\n** No longer drops")
+    assert removed.drops == [] and removed.page_flags == ["removed_note"]  # (the first note takes Mob B off the list, the second is about the creature before it that is left: Mob A, and the zone goes with it)
+    deep = parsed(dropsfrom="[[Chardok]]\n** [[Mob A]]\n** [[Mob B]]\n** No longer drops")
+    assert deep.drops == [{"zone": "Chardok", "npcs": ["Mob A"]}] and deep.page_flags == []
+    shallow = parsed(dropsfrom="[[Chardok]]\n* [[Mob A]]\n* [[Mob B]]\n* No longer drops")
+    assert shallow.drops == [{"zone": "Chardok", "npcs": ["Mob A"]}] and shallow.page_flags == []  # (the same at the depth of the first bullets)
+    assert parsed(dropsfrom="[[Chardok]]\n* No longer drops\n* [[Mob A]]").drops == []  # (with no creature before it the note is about the zone)
+    again = parsed(dropsfrom="[[Chardok]]\n* [[a guard]]\n[[Zorblax Keep]]\n* [[a sentry]]\n** No longer drops")
+    assert again.drops == [{"zone": "Chardok", "npcs": ["a guard"]}] and again.page_flags == []
+
+
+def test_a_bullet_that_says_not_confirmed_as_being_in_game_is_a_note_of_its_zone_with_any_creature_beside_it_and_sets_the_flag():
+    alone = parsed(dropsfrom="[[Plane of Fear]]\n*Not confirmed as being in game as of 23 August 2026")
+    assert alone.drops == [{"zone": "Plane of Fear", "npcs": [], "notes": ["Not confirmed as being in game as of 23 August 2026"]}] and alone.page_flags == ["unconfirmed_note"]
+    beside = parsed(dropsfrom="[[Plane of Fear]]\n* [[a fear guard]]\n*Not confirmed as being in game as of 23 August 2026")
+    assert beside.drops[0]["npcs"] == ["a fear guard"] and beside.page_flags == ["unconfirmed_note"]
+    assert parsed(dropsfrom="[[Plane of Fear]]\n* [[a fear guard]]").page_flags == []
+
+
+def test_other_bullets_are_names_as_they_were():
+    result = parsed(dropsfrom="[[Chardok]]\n*Unknown\n*Newbie mobs.\n*Removed from the game?")
+    assert result.drops[0]["npcs"] and result.page_flags == []  # (no rule for a wording that was not named: the build's scan lists them)
+
+

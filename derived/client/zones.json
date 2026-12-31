@@ -1,6 +1,6 @@
 {
- "provenance": {"inputs":[{"file":"Resources/ZoneNames.txt","sha256":"ef367eec29a6f743779dee269190bed5c43f69909bfd1f90e8a4d06ded6fbeaf","date":"2026-12-01"}],"generator":"trioforge.sources.client_tables 0.0.1","generated":"2026-12-09"},
- "flagged_count": 107,
+ "provenance": {"inputs":[{"file":"Resources/ZoneNames.txt","sha256":"38ff87a949a647f6e0a1061b7804aa7b7b48d7ba4548e491dc98f0c0da632bb1","date":"2026-12-13"}],"generator":"trioforge.sources.client_tables 0.0.1","generated":"2026-12-19"},
+ "flagged_count": 106,
  "zones": [
   {"id":1,"name":"South Qeynos","c3":12,"c4":60,"flagged":true},
   {"id":2,"name":"North Qeynos","c3":12,"c4":60,"flagged":true},
@@ -109,7 +109,7 @@
   {"id":105,"name":"Howling Stones","c3":12,"c4":60,"flagged":true},
   {"id":106,"name":"Cabilis","c3":12,"c4":60,"flagged":true},
   {"id":107,"name":"The Mines of Nurga","c3":12,"c4":60,"flagged":true},
-  {"id":108,"name":"Veeshan's Peak","c3":12,"c4":60,"flagged":true},
+  {"id":108,"name":"Veeshan's Peak","c3":0,"c4":0,"flagged":false},
   {"id":109,"name":"Veksar","c3":12,"c4":60,"flagged":true},
   {"id":110,"name":"The Iceclad Ocean","c3":0,"c4":0,"flagged":false},
   {"id":111,"name":"The Tower of Frozen Shadow","c3":0,"c4":0,"flagged":false},

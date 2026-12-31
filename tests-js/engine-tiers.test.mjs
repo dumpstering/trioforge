@@ -24,7 +24,7 @@ describe("the constants are the ones of the rules", () => {
     expect(MAX_TIER).toBe(Number(rules.max_tier.split("/")[0]));
     expect(rules.max_tier).toBe(`${MAX_TIER}/1`);
     expect(rules.max_fresh_drop).toBe(`${MAX_DIFFICULTY}/1`);
-    expect([...TIER_RULES]).toEqual(rules.tier_rule_values);
+    expect([...TIER_RULES]).toEqual([...rules.tier_rule_values, "never"]); // (the committed sample is of the world before the rule never, an item that cannot be upgraded: tests-js/never-upgrade.test.mjs holds that rule)
     expect(READY_TIER).toBe(4);
     expect([...MODES]).toEqual(["ready4", "arrives", "fixed"]);
     expect(Object.isFrozen(TIER_RULES) && Object.isFrozen(MODES)).toBe(true);
@@ -67,7 +67,7 @@ describeFull("the full set", (full) => tableTests(full));
 
 describe("the tier of a mode", () => {
   it("is +4 for every item in ready4, +D for a drop and +0 for the others in arrives, and +N in fixed", () => {
-    for (const rule of TIER_RULES) {
+    for (const rule of TIER_RULES.filter((name) => name !== "never")) { // (an item that cannot be upgraded is scored at +0 in every mode: tests-js/never-upgrade.test.mjs)
       expect(tierForMode(rule, "ready4")).toBe(4);
       expect(tierForMode(rule, "fixed", { N: 7 })).toBe(7);
       expect(tierForMode(rule, "fixed", { N: 0 })).toBe(0);

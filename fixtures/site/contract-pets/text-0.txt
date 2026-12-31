@@ -1,0 +1,18 @@
+This trio can have 1 pet out at once. One set of pet gear is enough.
+Every pet can use Warrior items and the items of your three classes (Paladin, Shadow Knight and Berserker). Race limits do not apply to pets.
+Shadow Knight pet: also uses Shadow Knight items, which are already in your set.
+Pet inventory: 4 slots. This is the wiki's figure, and the exact count is not settled.
+
+Weapons every pet can use, at +0
+Weapons are ranked by ratio, damage divided by delay, which is the main factor of a pet's damage; a higher tier raises the damage and leaves the delay as it is. This page makes no claim about damage per second. A Lore weapon (only one can be carried) is never offered for both hands. Where the best weapon can be had only from a raid, the best one that can be had some other way is shown as easier to get.
+Main hand: Tinker's Awl, ratio 0.68 (damage 15, delay 22). Drops in Plane of Hate (a keeper).
+Off hand: Pellbrook Mallet, ratio 0.65 (damage 13, delay 20). Quest: Lake Rathetear quest.
+Two-hander: Gristmill Maul, ratio 0.95 (damage 36, delay 38). Drops in Plane of Fear (a keeper).
+Easier to get, main hand: Ferryman's Pike, ratio 0.67 (damage 16, delay 24). Drops in The Hole (a keeper).
+
+Worn haste item every pet can use
+Gold Hoop of Haste, 15% haste at +0. Sold in Freeport.
+It is not settled whether worn haste speeds a pet up while a pet haste spell is on.
+
+What is not settled
+Some weapons and effects are marked "No Pet" in the game, and this site cannot see that mark. The second class of the newer pets of Rulers of Kunark is not settled. It is not settled whether you can wield a Lore weapon and also give one to your pet.

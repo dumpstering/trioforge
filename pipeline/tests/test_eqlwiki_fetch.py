@@ -629,6 +629,29 @@ def test_record_refuses_two_titles_that_would_share_a_file(tmp_path):
     assert wiki.requests == []
 
 
+def test_record_refuses_to_overwrite_the_file_of_a_title_that_differs_by_case(tmp_path, capsys):
+    """The wiki has "Unfortunate news" and "Unfortunate News" as two pages and the file name is lower case: the second run must not replace the first page with the other."""
+    out = tmp_path / "wiki"
+    assert run_cli(FakeWiki(member_count=0), "record", "--out", str(out), "Unfortunate news") == 0
+    first = (out / "unfortunate-news.json").read_bytes()
+    capsys.readouterr()
+    assert run_cli(FakeWiki(member_count=0), "record", "--out", str(out), "Unfortunate News") == 2
+    error = capsys.readouterr().err
+    assert "unfortunate-news.json" in error and "Unfortunate news" in error and "Unfortunate News" in error
+    assert (out / "unfortunate-news.json").read_bytes() == first and [p.name for p in out.iterdir()] == ["unfortunate-news.json"]
+    assert run_cli(FakeWiki(member_count=0), "record", "--out", str(out), "Unfortunate news") == 0  # (the same page again is a new reading of it)
+
+
+def test_record_refuses_a_file_that_holds_no_page_and_keeps_what_it_recorded_before(tmp_path, capsys):
+    out = tmp_path / "wiki"
+    out.mkdir()
+    (out / "second-title.json").write_text("not a reply", encoding="utf-8")
+    assert run_cli(FakeWiki(member_count=0), "record", "--out", str(out), "First Title", "Second Title") == 2
+    assert "second-title.json" in capsys.readouterr().err
+    assert (out / "second-title.json").read_text(encoding="utf-8") == "not a reply"
+    assert (out / "first-title.json").exists()  # (the page recorded before the refusal is a good file)
+
+
 def test_record_with_no_titles_is_a_usage_error(tmp_path):
     with pytest.raises(SystemExit):
         run_cli(FakeWiki(member_count=0), "record", "--out", str(tmp_path))

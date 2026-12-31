@@ -19,7 +19,8 @@ must be equipped), ``inferred`` (a proc inferred from a weapon with no trigger w
                       "plan": [{"k", "e", "d", "p", "h", "c", "u"}], "noroom": [{"k", "e", "w"}]}}}
 
 A row is ``{"e": effect id, "d": the best donor's item key, "o": other donors' keys, "s": score, "m": the class that gains most}`` and, for a focus, ``"t"`` (its stacking
-type), ``"l"`` (the families that lost the type) and ``"g"`` (what each trio class adds to the score, so that a plan can weigh a host that only some of them can use). The plan is made against the default kit of the role (default race, ``tier``): see :mod:`trioforge.effects.plan`. ``w`` is the reason an effect has no host: ``tier``, ``donor``, ``primary``, ``slot``, ``class`` or ``taken`` (:data:`trioforge.effects.plan.REASONS`).
+type), ``"l"`` (the families that lost the type) and ``"g"`` (what each trio class adds to the score, so that a plan can weigh a host that only some of them can use). The plan is made against the default kit of the role (default race, ``tier``): see :mod:`trioforge.effects.plan`. ``w`` is the reason an effect has no host: ``tier``, ``donor``, ``primary``, ``slot``, ``place``, ``never``, ``swing``, ``class`` or ``taken`` (:data:`trioforge.effects.plan.REASONS`). The kit of a role is the solved one, and
+the plan is made for the weapon setup it was solved under (the setup of its row of the shard): a proc is hosted only by an item that swings under it.
 A trio file is held to 20 KB gzip (:data:`TRIO_GZIP_LIMIT`), the shared file to 200 KB raw and 50 KB gzip.
 
 The release build writes both after the precompute (:func:`write_release`) and checks them (:func:`check_release`). Nothing here depends on the seen flags: the pool is
@@ -31,7 +32,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,7 @@ from trioforge.effects import donors as dn
 from trioforge.effects import layer, plan, spells
 from trioforge.effects.judgment import Judgment
 from trioforge.model.roles import roles_for
+from trioforge.model.weapons import default_setups
 from trioforge.sources.client_tables import commit_files
 
 __all__ = [
@@ -53,7 +55,9 @@ __all__ = [
     "EffectsError",
     "build",
     "check_release",
+    "default_choices",
     "default_kits",
+    "hand_weapon",
     "remove_release",
     "shared_document",
     "trio_document",
@@ -94,8 +98,21 @@ def build(catalog: dict[str, Any], book: spells.SpellBook, j: Judgment, rules_ve
     pool = [item for item in catalog["items"] if item["evidence"]["level"] == "wiki"]
     effects, misses = dn.build_effects(pool, book, j)
     ctx = layer.build_context(effects, book, j)
-    items = {item["key"]: {"classes": item["classes"], "slots": item["slots"] or [], "name": item["name"]} for item in catalog["items"]}
+    items = {
+        item["key"]: {"classes": item["classes"], "slots": item["slots"] or [], "name": item["name"], "tier_rule": item.get("tier_rule"), "weapon": hand_weapon(item)}
+        for item in catalog["items"]
+    }
     return Built(j, effects, misses, ctx, items, f"data-{catalog['version']}", rules_version, catalog["license"], catalog["attribution"], book.source_sha256)
+
+
+def hand_weapon(item: dict[str, Any]) -> dict[str, Any] | None:
+    """The weapon of a catalog item as the proc rule of the plan reads it, ``{"skill", "dmg", "delay"}``: the item's weapon, unless it is a shield (an item that fits the off hand and whose type is Shield:
+    :func:`trioforge.model.items.at_tier` gives it no weapon) or its page lacks the damage or the delay (no weapon either). ``None`` for an item that has none."""
+    raw = item.get("weapon")
+    shield = "SECONDARY" in (item.get("slots") or []) and (item.get("item_type") or "").lower() == "shield"
+    if raw is None or shield or raw.get("dmg") is None or raw.get("delay") is None:
+        return None
+    return {"skill": raw.get("skill"), "dmg": raw["dmg"], "delay": raw["delay"]}
 
 
 # ---- the shared file -----------------------------------------------------------------------------------------------
@@ -123,9 +140,10 @@ def shared_document(built: Built) -> dict[str, Any]:
     for effect in built.effects:
         if effect.get("category") == "unresolved" or (effect["kind"] == "focus" and "focus" not in effect):
             continue  # (a label of focus on a spell that is no focus effect: the analysis keeps the record, the lists never offer it, and a row would have no "f")
-        donors = sorted((d for d in effect["items"] if d["eligible"]), key=lambda d: (d["access"], -len(d["slots"]), d["key"]))
+        carried = _kind(effect) == "carry"  # (an "Any Slot" click is carried in the bags as it is: nothing moves, so an item that cannot be upgraded may carry one)
+        donors = sorted((d for d in effect["items"] if d["eligible"] and (carried or dn.movable(d))), key=lambda d: (d["access"], -len(d["slots"]), d["key"]))
         if not donors:
-            continue  # (a mount in the ammo slot, a potion, a poison, a scroll: no item of the item table carries it, no list of a trio offers it, and a row would have no donor)
+            continue  # (a mount in the ammo slot, a potion, a poison, a scroll, or an effect that only items that cannot be upgraded carry: no item moves it, no list of a trio offers it, and a row would have no donor)
         row: dict[str, Any] = {
             "id": effect["id"], "n": effect["name"], "k": _kind(effect), "c": effect["category"], "m": effect.get("magnitude"), "u": effect.get("unit"),
             "q": effect["cast_level"], "r": effect["rate_pct"], "x": effect["unverified"], "d": [[d["key"], d["access"]] for d in donors],
@@ -142,12 +160,14 @@ def shared_document(built: Built) -> dict[str, Any]:
 # ---- the kits ---------------------------------------------------------------------------------------------------------------
 
 
-def default_kits(trio_dir: str | os.PathLike[str]) -> tuple[str, int, dict[str, list[tuple[str, str]]]] | None:
-    """The default kit of each role of a trio's results: ``(race, tier, {role: [(place, item key), ...]})``, or ``None`` when the results have no default race.
+def default_choices(trio_dir: str | os.PathLike[str]) -> tuple[str, int, dict[str, tuple[list[tuple[str, str]], str]]] | None:
+    """The default kit of each role of a trio's results and the weapon setup it was solved under: ``(race, tier, {role: ([(place, item key), ...], setup)})``, or ``None`` when the results have no
+    default race.
 
     The kit is the solved one of the default view (the evidence level and buffs of ``defaults.json``, its tier) for the default race, in the best setup (the greatest value)
     of each role the shard holds, but for the opening build, whose setup is the one ``defaults.json`` names (the file's value is the exact one; the rows keep two decimals, and two
-    setups that tie to the cent may be told apart by the exact values). Empty places are left out."""
+    setups that tie to the cent may be told apart by the exact values). The Bow setup of Tank and Melee damage is never the best (:func:`trioforge.model.weapons.default_setups`). Empty places are left out. The setup is the one of the row the kit is read from: the plan of a proc needs it (which
+    hands swing), and it is never worked out from the hands of the kit."""
     folder = Path(trio_dir)
     defaults = load_strict(folder / "defaults.json")
     race, view = defaults.get("race"), defaults["view"]
@@ -162,11 +182,23 @@ def default_kits(trio_dir: str | os.PathLike[str]) -> tuple[str, int, dict[str, 
     best: dict[str, list[Any]] = {}
     for role, rows in found.items():
         named = [row for row in rows if row[3] == defaults.get("setup")] if role == view["role"] else []  # (a setup the shard has no row for: the best row stands)
-        best[role] = max(named or rows, key=lambda row: row[5])  # (the first of equal rows)
-    kits: dict[str, list[tuple[str, str]]] = {}
+        allowed = set(default_setups(role, {row[3] for row in rows}))
+        best[role] = max(named or [row for row in rows if row[3] in allowed], key=lambda row: row[5])  # (the first of equal rows)
+    chosen: dict[str, tuple[list[tuple[str, str]], str]] = {}
     for role, row in best.items():
-        kits[role] = [(place, keys[index]) for place, index in zip(shard["places"], shard["kits"][row[4]], strict=True) if index >= 0]
-    return race, view["tier"], kits
+        kit = [(place, keys[index]) for place, index in zip(shard["places"], shard["kits"][row[4]], strict=True) if index >= 0]
+        chosen[role] = (kit, row[3])
+    return race, view["tier"], chosen
+
+
+def default_kits(trio_dir: str | os.PathLike[str]) -> tuple[str, int, dict[str, list[tuple[str, str]]]] | None:
+    """The default kit of each role of a trio's results: ``(race, tier, {role: [(place, item key), ...]})``, or ``None`` when the results have no default race (:func:`default_choices` has the rule and
+    the setup of each kit too)."""
+    found = default_choices(trio_dir)
+    if found is None:
+        return None
+    race, tier, chosen = found
+    return race, tier, {role: kit for role, (kit, _) in chosen.items()}
 
 
 # ---- the trio file ---------------------------------------------------------------------------------------------------------
@@ -181,15 +213,18 @@ def _row(option: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
-def trio_document(built: Built, slug: str, race: str, tier: int, kits: dict[str, list[tuple[str, str]]]) -> dict[str, Any]:
-    """The ``exalt.json`` document of a trio from its default kits (``kits``: role to ``(place, item key)``)."""
+def trio_document(
+    built: Built, slug: str, race: str, tier: int, kits: dict[str, list[tuple[str, str]]], setups: Mapping[str, str | None]
+) -> dict[str, Any]:
+    """The ``exalt.json`` document of a trio from its default kits (``kits``: role to ``(place, item key)``) and the weapon setup each kit was solved under (``setups``: role to setup, which
+    :func:`default_choices` gives; the plan of a proc is made for the hands that swing under it)."""
     classes = [part.upper() for part in slug.split("-")]
     roles: dict[str, Any] = {}
     for role in roles_for(classes, bow=None):  # (the lists of every role the trio can have: the pool of the results decides which of them the page offers)
         if role not in kits:
             continue
         options = layer.layer(classes, role, built.ctx)
-        placed = plan.plan_kit(options, kits[role], built.items, built.ctx, classes, role, tier)
+        placed = plan.plan_kit(options, kits[role], built.items, built.ctx, classes, role, tier, setups[role])
         entry: dict[str, Any] = {name: [_row(o) for o in options[name]] for name in LISTS}
         entry["plan"], entry["noroom"] = placed["rows"], placed["noroom"]
         roles[role] = entry
@@ -217,12 +252,12 @@ def write_release(
     texts: dict[str, str] = {}
     for slug in trios:
         folder = root / slug
-        found = default_kits(folder) if (folder / "defaults.json").is_file() else None
+        found = default_choices(folder) if (folder / "defaults.json").is_file() else None
         if found is None:
             (folder / TRIO_FILE).unlink(missing_ok=True)  # (nothing was made for this trio this time: nothing of an earlier time may stay)
             continue
-        race, tier, kits = found
-        texts[slug] = render(trio_document(built, slug, race, tier, kits))
+        race, tier, chosen = found
+        texts[slug] = render(trio_document(built, slug, race, tier, {role: kit for role, (kit, _) in chosen.items()}, {role: setup for role, (_, setup) in chosen.items()}))
     for slug, text in texts.items():
         commit_files(root / slug, {TRIO_FILE: text}, last=TRIO_FILE)
         sizes[f"{slug}/{TRIO_FILE}"] = (len(text.encode("utf-8")), gzip_size(text.encode("utf-8")))

@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+import test_evidence
+
 from trioforge.data import evidence
 from trioforge.site import data, newitems
 
@@ -309,7 +311,8 @@ def live():
     items = json.loads((REPO / "derived" / "catalog.json").read_text(encoding="utf-8"))["items"]
     aliases = evidence.load_aliases(REPO / "rules" / "zone-aliases.json")
     quests = evidence.QuestTable.from_data(json.loads((REPO / "derived" / "quests.json").read_text(encoding="utf-8")), "quests.json")
-    return items, newitems.new_items(items, newitems.load_definition(), aliases, quests)
+    hand = evidence.load_hand_lists(REPO / "rules" / "hand-lists.json")
+    return items, newitems.new_items(items, newitems.load_definition(), aliases, quests, overridden=frozenset(hand.source_overrides))
 
 
 def by(live, group: str, kind: str) -> set[str]:
@@ -340,7 +343,8 @@ def test_the_live_set_is_the_places_of_the_ladder_that_are_all_in_the_zones_of_t
     items, found = live
     aliases = evidence.load_aliases(REPO / "rules" / "zone-aliases.json")
     quests = evidence.QuestTable.from_data(json.loads((REPO / "derived" / "quests.json").read_text(encoding="utf-8")), "quests.json")
-    ctx = evidence.context_for(items, flagged=(), aliases=aliases, hand=evidence.HandLists(), quests=quests, held=evidence.HeldLists())
+    hand = evidence.load_hand_lists(REPO / "rules" / "hand-lists.json")  # (the live hand lists: the filter reads quests as the ladder does, source overrides included)
+    ctx = evidence.context_for(items, flagged=(), aliases=aliases, hand=hand, quests=quests, held=evidence.HeldLists())
     definition = newitems.load_definition()
     every_id = set().union(*(group.zone_ids for group in definition.groups))
     every_name = set().union(*(group.zone_names for group in definition.groups))
@@ -392,3 +396,20 @@ def test_the_file_of_the_live_set_stays_small(live):
     text = newitems.spoilers_json(set(found), CREDIT)
     assert len(text.encode()) < 32 * 1024
     assert len(gzip.compress(text.encode())) < 12 * 1024
+
+
+def test_the_quests_of_an_item_with_a_source_override_are_found_as_the_ladder_finds_them():
+    """The ladder gives an item with an entry in ``source_overrides`` no quest by reward (the entry gives its sources whole), and the filter's copy of the lookup does the same: with a quest that names the item as a
+    reward in East Commonlands and an entry that makes it a drop in Chardok, the item is a place in Chardok and no other, for the ladder and for the filter."""
+    quests = evidence.QuestTable([evidence.Quest(title="A Commons Errand", giver="a clerk", zone="East Commonlands", era="Classic Era", rewards=("Zorblax Cord",))])
+    plain = {"key": "w4", "name": "Zorblax Cord", "sources": {"drops": [{"zone": "Chardok", "npcs": []}], "sold_by": [], "quests": [], "crafted": []}}
+    hand = evidence.HandLists.from_data(
+        {**test_evidence.hand_data(), "source_overrides": [{"key": "w4", "name": "Zorblax Cord", "note": "x", "seal": "player", "source": [{"kind": "private-player", "ref": "maintainer's private observation"}], "date": "2026-12-14", "sources": plain["sources"]}]}
+    )
+    context = evidence.context_for([plain], flagged=(), aliases={}, hand=hand, quests=quests, held=evidence.HeldLists())
+    ambiguous = evidence.ambiguous_names([plain])
+    assert evidence._place_names(plain, context) == ["Chardok"]  # noqa: SLF001 (the ladder)
+    assert newitems.places(plain, quests, ambiguous, frozenset(hand.source_overrides)) == ["Chardok"]
+    assert newitems.places(plain, quests, ambiguous) == ["Chardok", "East Commonlands"]  # (an item with no entry has the quest that names it as a reward)
+    other = {**plain, "key": "w5"}
+    assert newitems.places(other, quests, ambiguous, frozenset(hand.source_overrides)) == ["Chardok", "East Commonlands"]  # (an entry is for its own item)

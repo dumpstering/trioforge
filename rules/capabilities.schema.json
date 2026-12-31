@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TrioForge capabilities file",
+  "description": "What each class can do, from the game client's own spell and skill tables: one cell for each class and capability, each with its evidence (the spell and the class level it is learned at, or the skill and its cap). Checked by trioforge.capabilities, which also enforces what a schema cannot: strict JSON (no duplicate key), unique capability keys, a cell only for a capability the file lists, and a capability that a detail text can fill.",
+  "type": "object",
+  "required": ["version", "seal", "source", "date", "status", "learn_limit", "skill_level", "notes", "capabilities", "classes"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "$ref": "#/$defs/date" },
+    "seal": {
+      "description": "The confidence seal of the whole file, as in rules.json. Read from the client's own files: client.",
+      "const": "client"
+    },
+    "source": {
+      "description": "The client files the cells were read from, as the sources of a rule are listed.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["kind", "ref"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": { "const": "client-file" },
+          "ref": { "enum": ["spells_us.txt", "Resources/skillcaps.txt"] }
+        }
+      }
+    },
+    "date": { "$ref": "#/$defs/date" },
+    "status": { "const": "active" },
+    "learn_limit": {
+      "description": "A spell counts when its class learns it at this level or below. Spells of the levels above it are left out of the file until a source for them is confirmed.",
+      "const": 50
+    },
+    "skill_level": {
+      "description": "The level a skill's cap is read at.",
+      "const": 55
+    },
+    "notes": { "$ref": "#/$defs/text" },
+    "capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["key", "group", "covers", "lacks"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "pattern": "^[a-z][a-z_]*(?![\\s\\S])" },
+          "group": { "$ref": "#/$defs/text" },
+          "covers": { "description": "What a trio that has it can do, in plain words: a sentence with no full stop.", "$ref": "#/$defs/text" },
+          "detail": { "description": "The number that goes with it, in words, with the one place {value} stands in.", "type": "string", "pattern": "^[^{}]*\\{value\\}[^{}]*(?![\\s\\S])" },
+          "lacks": { "description": "What a trio that has none of it lacks, as a noun phrase.", "$ref": "#/$defs/text" }
+        }
+      }
+    },
+    "classes": {
+      "type": "object",
+      "required": ["WAR", "CLR", "PAL", "RNG", "SHD", "DRU", "MNK", "BRD", "ROG", "SHM", "NEC", "WIZ", "MAG", "ENC", "BST", "BER"],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^(WAR|CLR|PAL|RNG|SHD|DRU|MNK|BRD|ROG|SHM|NEC|WIZ|MAG|ENC|BST|BER)(?![\\s\\S])": {
+          "type": "object",
+          "required": ["checked", "cells"],
+          "additionalProperties": false,
+          "properties": {
+            "checked": {
+              "description": "Whether the class has been checked against the wiki's page for it. A class that has not is shown with a note that says so.",
+              "type": "boolean"
+            },
+            "cells": {
+              "type": "object",
+              "propertyNames": { "pattern": "^[a-z][a-z_]*(?![\\s\\S])" },
+              "additionalProperties": { "$ref": "#/$defs/cell" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(?![\\s\\S])", "format": "date" },
+    "text": { "type": "string", "pattern": "\\S" },
+    "cell": {
+      "description": "has false: the class has no such spell and no such skill. has true: the best one, learned by the learn limit (or a skill that starts by it), with the evidence for it. A capability that a class has only through a spell of the levels above the limit has no cell.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["has"],
+          "additionalProperties": false,
+          "properties": { "has": { "const": false } }
+        },
+        {
+          "type": "object",
+          "required": ["has", "evidence"],
+          "additionalProperties": false,
+          "properties": {
+            "has": { "const": true },
+            "value": { "type": "integer", "minimum": 1, "maximum": 100000 },
+            "self_only": { "const": true },
+            "only": {
+              "description": "Present when the spell works only on some creatures (the client's target types 9, 10 and 11, which the rules call animal, undead and summoned): the cell is then shown with these words, passes no filter and does not win a row over a cell that has no such limit.",
+              "enum": ["animals", "undead", "summoned creatures"]
+            },
+            "evidence": { "type": "array", "minItems": 1, "maxItems": 12, "items": { "$ref": "#/$defs/evidence" } }
+          }
+        }
+      ]
+    },
+    "evidence": {
+      "oneOf": [
+        {
+          "description": "A spell, by its name and the class level it is learned at.",
+          "type": "object",
+          "required": ["spell", "level"],
+          "additionalProperties": false,
+          "properties": { "spell": { "$ref": "#/$defs/text" }, "level": { "type": "integer", "minimum": 1, "maximum": 50 } }
+        },
+        {
+          "description": "A skill, by its name, its number in the client's skill table and its cap at the skill level.",
+          "type": "object",
+          "required": ["skill", "id", "cap"],
+          "additionalProperties": false,
+          "properties": { "skill": { "$ref": "#/$defs/text" }, "id": { "type": "integer", "minimum": 0 }, "cap": { "type": "integer", "minimum": 1, "maximum": 1000 } }
+        }
+      ]
+    }
+  }
+}

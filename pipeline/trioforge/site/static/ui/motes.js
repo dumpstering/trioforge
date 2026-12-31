@@ -33,6 +33,7 @@
 
 import { ImportTimeout, fetchBytes, importWithin, sameOriginUrl, sha256Hex } from "../engine/download.js";
 import { FRAGMENT_WORDS, MOTE_TOP, topOf } from "../engine/tiers.js";
+import { arrowOf, moteArrowWords } from "./arrow-words.js";
 import { FALLBACK, isRemote, readGate } from "./gate.js";
 
 const PLACES = 22;
@@ -77,7 +78,7 @@ const HELP = "Leave empty for every mote there is to spend.";
 /** What a stat is called in the line of a step (the codes of the evaluator's totals). */
 const STAT_WORDS = new Map([
   ["HASTE", "Haste"], ["FIRE", "FR"], ["COLD", "CR"], ["MAGIC", "MR"], ["POISON", "PR"], ["DISEASE", "DR"], ["MANA", "Mana"], ["END", "End"],
-  ["HPREG", "HP regen"], ["MANAREG", "Mana regen"], ["ENDREG", "End regen"], ["DMG", "Damage"],
+  ["HPREG", "HP regen"], ["MANAREG", "Mana regen"], ["ENDREG", "End regen"], ["ARROW", "Arrow"], ["DMG", "Damage"],
 ]); // fmt: skip
 
 const plural = (n, one, many) => (n === 1 ? one : many);
@@ -85,6 +86,27 @@ const split = (ident) => {
   const at = ident.lastIndexOf("@");
   return [ident.slice(0, at), Number(ident.slice(at + 1))];
 };
+
+/** What the list says of an item whose negative stats grow with its tier that it leaves below +10 (view.py NEGATIVES_MOTE_END). */
+const GROW_END = "{item} stays at {tier}: another tier would gain nothing or cost more than it gives.";
+
+/**
+ * What the list says of an item whose negative stats grow with its tier (the catalog's `negatives`) that it leaves below +10 when no mote gains anything: a sentence for each, with the tier it is left at, each after a space
+ * ("" for none; an item that cannot be upgraded grows nothing and is not named). A raise of such an item can cost more than it gives, which is why the list stops short of it (view.py NEGATIVES_MOTE_END; a test holds the
+ * words equal). `places` are the kit's ({slotIndex, key, tier}), `steps` the steps of the run ({place, to}), `records` the item table's records (a Map), `name(key)` the words that name an item.
+ */
+export function stayingWords(places, steps, records, name) {
+  const tiers = new Map(places.map((place) => [place.slotIndex, place.tier]));
+  for (const step of steps) tiers.set(step.place, step.to);
+  const sentences = [];
+  for (const place of places) {
+    const record = records.get(place.key);
+    const tier = tiers.get(place.slotIndex);
+    if (record?.negatives !== "grow" || record.tier_rule === "never" || tier >= MOTE_TOP) continue;
+    sentences.push(GROW_END.replace("{item}", () => name(place.key)).replace("{tier}", () => `+${tier}`));
+  }
+  return sentences.map((sentence) => ` ${sentence}`).join("");
+}
 
 export function createMotes(root, env) {
   const { records, listed, trio, level, view, onView, words, announce, fetchImpl, base, stallMs, bodyMs, track } = env;
@@ -123,6 +145,7 @@ export function createMotes(root, env) {
   const state = el("p", { id: "upgrade-motes-state", class: "status quiet" }, stateWords);
   const inexact = el("p", { id: "upgrade-motes-inexact", class: "note", hidden: true, text: INEXACT });
   const about = el("p", { id: "upgrade-motes-for", class: "note", hidden: true });
+  const arrowNote = el("p", { id: "upgrade-motes-arrow", class: "note", hidden: true }); // (a kit that shoots a bow, where the arrow has the tier of the bow: arrow-words.js)
   const list = el("ol", { id: "upgrade-motes-list", class: "steps", "aria-labelledby": "upgrade-motes-h" });
   const end = el("p", { id: "upgrade-motes-end", class: "note", hidden: true });
   const heading = el("h3", { id: "upgrade-motes-h", tabindex: "-1", text: "Spend your motes" });
@@ -142,6 +165,7 @@ export function createMotes(root, env) {
     state,
     inexact,
     about,
+    arrowNote,
     list,
     end,
   );
@@ -221,8 +245,9 @@ export function createMotes(root, env) {
       }
       const key = /\/item\/([^/?#]+)\/?$/.exec(link.getAttribute("href") ?? "")?.[1];
       const tier = /^\+(\d{1,2})$/.exec((rows[slotIndex].querySelector('[data-f="tier"]')?.textContent ?? "").trim());
-      if (key === undefined || !records.has(key) || tier === null || Number(tier[1]) > top) return null;
-      places.push({ slotIndex, key, tier: Number(tier[1]) });
+      const fixed = key !== undefined && records.get(key)?.tier_rule === "never"; // (an item that cannot be upgraded has no tier on its row: it stays at +0 in a kit of any tier, and the order spends no mote on it)
+      if (key === undefined || !records.has(key) || (!fixed && (tier === null || Number(tier[1]) > top))) return null;
+      places.push({ slotIndex, key, tier: fixed ? 0 : Number(tier[1]) });
     }
     return places;
   }
@@ -243,7 +268,7 @@ export function createMotes(root, env) {
     }
     const shown = view();
     const who = doc.querySelector('[data-engine="remote"]') === null ? "the optimizer's" : "the calculation's"; // (a remote build asks the kit service, not the optimizer)
-    if (shown.reincarnations || shown.backstab) return { words: noPublishedFor(shown.reincarnations, shown.backstab, who) };
+    if (shown.reincarnations || shown.reincarnations_55 || shown.backstab) return { words: noPublishedFor(shown.reincarnations || shown.reincarnations_55, shown.backstab, who) };
     if (shown.weights || (shown.buffs !== "own" && shown.buffs !== "group")) return { words: noPublished(who) };
     const places = shownKit();
     if (places === null) return { words: NO_READ };
@@ -315,6 +340,7 @@ export function createMotes(root, env) {
   }
   function clearList() {
     list.replaceChildren();
+    arrowNote.hidden = true;
     about.hidden = true;
     about.textContent = "";
     end.hidden = true;
@@ -325,6 +351,11 @@ export function createMotes(root, env) {
     stop();
     clearList();
     setState("");
+  }
+
+  /** What the list says of the items that it leaves below +10 when no mote gains anything (`stayingWords`): the sentences, each after a space, or "" for none. */
+  function staysWords(run) {
+    return stayingWords(session.places, run.steps, records, (key) => (hides(key) ? "A new item (hidden)" : nameOf(key)));
   }
 
   /** How the list ends, from the run ("" while there is more to come). */
@@ -340,9 +371,10 @@ export function createMotes(root, env) {
       return `These are the first ${run.spent} ${plural(run.spent, "mote", "motes")}${how}.`;
     }
     if (run.ending === "no-gain") {
-      return lines === 0
+      const stays = staysWords(run);
+      return (lines === 0
         ? `No mote adds any kit value: ${run.left} could be spent, and none of them gains anything.`
-        : `After these, no mote adds any kit value: ${run.left} could still be spent, and none of them gains anything.`;
+        : `After these, no mote adds any kit value: ${run.left} could still be spent, and none of them gains anything.`) + stays;
     }
     if (lines === 0) return session.items === 0 ? "There is no item in this kit, so there is nothing to spend a mote on." : `Every item is at ${topWords}, so there is nothing to spend a mote on.`;
     return `That is every mote there is to spend: every item is then at ${topWords}.`;
@@ -374,6 +406,8 @@ export function createMotes(root, env) {
     }
     about.textContent = `For ${session.about}: kit value now ${whole(run.walk.start.toNumber())}.`;
     about.hidden = false;
+    arrowNote.textContent = session.shoots ? moteArrowWords(arrowOf(doc)) : "";
+    arrowNote.hidden = arrowNote.textContent === "";
     inexact.hidden = session.exact !== false;
     const text = endWords(run);
     end.textContent = text;
@@ -493,7 +527,7 @@ export function createMotes(root, env) {
       setState(target.words);
       return;
     }
-    const mine = { id: generation, key: target.key, about: target.about, items: target.places.length, announce: byVisitor, failed: false, exact: true, make: null, runs: new Map(), asking: new Set(), pending: new Map(), run: undefined, controller: new AbortController() };
+    const mine = { id: generation, key: target.key, about: target.about, items: target.places.length, places: target.places, shoots: target.scenario?.setup === "ranged", announce: byVisitor, failed: false, exact: true, make: null, runs: new Map(), asking: new Set(), pending: new Map(), run: undefined, controller: new AbortController() };
     session = mine;
     setState(WORKING);
     const work = (async () => {
@@ -522,7 +556,7 @@ export function createMotes(root, env) {
           return;
         }
         const { scenario, weights, places } = target;
-        const shared = { bundle, records, race: scenario.race, role: scenario.role, buffs: scenario.buffs, evidence: scenario.evidence, deity: null, weights, setup: scenario.setup, places, ...(scenario.reincarnations ? { reincarnations: scenario.reincarnations } : {}) };
+        const shared = { bundle, records, race: scenario.race, role: scenario.role, buffs: scenario.buffs, evidence: scenario.evidence, deity: null, weights, setup: scenario.setup, places, ...(scenario.reincarnations ? { reincarnations: scenario.reincarnations } : {}), ...(scenario.reincarnations_55 ? { reincarnations_55: scenario.reincarnations_55 } : {}) };
         let chosen = target.chosen;
         if (chosen === null) {
           const found = await engine.bestBuffsOfKit(shared, { signal: mine.controller.signal }); // (a promise in a remote build, where the service works it out)

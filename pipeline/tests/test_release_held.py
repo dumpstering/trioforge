@@ -802,6 +802,21 @@ def test_a_key_of_any_shape_in_the_defaults_and_the_bundle_is_read_in_its_field(
     assert f"'{key}' is named in {SLUG}/defaults.json and is no item of the catalog" in problems and f"'{key}' is named in {SLUG}/engine-l50.json and is no item of the catalog" in problems
 
 
+@pytest.mark.parametrize("key", ["w34712", "w53148"])
+def test_the_arrow_and_the_quiver_of_the_rules_that_a_bundle_names_are_read_in_their_field(tmp_path, key):
+    """A bundle made under the rules ``archery.arrow`` and ``archery.quiver`` names the item of each in ``weapon_rules`` (the page words its note from them): an item of the catalog passes there, a held key and a key
+    that the catalog does not have are refused, and the key stands nowhere else (the backstop would refuse it outside the key fields)."""
+    folder = results_copy(tmp_path)
+    keys = keys_of(folder) | {key}
+    part = "arrow" if key == "w34712" else "quiver"
+    edit(folder / SLUG / "engine-l50.json", lambda d: d["weapon_rules"].__setitem__(part, {"item": key, "name": "A Thing"}))
+    assert found(folder, {}, keys) == []
+    assert f"{key} (on the held list of items) is named in {SLUG}/engine-l50.json" in found(folder, {key: "on the held list of items"}, keys)
+    assert f"'{key}' is named in {SLUG}/engine-l50.json and is no item of the catalog" in found(folder, {}, keys_of(folder))
+    edit(folder / SLUG / "engine-l50.json", lambda d: d.__setitem__("note", key))
+    assert f"{key} is named in {SLUG}/engine-l50.json outside the fields that name items" in found(folder, {}, keys)
+
+
 @pytest.mark.parametrize(
     ("where", "change", "text"),
     [

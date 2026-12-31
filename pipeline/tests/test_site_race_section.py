@@ -343,8 +343,8 @@ def test_nothing_in_the_section_says_a_racial_changes_the_ranking(book, racials)
 def test_the_section_is_in_the_expander_after_the_scoring_notes_and_before_what_could_change_it(book, racials):
     _, _, doc = render(results_with_close(("TRL", 0.997)), book, racials)
     details = doc.by_id("race-why")
-    assert [n.get("id") for n in details.children if not isinstance(n, str) and n.get("id")] == ["best-race-unscored", "best-race-rules", "race-gets", "best-race-note"]
-    first = [n for n in details.children if not isinstance(n, str) and n.tag == "p"][0]
+    assert [n.get("id") for n in details.children if not isinstance(n, str) and n.get("id")] == ["best-race-close", "best-race-unscored", "best-race-rules", "race-gets", "best-race-note"]
+    first = [n for n in details.children if not isinstance(n, str) and n.tag == "p"][1]  # (the list of the close races, which a page with close races has, comes before it)
     assert first.text() == "Racial abilities other than the Iksar's natural AC are not scored yet, so races close in value may differ in play."  # the sentence stays as it was
 
 
@@ -355,7 +355,8 @@ def test_the_best_race_line_of_an_untied_page_is_byte_for_byte_what_it_was(book,
 
 def test_the_best_race_line_of_a_page_with_close_races_names_them_after_close(book, racials):
     _, _, doc = render(results_with_close(("TRL", 0.997), ("HUM", 0.998)), book, racials)
-    assert doc.by_id("best-race").text() == "Races for this trio, close: Ogre, Human, Troll (within 1%), judged in the Tank view at +4 with your own buffs."
+    assert doc.by_id("best-race").text() == "Any race you can create works here (all within 1% in the Tank view at +4). Best: Ogre."
+    assert doc.by_id("best-race-close").text() == "Races within 1% of the best: Ogre, Human, Troll, judged in the Tank view at +4 with your own buffs."
 
 
 def test_a_page_given_no_racials_has_no_section_and_is_the_page_it_was(book):
@@ -436,11 +437,12 @@ def test_a_page_with_eight_close_races_shows_the_best_race_and_the_five_closest_
     assert more.parent is doc.by_id("race-gets")
 
 
-def test_the_best_race_line_still_names_all_eight_close_races(book, racials):
+def test_the_close_list_in_the_expander_names_all_eight_close_races_and_the_line_counts_them(book, racials):
     page, _, doc = render(results_with_close(*EIGHT), book, racials)
     assert page.close_names == ("Ogre", "Human", "High Elf", "Barbarian", "Erudite", "Dwarf", "Halfling", "Half Elf", "Iksar")
-    assert doc.by_id("best-race").text() == (
-        "Races for this trio, close: Ogre, Human, High Elf, Barbarian, Erudite, Dwarf, Halfling, Half Elf, Iksar (within 1%), "
+    assert doc.by_id("best-race").text() == "Best: Ogre. 8 other races are within 1% in the Tank view at +4."
+    assert doc.by_id("best-race-close").text() == (
+        "Races within 1% of the best: Ogre, Human, High Elf, Barbarian, Erudite, Dwarf, Halfling, Half Elf, Iksar, "
         "judged in the Tank view at +4 with your own buffs."
     )
 

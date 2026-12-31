@@ -1110,6 +1110,25 @@ describe("a summoned item", () => {
   });
 });
 
+// ---- an item that cannot be upgraded --------------------------------------------------------------------------------------------------
+
+describe("an item that cannot be upgraded", () => {
+  it("has no tier, no arrival tier and no count of copies in its row, where the others have theirs", async () => {
+    const doc = JSON.parse(text("data/strict-own.json"));
+    const head = scenarioOf("strict-own", "OGR", "tank", 10, "1h-shield").kit[0];
+    const row = doc.items.find((item) => item[0] === head[0]);
+    row[2] = "never";
+    row[3] = 0;
+    const { app } = mount("", { "strict-own": { json: doc } });
+    change($("#sw-tier"), "10");
+    await app.whenIdle();
+    const cells = rowCells();
+    expect(cells[0]).toMatchObject({ name: head[1], tier: "—", arrival: "Cannot be upgraded", reach: "" });
+    expect(cells[1].tier).toBe("+10");
+    expect(cells[1].reach).toMatch(/copies to reach \+10$/); // the others still count theirs
+  });
+});
+
 // ---- the answer taken from the wiki level while nothing is strict ------------------------------------------------------------------
 
 describe("a page that is made from the wiki level", () => {
@@ -2023,5 +2042,43 @@ describe("the page code", () => {
       expect(named, name).toEqual(name === "tt-record.js" ? ["https://static.cloudflareinsights.com/beacon.min.js"] : []);
       expect(source).not.toMatch(/XMLHttpRequest|WebSocket|sendBeacon|EventSource/);
     }
+  });
+});
+
+// ---- the view that a link to a shared kit carries ------------------------------------------------------------------------------------------------------
+// The Share buttons make their link from the switches of the view the page shows (`shareQuery`: what the page writes in its own address), and from nothing else of the address.
+
+describe("shareQuery: the switches of the view the page shows, for the link of a shared kit", () => {
+  it("is empty while the page shows the view it was made with", async () => {
+    const { app } = mount("?utm_source=somewhere");
+    await app.whenIdle();
+    expect(app.shareQuery()).toBe("");
+  });
+
+  it("holds the race, the build and the tier of a view that was asked for, and nothing else of the address", async () => {
+    const { app } = mount("?race=TRL&role=melee&tier=0&utm_source=somewhere&junk=1");
+    await app.whenIdle();
+    const query = new URLSearchParams(app.shareQuery());
+    expect(Object.fromEntries(query)).toMatchObject({ race: "TRL", role: "melee", tier: "0" });
+    expect([...query.keys()].every((key) => ["race", "role", "tier", "setup", "buffs", "haste", "reinc", "stab", "w", "p"].includes(key))).toBe(true);
+    expect(query.has("utm_source")).toBe(false);
+    expect(query.has("junk")).toBe(false);
+  });
+
+  it("keeps both reincarnation counts, the ones done at level 50 and the ones done at level 55, and nothing else of the address", async () => {
+    const { app } = mount("?reinc=3&reinc55=2&utm_source=somewhere");
+    await app.whenIdle();
+    const query = new URLSearchParams(app.shareQuery());
+    expect(Object.fromEntries(query)).toMatchObject({ reinc: "3", reinc55: "2" });
+    expect(query.has("utm_source")).toBe(false);
+  });
+
+  it("follows a switch that is moved: the link of the new view is the new address", async () => {
+    const { app } = mount();
+    await app.whenIdle();
+    choose("#role-melee");
+    await app.whenIdle();
+    expect(new URLSearchParams(app.shareQuery()).get("role")).toBe("melee");
+    expect(app.shareQuery()).toBe(window.location.search.slice(1));
   });
 });

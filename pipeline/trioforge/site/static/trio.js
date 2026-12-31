@@ -60,6 +60,13 @@
 // says do not tell the skill, and the item table is the optimizer's to load). From either, or from the item table when the optimizer worked the kit out (ui/weights.js), the line under the kit says whether the kit holds a piercing
 // weapon in the main hand, the off hand or an Any place and names it (`paintBackstab`); a kit of a file that does not say gets no line.
 //
+// The glance block (`#glance`, in the answer: above the kit table, and on a phone under it). The page is made with all of it for the view it opens on: the verdict on the weapons (which setup is best, by how much, and what
+// the table shows), a button for each other setup, "Compare the setups", and the strip of the caps; view.py says the words and a test holds them to weapons.js. No script of the block is loaded as the page starts. The
+// page script binds the buttons (a press of a setup button chooses it through the page's own setup control, so there is one way to change the weapons and one address; the strip's line opens and closes it), and loads the
+// chunk of the block (ui/glance.js) when the block has to say something else than it was made with: when a view is drawn (a switch, or an address that asks for another view than the page's own) or when
+// "Compare the setups" is opened. The chunk says the verdict again from the shard of the view (weapons.js `weaponsVerdict`, with the setup the page opens on as best) and draws the strip from the totals table and the rows of
+// the kit, after they are drawn, and from nothing else, so that the two can never say different numbers. "Compare the setups" is a chunk of its own (ui/compare.js), loaded with the shard of the view the first time it is opened.
+//
 // Two things make the page load the code of the section at the start, without a first use: a kit link (a shared kit is shown at the top of the page, which needs the item table) and
 // gear that the visitor asked the device to remember (it is restored into the list). The check for the second is one guarded read of the device, and nothing more is loaded
 // for a page that has neither. The section is given the kit link that came in the address (`kit`, what first.js took out of it), where the gear is kept (`remember`: the key, the
@@ -68,12 +75,12 @@
 // weapon switch and tier switch, which move the haste of the page's own answer, are not part of it; `words.raceName`, `words.viewText` and `words.setupText`).
 
 import { getStorage } from "./theme.js";
-import { DASH, EMPTY_NAME, EN_DASH, arrivalText, deityText, displayInt, fmtInt, fmtSigned, hasteChip, hasteWords, reachText, reachWords, tierLabel } from "./format.js";
+import { DASH, EMPTY_NAME, EN_DASH, NO_UPGRADE_ARRIVAL, arrivalRow, arrivalText, deityText, displayInt, fmtInt, fmtSigned, hasteChip, hasteWords, negativesKitWords, overSoftcapText, reachText, reachWords, tierLabel } from "./format.js";
 import { parseIcons, parseRobust, parseRunnerups, parseShard } from "./shard.js";
 import { commonItems } from "./ui/common-items.js";
 import { OWN_PRIORITIES, PRESET_ROLES, drawPriorities, parsePriorities, sayPriorities } from "./priorities.js";
 
-const SWITCHES = '#sw-race, #sw-tier, input[name="role"], input[name="setup"], input[name="buffs"], #buffs-ench, #buffs-haste, #sw-reinc, #sw-stab';
+const SWITCHES = '#sw-race, #sw-tier, input[name="role"], input[name="setup"], input[name="buffs"], #buffs-ench, #buffs-haste, #sw-reinc, #sw-reinc55, #sw-stab';
 const EXTRAS = ["runnerups", "robust"];
 const NOT_LOADED = "Couldn't load this view; try again.";
 const UPDATED = "Data updated, reload the page to see the new data.";
@@ -104,6 +111,7 @@ const HASTE = "+haste";
 const HASTE_PARAM = "haste";
 /** The reincarnations in the address: the count, only when it is above 0 (the page writes no other), and only a count the select has. */
 const REINC_PARAM = "reinc";
+const REINC55_PARAM = "reinc55"; // (the reincarnations done at level 55, which give 11 points of cap where the others give 10: left out at 0, as the first is)
 /** The backstab requirement in the address: the word, only when it is not off. The choices of the select after "No requirement", the word of the address and the words of the select (the page has none of them: the code makes them). */
 const STAB_PARAM = "stab";
 const STAB_CHOICES = [["any", "A piercer in a hand or an Any slot"], ["main", "A piercer in the main hand"]];
@@ -120,6 +128,8 @@ const UPGRADE_CONTROLS = "input, select, button, label";
 const GEAR_KEY = "trioforge-gear";
 const KIT_NOT_LOADED = "Couldn't load the shared kit. Reload the page to try again.";
 const NOT_LOADED_EXALT = "Couldn't load the effects. Reload the page to try again.";
+const NOT_LOADED_PETS = "Couldn't load pet gear. Reload the page to try again.";
+const LOADING_PETS = "Loading pet gear…";
 /** The two files of the section Effects to exalt, as the page names them: the shared one and the trio's (the section only fetches an address of this form). */
 const EXALT_FILES = /^\/data\/(?:[a-z]{3}-[a-z]{3}-[a-z]{3}\/)?(?:effects|exalt)\.json$/;
 const NO_KIT = Object.freeze({ payload: null, source: null, cleared: false });
@@ -130,10 +140,11 @@ const ITEM_BASE = "/item/";
 /** What the key of an item may be in an address: the one pattern of an item key (data.py: KEY_PATTERN, which the reader of the results and the build use as well), so that nothing a data file holds can steer a link elsewhere. */
 const ITEM_KEY = /^(?:w[1-9][0-9]{0,14}|r[a-z0-9][a-z0-9-]{0,99})$/;
 /** What a row says of an item whose stats the page does not have for the view (an item of the optimizer's answer that no shard of this page lists). */
+const NOT_LOADED_COMPARE = "Couldn't load the comparison. Reload the page to try again.";
 const STATS_ON_PAGE = "Its stats at this tier are on the page of the item.";
 const STATS_MISSING = "Its stats are not on this page.";
 /** The section Get these first: its summary as the page is made with it, and the line under it. */
-const COMMON_SUMMARY = "Get these first";
+const COMMON_SUMMARY = "Shared by the builds";
 const COMMON_LOADING = "Loading…";
 /** What the page says by the build choice when the build shown scores no weapon damage and no haste (its radio is marked `data-nomelee`) and the trio is offered Melee damage: these words, the label of that build and a full stop (view.py NO_MELEE_LEAD; a test holds the two equal). */
 const NO_MELEE_LEAD = "This build scores no weapon damage or haste. For that, choose ";
@@ -148,6 +159,17 @@ const UPGRADE_TAIL = ", below, works out your next pieces from what you own.";
 const BACKSTAB_NONE = "Backstab: this kit has no piercing weapon that a Rogue can use. The game asks for one in the main hand, the off hand or an Any slot.";
 /** What the page says of the bow setup beside its range line (view.py BOW_NOTE; a test holds the two equal). */
 const BOW_NOTE = "In the Bow setup the range place holds a bow, scored on its own damage per delay, with no main-hand bonus; arrow damage is not counted.";
+/** The same note for a page that names the assumed arrow and the quiver (the build writes them as data of the weapons section: view.py BOW_NOTE_SHOT, BOW_COUNTS and BOW_TIP; a test holds the words equal). */
+const BOW_NOTE_SHOT = "In the Bow setup the range place holds a bow, scored on its shot per delay, with no main-hand bonus.";
+const BOW_COUNTS = "The shot counts the assumed arrow and the quiver:";
+const BOW_TIP = "Keep it in your first bag slot: only the first quiver counts.";
+/** Where the arrow has the tier of the bow (the data of the arrow list its damage at every tier, a space apart; view.py BOW_ARROW_AT_TIER and BOW_ARROW_ENOUGH, which a test holds equal): its words at the tier of the view. */
+const BOW_ARROW_AT_TIER = "{name} at the bow's tier ({damage} damage at {tier})";
+const BOW_ARROW_ENOUGH = "; one arrow is enough, arrows are not used up.";
+const arrowWords = ([name, damages], tier) => {
+  const table = damages.split(" ");
+  return table.length === 1 ? `${name}, ${damages} damage` : BOW_ARROW_AT_TIER.replace("{name}", () => name).replace("{damage}", () => table[Math.min(tier, table.length - 1)]).replace("{tier}", () => tierLabel(tier));
+};
 /** What a row of the table of runner-ups says when its slot has no swap (view.py NO_ALTERNATIVES; a test holds the two equal): the page is made with it in those rows only, and this code makes it where another view leaves a slot without one. */
 const NO_ALTERNATIVES = "No close alternatives";
 /** What the Upgrade section says when a backstab requirement is set: its answers (Equip now, the steps, the best sets, Every slot and the motes) are worked out for the gear the visitor owns, with no requirement. */
@@ -155,8 +177,8 @@ const UPGRADE_NO_STAB = "These answers do not apply the Backstab weapon choice."
 /** What the page says, in its status line and with no request, when the requirement is a piercer in the main hand and the setup shown has a two-hander there: no piercing weapon is one, so no kit can meet it. */
 const STAB_TWO_HANDER = "A two-hander fills the main hand, and no piercing weapon is one. Choose another weapon setup, or a piercer in a hand or an Any slot.";
 /** What the table holds while the page asks for no kit: the shard's, made for no reincarnations and no requirement, said in the words of the answer area's own line (`kitForNone` of ui/weights.js). */
-const tableShowsKit = (state) => `The table shows the kit ${[...(state.reinc > 0 ? ["for no reincarnations"] : []), "with no requirement"].join(" and ")}.`;
-const COMMON_NOTE = "The items each role's best kit has in common at this race and tier. Exalt advice differs by role: see Wear this. Each role uses its own best weapon setup.";
+const tableShowsKit = (state) => `The table shows the kit ${[...(state.reinc > 0 || state.reinc55 > 0 ? ["for no reincarnations"] : []), "with no requirement"].join(" and ")}.`;
+const COMMON_NOTE = "The items the best kit of each build has in common at this race and tier: a list of what the builds share, not an order to get them in. Exalt advice differs by build: see Wear this. Each build uses its own best weapon setup.";
 
 /** A data file of another release than the page's: the site was published again while the page was open. (`dataUpdated` is the flag the chunks of the page look for in a failure.) */
 class DataUpdated extends Error {
@@ -285,15 +307,20 @@ export function initTrio(env = {}) {
     env.kit ?? NO_KIT,
     env.loadWeights ?? (() => import("./ui/weights.js")),
     env.loadExalt ?? (() => import("./ui/exalt.js")),
+    env.loadPets ?? (() => import("./ui/pets.js")),
+    env.loadGlance ?? (() => import("./ui/glance.js")),
+    env.loadCompare ?? (() => import("./ui/compare.js")),
   );
   app.spoil = env.spoil ?? NO_SPOIL; // the spoiler filter of the page (static/spoil.js): the sections ask it whether an item is kept from being shown, for what they announce, and tell it of an item the visitor named
   app.exaltAhead = env.exaltAhead === true; // the page's own script asks for the section's code and files to be loaded once the page has shown (tests of the older kind do not)
+  app.loadPresets = env.loadPresets ?? (() => import("./ui/presets.js")); // the module of the row of presets (tests give another)
+  app.presetsAhead = env.presetsAhead === true; // the page's own script has the row drawn once the page has shown (tests of the older kind do not)
   app.start();
   return app;
 }
 
 class TrioApp {
-  constructor(root, doc, win, fetchJson, reload, loadUpgrade, loadEngine, kit, loadWeights, loadExalt) {
+  constructor(root, doc, win, fetchJson, reload, loadUpgrade, loadEngine, kit, loadWeights, loadExalt, loadPets, loadGlance, loadCompare) {
     this.root = root;
     this.doc = doc;
     this.win = win;
@@ -304,6 +331,13 @@ class TrioApp {
     this.kit = kit; // the kit link that came in the address: {payload, source, cleared} (first.js took it out)
     this.loadWeights = loadWeights; // gives the module of the sliders and of the answers for the settings no shard has (tests give another)
     this.loadExalt = loadExalt; // gives the module of the section Effects to exalt (tests give another)
+    this.loadPets = loadPets; // gives the module of the section Pet gear (tests give another)
+    this.pets = null; // what the module made of the section, once it was loaded
+    this.wakingPets = false;
+    this.loadGlance = loadGlance; // gives the module of the glance block under the controls (tests give another)
+    this.loadCompare = loadCompare; // gives the module of "Compare the setups", which the glance block loads when it is opened (tests give another)
+    this.glance = null; // what the module made of the block, once it was loaded: {paint, caps, toggleCompare}
+    this.wakingGlance = null; // the request for it, while it is on its way
     this.spoil = NO_SPOIL;
     this.exalt = null; // what the module made of the section, once it was loaded
     this.wakingExalt = false;
@@ -313,6 +347,10 @@ class TrioApp {
     this.fillToken = new Map(); // the count of the fills of each expander (a fill that is no longer the last has nothing to clear)
     this.exaltShown = null; // what the section is told of the view: {role, race, tier, exact, kit}, the kit drawn in Wear this (set when the page is started; `kit` is null while the page shows the answer it was made with, whose items the files name)
     this.exaltWatchers = new Set();
+    this.presets = null; // what the module of the row of presets made, once it was drawn: {sync, solved}
+    this.wakingPresets = false;
+    this.solvedNow = null; // the answer of the optimizer that the rows show ({items, tier, value, totals}), or null: the row of presets is handed it when it comes after the answer
+    this.presetLabel = ""; // the words of the preset the visitor chose last, which the announcement of the change says
     this.exaltWorking = true; // while the kit drawn is a stand-in: is something working the kit of the settings out (a solve runs, or the question about loading the optimizer is open)? A view drawn starts so (`paint`), and the chunk of the weights says when a request starts or is given up (`setExaltStandIn`)
     this.equipKit = null; // the kit of Equip now in the Upgrade section ({kit, record, defaults}), or null
     this.equipWatchers = new Set();
@@ -330,6 +368,7 @@ class TrioApp {
     this.haste = root.querySelector("#buffs-haste"); // a haste spell: the haste of the spells is in the buffs the kit is chosen with
     this.statsLine = null; // the line that says the stats of an answer for a player who has reincarnated, made when the first such answer is drawn
     this.reinc = root.querySelector("#sw-reinc"); // the reincarnations of the player: a select of the counts, whose numbers (`data-cap`, `data-step`, `data-limit`) make the cap of a count
+    this.reinc55 = root.querySelector("#sw-reinc55"); // the ones done at level 55: a select of the same counts
     this.reincMost = this.fillReinc(); // the most it has: the page is made with the count 0 alone, and the others are made here
     this.stab = root.querySelector("#sw-stab"); // the backstab requirement (a page of a trio with a Rogue): the page has the choice of no requirement, and the others are made here
     this.fillStab();
@@ -341,6 +380,8 @@ class TrioApp {
     this.told = false; // has the visitor been told that it could not be loaded (and not that it has been since)?
     this.base = root.dataset.base;
     this.hastePerTier = Number(root.dataset.hasteTier); // the step of worn haste a tier (the rule's, as the build read it), for the chip of an item of an answer of the optimizer
+    this.ampHaste = Number(root.dataset.ampHaste ?? 0); // the worn haste the Amplification adds at its tier (a world without the slot writes none: 0), and the tier that opens it
+    this.ampHasteTier = Number(root.dataset.ampHasteTier ?? 0);
     this.release = root.dataset.release ?? null; // the data release the page was built for
     this.rulesVersion = root.dataset.rulesVersion ?? null; // the rules version it was made under (a remote build stamps it, no other build does): the files the page reads that say theirs are held to it
     this.reportBase = null; // the address of the link that reports a problem, as the build wrote it
@@ -370,14 +411,14 @@ class TrioApp {
     this.exaltDrawn = { role: d.role, race: d.race, tier: d.tier, exact: true, kit: null }; // (what the page is made with: the baked answer, which stands until another view is drawn)
     // what was asked for last and got. A setup of null means "the role's best": the visitor has not chosen one, so the view follows the
     // best of whatever role, tier and race comes next, and the address does not name a setup
-    this.state = { race: d.race, role: d.role, tier: d.tier, ev: d.ev, buffs: d.buffs, setup: null, weights: this.own, priorities: this.ownP, reinc: 0, stab: "" };
+    this.state = { race: d.race, role: d.role, tier: d.tier, ev: d.ev, buffs: d.buffs, setup: null, weights: this.own, priorities: this.ownP, reinc: 0, reinc55: 0, stab: "" };
     // the setup the visitor chose last, shown yet or not (a change made while a view loads must not lose it); null is "the role's best"
     this.wantedSetup = null;
     this.wantedWeights = this.own; // the same for the sliders
     this.wantedPriorities = this.ownP; // and for the priorities
     this.lastKind = false; // the switch the latest change was made with, which the answer of the optimizer is announced with
     // what the page shows (the baked answer to begin with)
-    this.displayed = { ...d, weights: this.own, priorities: this.ownP, reinc: 0, stab: "", best: d.setup, offered: this.offeredFor(d.role) };
+    this.displayed = { ...d, weights: this.own, priorities: this.ownP, reinc: 0, reinc55: 0, stab: "", best: d.setup, offered: this.offeredFor(d.role) };
     this.shown = null;
   }
 
@@ -412,14 +453,14 @@ class TrioApp {
   }
 
   /** The assumptions of the shards' answer nearest to a buff choice: the own buffs, or the common group buffs for every other, and the role's own weights (and no reincarnations, and no backstab requirement, for a view that has them). */
-  nearest(buffs, reinc = 0, stab = "") {
+  nearest(buffs, reinc = 0, stab = "", reinc55 = 0) {
     const phrase = this.buffsPhrase(withoutHaste(buffs) === "own" ? "own" : "group");
-    return this.andList([phrase, "the role's own weights", ...this.noneWords({ reinc, stab })]);
+    return this.andList([phrase, "the role's own weights", ...this.noneWords({ reinc, reinc55, stab })]);
   }
 
   /** What a view has that no shard, runner-up list or seal was made with, in words: "no reincarnations" for a count above 0, "no backstab requirement" for a requirement ([] for a view that has neither). Every note that says what to change back uses these. */
   noneWords(state) {
-    return [...(state.reinc > 0 ? ["no reincarnations"] : []), ...(state.stab !== "" ? ["no backstab requirement"] : [])];
+    return [...(state.reinc > 0 || state.reinc55 > 0 ? ["no reincarnations"] : []), ...(state.stab !== "" ? ["no backstab requirement"] : [])];
   }
 
   /** Words as a list in the page's way: "a, b and c" ("a and b", "a"). */
@@ -458,18 +499,20 @@ class TrioApp {
 
   /** Whether the shards answer these settings: every slider at x1, every priority Normal, no reincarnation, no backstab requirement, and the own buffs or the common group buffs without the Enchanter. */
   isPrecomputed(settings) {
-    return settings.weights === this.own && settings.priorities === this.ownP && settings.reinc === 0 && settings.stab === "" && (settings.buffs === "own" || settings.buffs === "group");
+    return settings.weights === this.own && settings.priorities === this.ownP && settings.reinc === 0 && settings.reinc55 === 0 && settings.stab === "" && (settings.buffs === "own" || settings.buffs === "group");
   }
 
   /** The counts 1 to the one at which the cap reaches its limit, made in the select (the page has the count 0 alone: 49 more options would be 1 KB of markup); the most it has, or 0 for a page with no select. */
   fillReinc() {
     const box = this.reinc;
     if (box === null) return 0;
+    const second = this.reinc55;
     const most = Math.ceil((Number(box.dataset.limit) - Number(box.dataset.cap)) / Number(box.dataset.step));
     for (let count = 1; count <= most; count += 1) {
       const option = this.doc.createElement("option");
       option.textContent = String(count);
       box.append(option);
+      if (second !== null) second.append(option.cloneNode(true));
     }
     return most;
   }
@@ -511,15 +554,17 @@ class TrioApp {
   }
 
   /** The cap of every attribute for a count of reincarnations, from the numbers the select carries (the rule's: the hard cap, what each reincarnation adds, and the most it reaches). */
-  statCap(count) {
+  statCap(count, count55 = 0) {
     const box = this.reinc;
     if (box === null) return 0; // (a page made with no select says no cap)
-    return Math.min(Number(box.dataset.cap) + Number(box.dataset.step) * count, Number(box.dataset.limit));
+    return Math.min(Number(box.dataset.cap) + Number(box.dataset.step) * count + Number(box.dataset.step55) * count55, Number(box.dataset.limit));
   }
 
   /** The count in words, as the folded line of the assumptions says it ("3 reincarnations"). */
-  reincText(count) {
-    return count + (count === 1 ? " reincarnation" : " reincarnations");
+  reincText(count, count55 = 0) {
+    const plural = (n) => n + (n === 1 ? " reincarnation" : " reincarnations");
+    if (count55 === 0) return plural(count);
+    return count === 0 ? plural(count55) + " at level 55" : plural(count) + " and " + count55 + " at level 55";
   }
 
   offeredFor(role) {
@@ -581,6 +626,14 @@ class TrioApp {
         redundant = state.reinc === 0;
       } else malformed = true;
     }
+    const counts55 = params.getAll(REINC55_PARAM); // (the second count, the same way)
+    state.reinc55 = 0;
+    if (counts55.length > 0) {
+      if (counts55.length === 1 && this.reinc55 !== null && WHOLE_COUNT.test(counts55[0])) {
+        state.reinc55 = Math.min(Number(counts55[0]), this.reincMost);
+        redundant = redundant || state.reinc55 === 0;
+      } else malformed = true;
+    }
     // the backstab requirement: one word, given once. One the select has is the choice; any other word, a second one included, or a word for a page that has no select, opens as off, and the address is written without it
     const stabs = params.getAll(STAB_PARAM);
     state.stab = "";
@@ -636,7 +689,7 @@ class TrioApp {
     const { state: asked, malformed, badWeights, badPriorities, redundant } = this.parseQuery(this.win.location.search);
     const d = this.config.defaults;
     // the baked answer is the role's best setup, so an address that names it asks for the best and not for a choice
-    const baked = ["race", "role", "tier", "buffs"].every((key) => asked[key] === d[key]) && (asked.setup === null || asked.setup === d.setup) && asked.weights === this.own && asked.priorities === this.ownP && asked.reinc === 0 && asked.stab === "";
+    const baked = ["race", "role", "tier", "buffs"].every((key) => asked[key] === d[key]) && (asked.setup === null || asked.setup === d.setup) && asked.weights === this.own && asked.priorities === this.ownP && asked.reinc === 0 && asked.reinc55 === 0 && asked.stab === "";
     this.paintRoleRule(d.role); // (the baked view is a view too: the rule of its build is cited as it is for every view the page draws)
     this.paintRoleNote(asked.role ?? d.role); // (and its line that points to Melee damage is the build's own, or is taken away where there is nothing to point to; for the view an address asks for, from this moment, so that the line does not push the kit down when that view arrives)
     if (!baked) {
@@ -644,6 +697,7 @@ class TrioApp {
       this.priorities?.setAgility(this.agilityCounts(asked.role));
     }
     this.drawUpgradePointer(); // (under the kit, before the line about the backstab, which goes between the two)
+    this.paintNegatives(null, Number(d.tier)); // (a world with items whose negative stats grow: the baked kit's are the page's own, `data-negatives-baked`)
     this.paintBackstab(null); // (a trio with a Rogue: the baked kit's piercers are the page's own, `data-piercing`)
     this.exaltShown = { role: asked.role, race: asked.race, tier: asked.tier, exact: baked, kit: null }; // (the section is told only what is drawn: the baked answer, or nothing until the view of the address is)
     const notice = [badWeights ? BAD_WEIGHTS : null, badPriorities ? BAD_PRIORITIES : null].filter(Boolean).join(" ");
@@ -659,6 +713,153 @@ class TrioApp {
     this.enhanceKit();
     this.bindExalt();
     this.bindCommon();
+    this.bindPets();
+    this.bindPresets();
+    this.bindGlance();
+  }
+
+  // ---- the section Pet gear: its code and its file come when it is opened ---------------------------------------------------------------------------------------------------------
+
+  /**
+   * The section is a closed details element that a trio with a class that has a pet is made with (its heading, a summary and an empty body: any other trio has none). Its code (ui/pets.js) is a chunk of its own
+   * that is loaded the first time the section is opened, and it fetches the trio's file (`data-pets`) itself. It is told which tier the page shows (`displayed.tier`: the view that is drawn, not the state of the
+   * switches) and, as the Upgrade section is, whenever a view is drawn.
+   */
+  bindPets() {
+    const section = this.q("#pets");
+    if (!section) return;
+    section.addEventListener("toggle", () => section.open && this.wakePets(section));
+    if (section.open) this.wakePets(section);
+  }
+
+  wakePets(section) {
+    if (this.wakingPets || this.pets !== null) return;
+    this.wakingPets = true;
+    const status = section.querySelector("#pets-status");
+    if (status) {
+      status.hidden = false; // (the section says what it is doing from the moment it is opened: the code may be a while on its way)
+      status.textContent = LOADING_PETS;
+    }
+    this.track(
+      this.loadPets()
+        .then((module) => {
+          this.pets = module.initPets(section, {
+            doc: this.doc,
+            fetch: this.fetchJson,
+            url: section.dataset.pets,
+            release: this.release,
+            view: () => ({ tier: this.displayed.tier }),
+            onView: (callback) => {
+              this.viewWatchers.add(callback);
+              return () => this.viewWatchers.delete(callback);
+            },
+            announce: (text) => this.announce(text),
+            onUpdated: () => this.dataUpdated(),
+            reload: () => this.reload(),
+          });
+          if (this.pets === null) throw new Error("the section could not be made"); // (no place for it in the page, or an address that is no file of the trio: said like a code that could not be had)
+          return this.pets.ready();
+        })
+        .catch(() => {
+          // the code could not be had (a browser keeps a failed module fetch until the page is reloaded, so the way out is a reload), or would not start
+          this.wakingPets = false;
+          if (!status) return;
+          status.hidden = false;
+          status.textContent = NOT_LOADED_PETS;
+          if (section.open) this.announce(NOT_LOADED_PETS);
+        }),
+    );
+  }
+
+  // ---- the presets: a row of plain choices for what a kit should be good at (ui/presets.js) ---------------------------------------------------
+
+  /**
+   * The container the page is made with (`#presets`) holds the expander that the priorities are drawn into. The row of choices is drawn into it by a chunk of its own, once the page has shown and the browser is idle
+   * (the page's own script asks for that, `presetsAhead`; the room it takes is kept by the stylesheet, so that nothing moves when it comes). A choice is a view like any other: it sets the sliders and the priorities
+   * to the values of the preset, writes them in the address (`w` and `p`, which an old link has as well), and the kit is worked out for them by the chunk of the weights, with its question, its Stop and its note.
+   */
+  bindPresets() {
+    const host = this.q("#presets");
+    if (!host || !this.presetsAhead) return;
+    const idle = typeof this.win.requestIdleCallback === "function" ? (run) => this.win.requestIdleCallback(run, { timeout: 1500 }) : (run) => this.win.setTimeout(run, 200);
+    // after the section of the effects, which is asked for in the same idle moment: its lines make the rows taller, and the row of presets, which takes no room of its own, waits until they have come
+    idle(() => this.win.setTimeout(() => this.whenIdle().then(() => this.wakePresets(host)), 0));
+  }
+
+  /** Load the chunk of the row of presets and draw the row, once. A failure leaves the page as it is without the row (nothing else depends on it), and the room is given up. */
+  wakePresets(host) {
+    if (this.wakingPresets || this.presets !== null) return;
+    this.wakingPresets = true;
+    this.track(
+      this.loadPresets()
+        .then(async (module) => {
+          const presets = module.initPresets(host, {
+            doc: this.doc,
+            win: this.win,
+            load: (url) => this.loadJson(url),
+            release: this.release,
+            groups: this.groups,
+            own: this.own,
+            ownP: this.ownP,
+            view: () => ({ ...this.displayed }), // (all of it: what a kit is worth is asked for the view as a whole)
+            reveal: () => this.revealAdjust(),
+            onView: (callback) => {
+              this.viewWatchers.add(callback);
+              return () => this.viewWatchers.delete(callback);
+            },
+            choose: (values, label) => this.choosePreset(values, label),
+            loadOwn: () => this.loadOwnWeights(),
+            counted: (role) => (this.weights?.hasOwn() ? this.weights.counted(role) : null),
+            baseline: () => this.presetBaseline(),
+            rows: () => this.rows,
+            ownValue: (answer) => this.ownValueOf(answer),
+            announce: (text) => this.announce(text),
+            words: { fmtSigned },
+          });
+          await presets.ready();
+          this.presets = presets;
+          try {
+            if (this.solvedNow !== null) presets.solved(this.solvedNow); // (the answer came before the row did: the row says its result now)
+          } catch {
+            // a fault in the words of a result is not a reason to take the row away
+          }
+        })
+        .catch(() => {
+          this.wakingPresets = false;
+          host.setAttribute("data-off", ""); // (the room that the stylesheet kept is given up: the page works without the row)
+          if (this.displayed.priorities !== this.ownP || this.displayed.weights !== this.own) this.revealAdjust(); // (and the state an address sets is shown all the same)
+        }),
+    );
+  }
+
+  /** The expander "Adjust the weights yourself" is opened, so that the priorities an address set are in sight. */
+  revealAdjust() {
+    const details = this.q("#adjust");
+    if (details) details.open = true;
+  }
+
+  /** The visitor chose a preset: the sliders and the priorities take its values, as a change of any switch does. */
+  choosePreset(values, label) {
+    this.focusAfterRetry = false;
+    this.presetLabel = label;
+    return this.track(this.apply({ ...this.desired(this.wantedSetup), weights: values.weights, priorities: values.priorities }, { url: true, announce: "preset" }));
+  }
+
+  /**
+   * The balanced kit of the view shown: the shard's kit of its race, build, tier and weapons, with its totals and value, when a shard has it (the own buffs or the common group buffs, no reincarnation and no backstab
+   * requirement: the settings no shard answers have no balanced kit to compare with), else null.
+   */
+  presetBaseline() {
+    const view = this.shown;
+    if (view === null || !this.isPrecomputed({ ...view.state, weights: this.own, priorities: this.ownP })) return null;
+    const scenario = view.scenario;
+    return { kit: scenario.kit, totals: scenario.totals, value: scenario.value };
+  }
+
+  /** What an answer's kit is worth under the build's own weights, the figure that a preset's result compares with the balanced kit's, or null (the chunk of the weights works it out, with the same question as any answer). */
+  async ownValueOf(answer) {
+    const weights = await this.wakeWeights();
+    return weights === null ? null : weights.valueUnderOwn(answer);
   }
 
   // ---- the section Effects to exalt: its code and its two files come once the page has shown (when the page's script asks for it), or when the section is opened or scrolled into view --------------------------------------------------------------
@@ -767,7 +968,8 @@ class TrioApp {
       role: this.displayed.role,
       race: this.displayed.race,
       tier: scenario.tier,
-      exact: exact && this.displayed.race === d.race && scenario.tier === d.tier && this.displayed.ev === d.ev && this.displayed.buffs === d.buffs && this.displayed.weights === this.own && this.displayed.priorities === this.ownP && this.displayed.reinc === 0 && this.displayed.stab === "",
+      setup: scenario.setup ?? this.displayed.setup, // (the weapon setup the kit is drawn under: a proc is placed on the hands that swing under it)
+      exact: exact && this.displayed.race === d.race && scenario.tier === d.tier && this.displayed.ev === d.ev && this.displayed.buffs === d.buffs && this.displayed.weights === this.own && this.displayed.priorities === this.ownP && this.displayed.reinc === 0 && this.displayed.reinc55 === 0 && this.displayed.stab === "",
       kit: scenario.kit.map((item) => (item ? { key: item.key, name: item.name } : null)),
       standIn,
     });
@@ -1022,6 +1224,7 @@ class TrioApp {
             kit: this.kit.payload === null ? null : this.kit,
             remember: { key: GEAR_KEY, storage: getStorage(this.win), stored: this.stored },
             valueView: () => this.valueView(),
+            shareQuery: () => this.shareQuery(), // (the switches of the view the page shows: the link of a shared kit carries them)
             onEquipKit: (kit) => this.setEquipKit(kit),
             // the panel of the kit is code of a chunk of its own: when it cannot be had, the page says so at the top, where the kit would be shown
             onKitFailed: () => this.setStatus(KIT_NOT_LOADED, () => this.reload(), "Reload"),
@@ -1083,9 +1286,9 @@ class TrioApp {
     });
   }
 
-  /** The priorities control is drawn at the start, by script, into the section of the choices (the stylesheet kept its room, so that nothing moves); its code is this script's, and nothing is fetched for it. */
+  /** The priorities control is drawn at the start, by script, into the expander "Adjust the weights yourself" (closed, so that nothing moves), or into the section of the choices of a page that has none; its code is this script's, and nothing is fetched for it. */
   drawPriorities() {
-    const controls = this.q(".controls");
+    const controls = (this.presetsAhead ? this.q("#adjust") : null) ?? this.q(".controls"); // (the expander is for a page that draws the row of presets: the others keep the control in the section of the choices)
     if (!controls) return;
     this.priorities = drawPriorities(this.doc, controls, {
       onChange: (next) => this.choosePriorities(next),
@@ -1100,6 +1303,10 @@ class TrioApp {
     this.priorities.sync(this.displayed.priorities);
     this.priorities.setPreset(PRESET_ROLES.includes(this.displayed.role));
     this.priorities.setAgility(this.agilityCounts(this.displayed.role));
+    if (this.presetsAhead) {
+      this.q("#presets")?.setAttribute("data-on", ""); // (the page script has drawn the control: the stylesheet shows the expander, and the boot script no longer gives the room up)
+      this.q(".controls")?.setAttribute("data-prio", ""); // (and the gap that a browser without `:has` kept in the choices goes, as it goes on a page that draws the control there)
+    }
   }
 
   /** Whether agility counts for a build (it does not in the Berserker stance: the radio of the build is marked `data-noagi` from the stance the bundle carries). */
@@ -1194,7 +1401,7 @@ class TrioApp {
         this.wakingWeights = null;
         // the table then shows the shards' answer nearest to the choice (the common group buffs for the raid), and the line says so
         const view = this.shown;
-        const standIn = view && !view.exact ? ` The table shows the precomputed answer for ${this.nearest(view.state.buffs, view.state.reinc, view.state.stab)}, not for your settings.` : "";
+        const standIn = view && !view.exact ? ` The table shows the precomputed answer for ${this.nearest(view.state.buffs, view.state.reinc, view.state.stab, view.state.reinc55)}, not for your settings.` : "";
         this.setExaltStandIn(false); // (nothing will work the settings out until the code is had: the kit in the table is the one the lines and the plan are for)
         this.setStatus(NOT_LOADED_WEIGHTS + standIn, () => this.reload(), "Reload");
         return null;
@@ -1253,7 +1460,7 @@ class TrioApp {
   onChange(target) {
     this.focusAfterRetry = false; // a new choice of the visitor's own ends the retry
     if (target.name === "buffs" && this.ench) this.ench.disabled = target.value !== "group"; // (the box goes with the group choice at once, not when the view has loaded)
-    const kind = target.id === "sw-race" ? "race" : target.id === "sw-tier" ? "tier" : target.id === "buffs-ench" || target.id === "buffs-haste" ? "buffs" : target.name; // race, tier, role, setup or buffs
+    const kind = target.id === "sw-race" ? "race" : target.id === "sw-tier" ? "tier" : target.id === "buffs-ench" || target.id === "buffs-haste" ? "buffs" : target.id === "sw-reinc55" ? "reinc" : target.name; // race, tier, role, setup, buffs or reinc (the two counts of the reincarnations are one switch in the words)
     this.track(this.apply(this.desired(target.name === "setup" ? target.value : this.wantedSetup), { url: true, announce: kind }));
   }
 
@@ -1269,6 +1476,7 @@ class TrioApp {
       weights: this.wantedWeights,
       priorities: this.wantedPriorities,
       reinc: this.reinc === null ? 0 : Number(this.reinc.value),
+      reinc55: this.reinc55 === null ? 0 : Number(this.reinc55.value),
       stab: this.stab === null ? "" : this.stab.value,
     };
   }
@@ -1427,7 +1635,7 @@ class TrioApp {
   differsFromShown(view) {
     const s = view.scenario;
     const shown = this.displayed;
-    return s.race !== shown.race || s.role !== shown.role || s.tier !== shown.tier || s.setup !== shown.setup || view.state.buffs !== shown.buffs || view.state.weights !== shown.weights || view.state.reinc !== shown.reinc || view.state.stab !== shown.stab;
+    return s.race !== shown.race || s.role !== shown.role || s.tier !== shown.tier || s.setup !== shown.setup || view.state.buffs !== shown.buffs || view.state.weights !== shown.weights || view.state.reinc !== shown.reinc || view.state.reinc55 !== shown.reinc55 || view.state.stab !== shown.stab;
   }
 
   /** Turn what was asked for into a scenario that exists. A setup the role does not have falls back to its best; so does a setup that is the best. */
@@ -1447,7 +1655,7 @@ class TrioApp {
     } else if (setup === best) setup = null; // choosing the best, or naming it in the address, is following it
     const scenario = shard.scenario(race, role, tier, setup ?? best);
     if (!scenario) return null;
-    const state = { race, role, tier, ev: desired.ev, buffs: desired.buffs, setup, weights: desired.weights, priorities: desired.priorities, reinc: desired.reinc, stab: desired.stab };
+    const state = { race, role, tier, ev: desired.ev, buffs: desired.buffs, setup, weights: desired.weights, priorities: desired.priorities, reinc: desired.reinc, reinc55: desired.reinc55, stab: desired.stab };
     return { shard, scenario, best, offered, notice, state, exact: this.isPrecomputed(state) };
   }
 
@@ -1491,7 +1699,7 @@ class TrioApp {
     if (desired.setup !== null && desired.setup !== shown.setup) changes.push(["weapons", "are", this.setupLabel(shown.setup)]);
     if (desired.buffs !== shown.buffs) changes.push(["buffs", "are", this.buffsPhrase(shown.buffs)]);
     if (desired.weights !== shown.weights) changes.push(["weights", "are", this.weightsText(shown.weights)]);
-    if (desired.reinc !== shown.reinc) changes.push(["reincarnations", "are", String(shown.reinc)]);
+    if (desired.reinc !== shown.reinc || desired.reinc55 !== shown.reinc55) changes.push(["reincarnations", "are", this.reincText(shown.reinc, shown.reinc55)]);
     if (desired.stab !== shown.stab) changes.push(["backstab weapon", "is", shown.stab === "" ? "no requirement" : this.stabText(shown.stab)]);
     const standing = this.allOffShown ?? shown.priorities; // (the selects as they stand: with every step Off the kit shown is the build's own)
     if (desired.priorities !== standing) changes.push(["priorities", "are", sayPriorities(standing)]);
@@ -1546,7 +1754,7 @@ class TrioApp {
     if (live) live.textContent = text;
   }
 
-  /** The words that name the switch a change was made with (`kind`: race, role, tier, setup, buffs, weights, reinc, stab, priorities or back), with what it was set to; undefined for no switch. */
+  /** The words that name the switch a change was made with (`kind`: race, role, tier, setup, buffs, weights, reinc, stab, priorities, preset or back), with what it was set to; undefined for no switch. */
   kindLead(view, kind) {
     const s = view.scenario;
     return {
@@ -1556,9 +1764,10 @@ class TrioApp {
       setup: "Weapons " + this.setupLabel(s.setup),
       buffs: "Buffs " + this.buffsPhrase(view.state.buffs),
       weights: "Weights " + this.weightsText(view.state.weights),
-      reinc: "Reincarnations " + view.state.reinc + ", attribute cap " + this.statCap(view.state.reinc),
+      reinc: "Reincarnations " + this.reincText(view.state.reinc, view.state.reinc55).replace(/ reincarnations?/, "") + ", attribute cap " + this.statCap(view.state.reinc, view.state.reinc55),
       stab: "Backstab weapon " + (view.state.stab === "" ? "no requirement" : this.stabText(view.state.stab)),
       priorities: "Priorities " + sayPriorities(this.allOffShown ?? view.state.priorities), // (every step Off: the choice, which the selects and the status line say, not the steps of the build's own kit that is asked for)
+      preset: "Preset " + this.presetLabel,
       back: "Back at the precomputed answer",
     }[kind];
   }
@@ -1610,6 +1819,7 @@ class TrioApp {
     params.set("buffs", this.buffsWord(state.buffs));
     if (state.buffs.endsWith(HASTE)) params.set(HASTE_PARAM, "1");
     if (state.reinc !== 0) params.set(REINC_PARAM, String(state.reinc)); // (the reincarnations; with none it is the page that was made, which is not written either)
+    if (state.reinc55 !== 0) params.set(REINC55_PARAM, String(state.reinc55)); // (the ones done at level 55, the same)
     if (state.stab !== "") params.set(STAB_PARAM, state.stab); // (the backstab requirement, the same)
     if (state.weights !== this.own) params.set("w", state.weights); // (the sliders; with every one at x1 it is the role's own, which is not written)
     const priorities = this.allOffShown ?? state.priorities; // (the selects as they stand: with every step Off the kit is the build's own and the address says Off, so that a reload returns to the same state)
@@ -1620,6 +1830,18 @@ class TrioApp {
     } catch {
       // a sandboxed frame may refuse; the page itself is right either way
     }
+  }
+
+  /**
+   * The switches of the view the page shows, as the address writes them (``race=OGR&role=tank&tier=11&buffs=own``, with no question mark), for the link of a shared kit: a link that opens
+   * the page on the sharer's race, build and tier. It is the page's own address, with the parts of the query that are not the page's left out (a campaign tag, say), or nothing while the page shows the
+   * view it was made with (the address of such a page has no switch, and the link then needs none). The fragment is never in it.
+   */
+  shareQuery() {
+    const own = new Set(["race", "role", "tier", "setup", "buffs", HASTE_PARAM, REINC_PARAM, REINC55_PARAM, STAB_PARAM, "w", "p"]);
+    const kept = new URLSearchParams();
+    for (const [key, value] of new URLSearchParams(this.win.location.search)) if (own.has(key)) kept.append(key, value);
+    return kept.toString();
   }
 
   /** The link of the footer that reports a problem names the answer that the table shows, so that a report can be looked at as it was seen: the precomputed answer nearest to the settings
@@ -1643,6 +1865,7 @@ class TrioApp {
     const asked = { race: s.race, role: s.role, tier: String(s.tier), setup: s.setup, buffs: this.buffsWord(buffs) };
     if (shown && buffs.endsWith(HASTE)) asked[HASTE_PARAM] = "1";
     if (shown && view.state.reinc !== 0) asked[REINC_PARAM] = String(view.state.reinc);
+    if (shown && view.state.reinc55 !== 0) asked[REINC55_PARAM] = String(view.state.reinc55);
     if (shown && view.state.stab !== "") asked[STAB_PARAM] = view.state.stab;
     if (shown && view.state.weights !== this.own) asked.w = view.state.weights;
     if (shown && view.state.priorities !== this.ownP) asked.p = view.state.priorities;
@@ -1666,6 +1889,7 @@ class TrioApp {
     }
     if (this.haste) this.haste.checked = base !== shown.buffs; // (a haste spell goes with any buff set)
     if (this.reinc) this.reinc.value = String(shown.reinc);
+    if (this.reinc55) this.reinc55.value = String(shown.reinc55);
     if (this.stab) this.stab.value = shown.stab;
     this.paintUpgradeNote(shown.stab);
     this.weights?.sync(shown.weights);
@@ -1694,11 +1918,12 @@ class TrioApp {
   paint(view) {
     const s = view.scenario;
     const state = view.state;
-    this.displayed = { race: s.race, role: s.role, tier: s.tier, ev: state.ev, buffs: state.buffs, weights: state.weights, priorities: state.priorities, reinc: state.reinc, stab: state.stab, setup: s.setup, best: view.best, offered: view.offered };
+    this.displayed = { race: s.race, role: s.role, tier: s.tier, ev: state.ev, buffs: state.buffs, weights: state.weights, priorities: state.priorities, reinc: state.reinc, reinc55: state.reinc55, stab: state.stab, setup: s.setup, best: view.best, offered: view.offered };
     this.setControls(this.displayed);
     this.shown = view;
     this.paintStats(null);
     this.root.classList.remove("solved"); // (the kit of the shard is drawn: an answer of the optimizer is drawn again when it is there)
+    this.solvedNow = null;
 
     setField(this.root, "v-race", this.raceName(s.race));
     setField(this.root, "v-role", this.roleLabel(s.role));
@@ -1718,6 +1943,12 @@ class TrioApp {
     this.setExaltView(s, view.exact === true && s.setup === view.best, view.exact !== true);
     this.paintTotals(s);
     this.paintWeapons(view);
+    if (this.glance !== null) this.glance.paint(view);
+    else {
+      this.q("#glance")?.setAttribute("data-stale", ""); // (the code of the block has not come: the words of the page are for the view it was made for, and the module draws the view when it does)
+      this.q(".verdict-mirror")?.setAttribute("data-stale", ""); // (and so is the copy of the sentence)
+      this.wakeGlance();
+    }
     for (const watcher of [...this.viewWatchers]) {
       try {
         watcher();
@@ -1797,15 +2028,15 @@ class TrioApp {
     try {
       const found = commonItems(shard, race, tier);
       const groups = [
-        ["every", "Every role", found.every],
-        ["most", "Most roles", found.most],
+        ["every", "Every build", found.every],
+        ["most", "Most builds", found.most],
       ].filter(([, , list]) => list.length > 0);
       this.common = { shard, race, tier };
       box.hidden = groups.length === 0;
       if (groups.length === 0) return;
       const [n, m] = [found.every.length, found.most.length];
       const count = (k, noun) => k + " " + (noun ? (k === 1 ? "item " : "items ") : "");
-      box.querySelector("summary").textContent = COMMON_SUMMARY + ": " + [n ? count(n, true) + "every role wears" : "", m ? count(m, n === 0) + "most roles wear" : ""].filter(Boolean).join(", ");
+      box.querySelector("summary").textContent = COMMON_SUMMARY + ": " + [n ? count(n, true) + "every build wears" : "", m ? count(m, n === 0) + "most builds wear" : ""].filter(Boolean).join(", ");
       const make = (tag, text, className) => this.makeCommon(tag, text, className);
       const parts = [make("p", COMMON_NOTE, "note")];
       for (const [code, heading, list] of groups) {
@@ -1821,7 +2052,7 @@ class TrioApp {
   }
 
   /** A row of the section: the item's name (a link where the kit rows link it), 2x when the roles that wear it wear two, what it needs and which roles lack it, then its slot and how it is had, in the words of the kit rows. */
-  commonRow({ item, place, copies, missing }, tier, make) {
+  commonRow({ item, place, elsewhere, copies, missing }, tier, make) {
     const li = make("li");
     markItem(li, item.key);
     li.setAttribute("data-where", this.slotLabel(place));
@@ -1830,7 +2061,7 @@ class TrioApp {
     if (href !== null) name.setAttribute("href", href);
     li.append(name);
     const lack = missing.map((code) => this.roleLabel(code).replace(/ \(.*/, "")); // (the label without its gloss: "Caster (healing or nuking)" is "Caster" here)
-    const reach = reachText(item.arrival, tier);
+    const reach = item.rule === "never" ? "" : reachText(item.arrival, tier);
     for (const [text, className] of [
       [copies > 1 ? copies + "x" : "", "common-n"],
       [deityText(item.deity), "deity"],
@@ -1838,7 +2069,9 @@ class TrioApp {
     ]) {
       if (text !== "") li.append(" ", make("span", text, className));
     }
-    li.append(make("span", "Slot: " + this.slotLabel(place) + ". Arrives at: " + arrivalText(item.arrival) + (reach === "" ? "" : ", " + reach) + ". Source: " + item.source, "common-how"));
+    // the place most of the builds use, and where the others put it (an item that most builds wear on the wrist and one build wears on the arms is not an arms item)
+    const others = elsewhere.map(([other, roles]) => this.slotLabel(other) + " in " + roles.map((code) => this.roleLabel(code).replace(/ \(.*/, "")).join(" and "));
+    li.append(make("span", "Slot: " + this.slotLabel(place) + (others.length > 0 ? " (" + others.join("; ") + ")" : "") + (item.rule === "never" ? ". " + NO_UPGRADE_ARRIVAL : ". Arrives at: " + arrivalText(item.arrival) + (reach === "" ? "" : ", " + reach)) + ". Source: " + item.source, "common-how"));
     return li;
   }
 
@@ -1887,8 +2120,9 @@ class TrioApp {
   paintReinc(shown) {
     const note = field(this.root, "reinc-cap");
     if (!note || !this.reinc) return;
-    note.hidden = shown.reinc === 0;
-    note.textContent = shown.reinc === 0 ? "" : "Attribute cap " + this.statCap(shown.reinc) + ".";
+    const none = shown.reinc === 0 && shown.reinc55 === 0;
+    note.hidden = none;
+    note.textContent = none ? "" : "Attribute cap " + this.statCap(shown.reinc, shown.reinc55) + ".";
   }
 
   /**
@@ -1910,11 +2144,11 @@ class TrioApp {
     const line = [phrase(this.config.setups, shown.setup), ...(stance === "" ? [] : [stance]), this.buffsPhrase(shown.buffs)];
     if (shown.weights !== this.own) line.push(weights);
     if (shown.priorities !== this.ownP) line.push(YOUR_PRIORITIES);
-    if (shown.reinc !== 0) line.push(this.reincText(shown.reinc));
+    if (shown.reinc !== 0 || shown.reinc55 !== 0) line.push(this.reincText(shown.reinc, shown.reinc55));
     if (shown.stab !== "") line.push("backstab: " + this.stabText(shown.stab));
     for (const node of this.root.querySelectorAll('[data-f="s-assumes"]')) node.textContent = line.join(", ");
     this.paintReinc(shown);
-    const changed = shown.buffs !== this.config.defaults.buffs || shown.weights !== this.own || shown.priorities !== this.ownP || shown.reinc !== 0 || shown.stab !== "" || (shown.best !== undefined && shown.setup !== shown.best);
+    const changed = shown.buffs !== this.config.defaults.buffs || shown.weights !== this.own || shown.priorities !== this.ownP || shown.reinc !== 0 || shown.reinc55 !== 0 || shown.stab !== "" || (shown.best !== undefined && shown.setup !== shown.best);
     setField(this.root, "a-lead", changed ? ASSUMPTIONS_CHANGED : ASSUMPTIONS);
     this.q("#assumes")?.toggleAttribute("data-changed", changed);
   }
@@ -1925,7 +2159,7 @@ class TrioApp {
    * the page shows (the chunk keeps one that is for another from getting here), and not while another view is loading: then the page still shows the view the answer is for, but a visitor who
    * has just chosen another would see the kit of the one they left under their choice. It says whether it drew; the chunk keeps an answer that was not drawn until the page has a view.
    */
-  drawSolved({ items, tier, hasteAssumed, value, kind, stats = null }) {
+  drawSolved({ items, tier, hasteAssumed, value, kind, stats = null, totals = null }) {
     if (this.applying !== 0) return false;
     this.paintKit({ kit: items, tier }, false);
     this.paintStats(stats);
@@ -1939,6 +2173,8 @@ class TrioApp {
     }
     this.standIn = false;
     this.weights?.ratesChanged(true);
+    this.solvedNow = { items, tier, value, totals };
+    this.presets?.solved(this.solvedNow); // (what the kit gives up and gains against the balanced kit, if the values are a preset's)
     return true;
   }
 
@@ -1985,9 +2221,10 @@ class TrioApp {
       } else {
         setName(row, item.name, this.itemHref(item.key));
         setField(row, "deity", deityText(item.deity));
-        setField(row, "tier", tierLabel(scenario.tier));
-        setField(row, "arrival", arrivalText(item.arrival));
-        setField(row, "reach", reachText(item.arrival, scenario.tier));
+        const fixed = item.rule === "never"; // (an item that cannot be upgraded has no tier to show, no arrival tier and nothing to reach: it stays at +0 in a kit of any tier)
+        setField(row, "tier", fixed ? DASH : tierLabel(scenario.tier));
+        setField(row, "arrival", fixed ? NO_UPGRADE_ARRIVAL : arrivalRow(item.arrival, scenario.tier));
+        setField(row, "reach", fixed ? "" : reachText(item.arrival, scenario.tier));
         setField(row, "source", item.source);
         markRow(row, item.key);
       }
@@ -1995,7 +2232,46 @@ class TrioApp {
       if (deity) deity.hidden = !(item && item.deity.length > 0);
     });
     this.paintDetails(scenario, baked);
+    this.paintNegatives(scenario.kit, scenario.tier);
     this.paintBackstab(scenario.kit);
+  }
+
+  /**
+   * The line under the kit about the items whose negative stats grow with their tier (the page has `data-negatives`, the keys of those of the item table, only where its world has any; `data-negatives-baked`, `place:key`
+   * for each place of the baked kit that holds one): one sentence for each such item the kit wears, at the tier of the kit, saying it costs more the higher it goes. An item that cannot be upgraded is left out (nothing of
+   * it grows). The baked kit (`kit` is null) is the page's own; any other is the rows of a shard or of the optimizer, by the keys of their items. No such item, no line. Plain text, as the lines beside it.
+   */
+  paintNegatives(kit, tier) {
+    const list = this.root.dataset.negatives;
+    if (list === undefined) return;
+    const marked = new Set(list.split(" ").filter(Boolean));
+    const found = []; // ([name, key] of each, in the order of the kit)
+    if (kit === null) {
+      for (const pair of (this.root.dataset.negativesBaked ?? "").split(" ").filter(Boolean)) {
+        const at = pair.indexOf(":");
+        const index = Number(pair.slice(0, at));
+        found.push([field(this.rows[index], "name")?.textContent ?? "", pair.slice(at + 1)]);
+      }
+    } else {
+      for (const item of kit) {
+        if (item && marked.has(item.key) && item.rule !== "never") found.push([item.name, item.key]);
+      }
+    }
+    let line = this.doc.getElementById("negatives");
+    if (found.length === 0) {
+      if (line) line.hidden = true;
+      return;
+    }
+    if (!line) {
+      line = this.doc.createElement("p");
+      line.id = "negatives";
+      line.className = "hint";
+      this.q("#kit")?.after(line);
+    }
+    const words = found.map(([name]) => negativesKitWords(name, tier)).join(" ");
+    if (line.textContent !== words) line.textContent = words;
+    markItem(line, ...found.map(([, key]) => key));
+    line.hidden = false;
   }
 
   /**
@@ -2082,10 +2358,41 @@ class TrioApp {
       "t-endreg": fmtInt(t.endreg),
     };
     for (const [name, value] of Object.entries(text)) setField(this.root, name, value);
+    // the armor class over its softcap says what that does in words (the softcap is the number the row's cap cell starts with); no other total has words: haste and the resists are counted up to their caps, and the regeneration past its gear cap is all counted
+    this.paintOverCap("ac", overSoftcapText(t.ac, this.capOf("ac")));
     const value = this.q("#kit-value");
     if (value) value.textContent = fmtInt(displayInt(scenario.value));
     const gain = this.q("#kit-gain");
     if (gain) gain.textContent = fmtSigned(displayInt(scenario.gain));
+    this.glance?.caps();
+  }
+
+  /** The cap of a row of the totals: the number its cap cell starts with ("439 softcap, reduced rate past it", "77%", "1,000"), or NaN for a row with no cap ("no cap"). */
+  capOf(name) {
+    const cell = field(this.root, `t-${name}`)?.closest("tr")?.cells[2];
+    const found = cell ? /^[\d,]+/.exec(cell.textContent.trim()) : null;
+    return found === null || found === undefined ? Number.NaN : Number(found[0].replace(/,/g, ""));
+  }
+
+  /** The words of a total that is over its cap, after its value in the cell (made when there are some and taken away, with the space before them, when there are none). */
+  paintOverCap(name, words) {
+    const value = field(this.root, `t-${name}`);
+    if (!value) return;
+    let note = field(this.root, `over-${name}`);
+    if (words === "") {
+      if (!note) return;
+      const gap = note.previousSibling;
+      note.remove();
+      if (gap && gap.nodeType === 3 && gap.textContent === " ") gap.remove();
+      return;
+    }
+    if (!note) {
+      note = this.doc.createElement("span");
+      note.className = "over-cap";
+      note.setAttribute("data-f", `over-${name}`);
+      value.after(" ", note);
+    }
+    if (note.textContent !== words) note.textContent = words;
   }
 
   /**
@@ -2149,7 +2456,7 @@ class TrioApp {
    * The range line and the note of the bow setup. They are not in the markup of a page whose first answer is not the bow's (the markup pays for the controls of the setup and for nothing else, and a trio
    * page has little room), so they are made the first time the bow setup is shown, with the same words as the generator's (view.py BOW_NOTE), and are out of sight in any other setup.
    */
-  paintBow(show, name, key) {
+  paintBow(show, name, key, tier) {
     let row = this.q(".bow-line");
     let note = this.q(".bow-note");
     const list = this.q("#weapons dl.pairs");
@@ -2171,9 +2478,20 @@ class TrioApp {
         link.textContent = "How a bow is scored";
         note = this.doc.createElement("p");
         note.className = "hint bow-note";
-        note.append(BOW_NOTE + " ", link);
-        const seal = after.querySelector("a")?.nextElementSibling; // (the seal of the line above, "How weapons are scored": a test of the generator holds it equal to the bow rule's)
-        if (seal && seal.classList.contains("seal")) note.append(" ", seal.cloneNode(true));
+        const seal = after.querySelector("a")?.nextElementSibling; // (the seal of the line above, "How weapons are scored": a test of the generator holds it equal to the bow rule's, and to the weaker of the arrow's and the quiver's)
+        const stamp = () => (seal && seal.classList.contains("seal") ? [" ", seal.cloneNode(true)] : []);
+        const section = this.q("#weapons");
+        const [arrow, quiver] = [section?.dataset.arrow, section?.dataset.quiver].map((text) => (text ? text.split("|") : null)); // ("name|number": the build writes them where the results count the arrow and the quiver)
+        if (arrow && quiver) {
+          const rule = (id, text) => {
+            const anchor = link.cloneNode(false); // (a link like the one of the bow's rule, with its own address and words)
+            anchor.setAttribute("href", `/rules/#${id}`);
+            anchor.textContent = text;
+            return anchor;
+          };
+          note.append(BOW_NOTE_SHOT + " " + BOW_COUNTS + " ", rule("archery.arrow", arrowWords(arrow, tier)), arrow[1].includes(" ") ? BOW_ARROW_ENOUGH + " " : ", ", rule("archery.quiver", `${quiver[0]}, cuts the bow's delay by ${quiver[1]}%`), ...stamp(), " " + BOW_TIP + " ", link);
+        } else note.append(BOW_NOTE + " ", link);
+        note.append(...stamp());
         after.after(note);
       }
     }
@@ -2185,6 +2503,8 @@ class TrioApp {
       }
     }
     if (note) note.hidden = !show;
+    const [arrowLink, arrowData] = [note?.querySelector('a[href*="archery.arrow"]'), this.q("#weapons")?.dataset.arrow];
+    if (show && arrowLink && arrowData) arrowLink.textContent = arrowWords(arrowData.split("|"), tier); // (the arrow of the tier of the view: the markup and the first note are for the tier they were made at)
   }
 
   paintWeapons(view) {
@@ -2196,7 +2516,7 @@ class TrioApp {
     markItem(field(this.root, "w-main"), main?.key);
     setField(this.root, "w-off", off ? off.name : "Empty");
     markItem(field(this.root, "w-off"), off?.key);
-    this.paintBow(s.setup === "ranged", range ? range.name : "Empty", range?.key);
+    this.paintBow(s.setup === "ranged", range ? range.name : "Empty", range?.key, s.tier);
     const list = this.q("#w-others");
     if (!list) return;
     list.replaceChildren();
@@ -2214,6 +2534,84 @@ class TrioApp {
     }
     const box = this.q("#other-setups");
     if (box) box.hidden = list.children.length === 0;
+  }
+
+  // ---- the glance block: the verdict on the weapons, the caps and "Compare the setups" ---------------------------------------------------
+
+  /** Whether the build scores no weapon damage or haste (its radio is marked `data-nomelee`: the build writes it from the rules). */
+  noMelee(role) {
+    return this.radios("role").find((radio) => radio.value === role)?.hasAttribute("data-nomelee") ?? false;
+  }
+
+  /** Choose a weapon setup with the page's own control: the radio is chosen and its change is handled where every change of a switch is (the address, the table, the announcement). */
+  chooseSetup(setup) {
+    const radio = this.radios("setup").find((one) => one.value === setup);
+    if (!radio || radio.disabled) return;
+    radio.checked = true;
+    radio.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  /**
+   * The buttons of the block that the page is made with work with no more code than this: a setup button chooses the setup, and the line of the strip on a phone opens and closes it. The comparison's button asks for the
+   * code of the block (and for the comparison's) and opens it there.
+   */
+  bindGlance() {
+    const block = this.q("#glance");
+    if (!block) return;
+    // on a phone the block is under the table, far from the choice of the weapons: the sentence of the verdict is copied, from the page's own markup, to where they are chosen (the Weapons assumption of the Change panel; the
+    // stylesheet shows it on a phone only, where the block is under the table). It is no markup of the page and no request: the code of the block says its words again with the verdict's, for every view.
+    const sentence = this.q('#verdict [data-f="verdict"]');
+    const legend = this.q("#assume-weapons legend");
+    if (sentence && legend) {
+      const copy = this.doc.createElement("p");
+      copy.className = "hint verdict-mirror";
+      copy.textContent = sentence.textContent;
+      legend.after(copy);
+    }
+    block.addEventListener("click", (event) => {
+      const target = event.target instanceof this.win.Element ? event.target.closest("button") : null;
+      if (target === null || !block.contains(target)) return;
+      if (target.classList.contains("setup-switch")) this.chooseSetup(target.getAttribute("data-setup"));
+      else if (target.id === "caps-toggle") {
+        const box = this.q("#caps");
+        const now = !box.hasAttribute("data-open");
+        box.toggleAttribute("data-open", now);
+        target.setAttribute("aria-expanded", String(now));
+      } else if (target.id === "compare-toggle") {
+        this.track(
+          this.wakeGlance().then(() => {
+            if (this.glance !== null) this.glance.toggleCompare();
+            else this.announce(NOT_LOADED_COMPARE); // (the code of the block could not be had: the button says so, where it would have opened)
+          }),
+        );
+      }
+    });
+  }
+
+  /**
+   * Load the code of the block (once), when the block has to say something else than the page was made with: the module draws the verdict of the view shown and the strip (a view that is not drawn yet is drawn when it is).
+   * Gives the request; a block whose code cannot be had stays as the page was made, and says that it is not for the view shown (`data-failed`: the stale words are taken out of sight, with the room they kept).
+   */
+  wakeGlance() {
+    if (this.glance !== null) return Promise.resolve();
+    if (this.wakingGlance !== null) return this.wakingGlance;
+    if (!this.q("#glance")) return Promise.resolve();
+    this.wakingGlance = this.loadGlance()
+      .then((module) => {
+        this.glance = module.initGlance(this, { fmtInt, displayInt, fmtSigned, tierLabel, loadCompare: this.loadCompare });
+        this.glance.paint(this.shown); // (null while the baked answer is shown: the page has its words)
+        this.glance.caps();
+      })
+      .catch(() => {
+        this.wakingGlance = null; // (the block stays as the page was made, for the view the page was made for)
+        const block = this.q("#glance");
+        if (block !== null && block.hasAttribute("data-stale")) {
+          block.setAttribute("data-failed", "");
+          this.q(".verdict-mirror")?.setAttribute("data-failed", "");
+        }
+      });
+    this.track(this.wakingGlance);
+    return this.wakingGlance;
   }
 
   // ---- runner-ups and the robust core: fetched when opened ----------------------------------------------------------------------
@@ -2411,12 +2809,12 @@ class TrioApp {
 
   /** The reincarnations of a view as the requests and the evaluator take them: `{reincarnations: n}` for a count above 0, and nothing for none (the views of a player who has not reincarnated are what they were). */
   reincOf(shown) {
-    return shown.reinc === 0 ? {} : { reincarnations: shown.reinc };
+    return { ...(shown.reinc === 0 ? {} : { reincarnations: shown.reinc }), ...(shown.reinc55 === 0 ? {} : { reincarnations_55: shown.reinc55 }) };
   }
 
   /** The view in words, without the race (a kit has its own) and without the weapons (nor): the role, then the buffs, as the line under the title of the page says them. */
   viewText() {
-    return this.roleLabel(this.displayed.role) + ", " + this.buffsPhrase(this.displayed.buffs) + (this.displayed.reinc === 0 ? "" : ", " + this.reincText(this.displayed.reinc));
+    return this.roleLabel(this.displayed.role) + ", " + this.buffsPhrase(this.displayed.buffs) + (this.displayed.reinc === 0 && this.displayed.reinc55 === 0 ? "" : ", " + this.reincText(this.displayed.reinc, this.displayed.reinc55));
   }
 
   /** A weapon setup in the page's words ("dual wield", "two-hander"), or nothing when the page has no such weapon setup among its switches (the section has words of its own for it). */

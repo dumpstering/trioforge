@@ -1,0 +1,33 @@
+{% extends "base.html.j2" %}
+{#- The A to Z list of the items that have a page: this page (/items/) names the letters, and each letter has a page of its own (/items/<letter>/) with its items, each linked to its page and said with the slot it is worn in. The pages are static, so they need
+    no script and a search engine finds every item; an item that is new carries the spoiler filter's mark (``data-new-also``: it is out of the list while the filter is on, and the line that says so is shown only then). -#}
+{% block main %}
+<main id="main" tabindex="-1" class="wrap prose" data-page="items">
+{% if group %}
+<h1>{% if group.letter == "other" %}Other items{% else %}Items beginning with {{ group.label }}{% endif %}</h1>
+{{ ogres() -}}
+<p class="lead">The items that {% if group.letter == "other" %}begin with no letter{% else %}begin with {{ group.label }}{% endif %}, each with the slot it is worn in.</p>
+{% else %}
+<h1>Items, A to Z</h1>
+{{ ogres() -}}
+<p class="lead">Every item that has a page on TrioForge, by the first letter of its name. To look for one by its name, <a href="/search/">use the search</a>.</p>
+{% endif %}
+<nav aria-label="Items by letter">
+<ul class="letters">
+{% for one in letters %}
+<li{% if one.hide %} data-new-also="{{ one.hide }}"{% endif %}><a href="{{ one.href }}"{% if group and group.letter == one.letter %} aria-current="page"{% endif %}>{{ one.label }}</a></li>
+{% endfor %}
+</ul>
+</nav>
+{% if group %}
+{% if group.entries|selectattr("new")|list %}
+<p class="note spoil-only">The items that are new are not listed while "Hide new items" is on.</p>
+{% endif %}
+<ul class="plain item-list">
+{% for entry in group.entries %}
+<li{% if entry.new %} data-new-also="{{ entry.key }}"{% endif %}><a href="/item/{{ entry.key }}/">{{ entry.name }}</a> <span class="li-meta">{{ entry.slot }}</span></li>
+{% endfor %}
+</ul>
+{% endif %}
+</main>
+{% endblock %}

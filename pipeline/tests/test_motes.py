@@ -23,7 +23,8 @@ import pytest
 
 import solver_helpers as H
 from trioforge import motes
-from trioforge.model import formulas as fm
+from test_archery import CUT, eval_profile
+from trioforge.model import archery, formulas as fm
 from trioforge.model.items import SLOT_INSTANCES, at_tier
 from trioforge.model.procs import ProcDonor, ProcEffect, ProcTable
 from trioforge.model.tables import load
@@ -433,3 +434,90 @@ def test_the_values_of_an_order_made_with_procs_are_the_evaluators_with_the_same
     for step in result.steps:
         kit[step.place] = at_tier(PROC_RECORDS[step.key], step.to_tier, RULES)
         assert step.F == fm.evaluate_truthful(profile, kit, None, setup="1h-shield", procs=PROC_TABLE).F
+
+
+# ---- the arrow of a bow (the rule archery.arrow: the arrow has the tier of the bow that shoots it) ---------------------------------------------------------------------------------
+#
+# Shardwing Arrow is ``12 + 12 * n * pct // 100`` at the tier n of the bow: 12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 24, 25 at ten percent (``pct``, the rule ``tier.weapon_damage_pct``) and 12, 12, 13, 13, 14, 15, 15, 16, 16, 17, 18, 18 at
+# five. The shot of a bow is ``600 (the weight of DMG) x (damage + arrow) / (delay x (1 - 3/20))`` while that timer is over the floor of 7: a delay of 22 makes it 18.7, so one more point of damage is worth 600 / 18.7 = 6000 / 187.
+
+SHARDWING = (12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 24, 25)
+ARROW_PROFILE = eval_profile(arrow_dmg=12, arrow_tiers=SHARDWING, quiver_cut=CUT)
+BOW_RECORDS = {
+    "bow": record("bow", ["RANGE"], {}, weapon={"skill": "Archery", "dmg": 30, "delay": 22, "bonus": None}),
+    "slow": record("slow", ["RANGE"], {}, weapon={"skill": "Archery", "dmg": 8, "delay": 22, "bonus": None}),  # (8 damage: a tier adds 0 below +12 at ten percent, 8 * n * 10 // 100)
+}
+
+
+def points(extra):
+    """The value of ``extra`` more points of damage in the shot of a bow of delay 22 under the arrow profile."""
+    return 600 * F(extra) / (22 * (1 - CUT))
+
+
+def bow_order(key, tier, weapon_pct=None, profile=ARROW_PROFILE, motes_to_spend=None):
+    kit = [None] * len(SLOT_INSTANCES)
+    kit[PLACE["RANGE"]] = at_tier(BOW_RECORDS[key], tier, RULES, weapon_pct=weapon_pct)
+    return kit, motes.mote_order(profile, kit, BOW_RECORDS, RULES, "ranged", motes=motes_to_spend, weapon_pct=weapon_pct)
+
+
+def test_a_bow_at_five_percent_is_paid_the_arrow_of_five_percent_not_the_arrow_of_ten():
+    """Bow 30/22 from +9 to +10 at five percent: the bow 43 -> 45 (30 * n * 5 // 100 is 13 and 15) and the arrow 17 -> 18 (12 * n * 5 // 100 is 5 and 6): 63 against 60, three points. With the arrow of ten percent
+    (22 -> 24) the same step would be four."""
+    kit, result = bow_order("bow", 9, weapon_pct=5)
+    (step,) = result.steps
+    assert (at_tier(BOW_RECORDS["bow"], 9, RULES, weapon_pct=5).weapon.dmg, at_tier(BOW_RECORDS["bow"], 10, RULES, weapon_pct=5).weapon.dmg) == (43, 45)
+    assert (step.from_tier, step.to_tier) == (9, 10) and step.gain == points(3)
+    five = dataclasses.replace(ARROW_PROFILE, arrow_tiers=archery.arrow_table(RULES, weapon_pct=5))  # (the table the robustness run makes for its variant)
+    assert five.arrow_tiers == (12, 12, 13, 13, 14, 15, 15, 16, 16, 17, 18, 18)
+    kit[PLACE["RANGE"]] = at_tier(BOW_RECORDS["bow"], 10, RULES, weapon_pct=5)
+    assert step.F == fm.evaluate_truthful(five, kit, None, setup="ranged").F
+
+
+def test_a_bow_at_ten_percent_is_paid_the_arrow_of_ten_percent_whether_the_rate_is_given_or_not():
+    """The same bow at the live rate: 57 -> 60 (30 * n * 10 // 100 is 27 and 30) and the arrow 22 -> 24: 84 against 79, five points."""
+    for given in (None, 10):
+        _, result = bow_order("bow", 9, weapon_pct=given)
+        (step,) = result.steps
+        assert step.gain == points(5), given
+
+
+def test_a_profile_with_no_table_of_arrows_keeps_its_one_arrow_at_the_other_rate_too():
+    """A profile that counts the arrow at +0 at every tier (the arrow is untiered, or there is none) has no table to make again: 12 at every tier, so the bow's 43 -> 45 is the whole of the gain."""
+    flat = eval_profile(arrow_dmg=12, quiver_cut=CUT)
+    _, result = bow_order("bow", 9, weapon_pct=5, profile=flat)
+    assert result.steps[0].gain == points(2)
+
+
+def test_a_step_that_only_raises_the_arrow_names_it_among_the_stats_that_moved():
+    """A bow of 8 damage has 8 at +1 (8 * 1 * 10 // 100 is 0) and the arrow goes from 12 to 13: the step gains one point of damage in the shot and the bow's own damage does not move, so the arrow is the whole of what moved."""
+    kit, result = bow_order("slow", 0, motes_to_spend=1)
+    (step,) = result.steps
+    assert at_tier(BOW_RECORDS["slow"], 1, RULES).weapon.dmg == 8
+    assert step.gain == points(1) and step.moved == (("ARROW", F(1)),)
+
+
+def test_a_step_on_a_bow_names_the_arrow_and_the_damage_of_the_bow_the_arrow_first():
+    """+9 to +10 at ten percent: the bow 57 -> 60 and the arrow 22 -> 24."""
+    _, result = bow_order("bow", 9)
+    assert result.steps[0].moved == (("ARROW", F(2)), ("DMG", F(3)))
+    _, five = bow_order("bow", 9, weapon_pct=5)  # (the bow 43 -> 45, the arrow 17 -> 18)
+    assert five.steps[0].moved == (("ARROW", F(1)), ("DMG", F(2)))
+    assert motes.MOVED_ORDER[-2:] == ("ARROW", "DMG")
+
+
+def test_a_profile_that_counts_no_arrow_table_names_no_arrow():
+    """No table is the arrow of +0 at every tier (the arrow is untiered, or there is none): it never moves."""
+    flat = eval_profile(arrow_dmg=12, quiver_cut=CUT)
+    _, result = bow_order("bow", 9, profile=flat)
+    assert result.steps[0].moved == (("DMG", F(3)),)
+    _, result = bow_order("slow", 0, profile=flat, motes_to_spend=2)
+    (step,) = result.steps
+    assert (step.from_tier, step.to_tier, step.moved) == (0, 2, (("DMG", F(1)),))  # (no gain at +1: the damage is 8 until +2, which makes it 9, and the run is the two motes)
+
+
+def test_a_bow_that_is_not_shot_moves_no_arrow():
+    """Under another weapon setup the range place scores nothing: the step has no gain, so no step and no arrow."""
+    kit = [None] * len(SLOT_INSTANCES)
+    kit[PLACE["RANGE"]] = at_tier(BOW_RECORDS["slow"], 0, RULES)
+    result = motes.mote_order(ARROW_PROFILE, kit, BOW_RECORDS, RULES, "dw")
+    assert result.steps == () and result.ending == "no-gain"

@@ -60,6 +60,7 @@
 import { sameOriginUrl } from "../engine/download.js";
 import { BEST_SETS, EVERY_SLOT, FARM_PATH, LIMITS, PROTOCOL_VERSION } from "../engine/protocol.js";
 import { FRAGMENT_WORDS, MAX_DIFFICULTY, MOTE_TOP, READY_TIER, costToReach, topOf } from "../engine/tiers.js";
+import { arrowOf, upgradeArrowWords } from "./arrow-words.js";
 import { createShare, slotsOfIdents } from "./share.js";
 import { sourceText } from "./source-text.js";
 
@@ -105,6 +106,8 @@ const GET_ANOTHER = "get another copy";
 const EVALUATION =
   'This is an evaluation, not a solve: each figure is the change in kit value if you swapped just that slot and kept the rest of the kit. For an item you have, "you have it" means that you have a copy to spare, and "get another copy" that the kit wears every copy you have.';
 
+/** What the Upgrade section says of an item whose negative stats grow with its tier, owned, worn or offered (view.py NEGATIVES_UPGRADE_NOTE; a test holds the words equal). */
+const GROW_NOTE = "{item} is valued at the tier shown. Raising it makes its negative stats larger, so a raise can cost value; a step that would cost is not listed.";
 const split = (ident) => {
   const at = ident.lastIndexOf("@");
   return [ident.slice(0, at), Number(ident.slice(at + 1))];
@@ -154,6 +157,7 @@ function spareText(entry, elsewhere) {
 
 export function createUpgradeAnswer(root, env) {
   const { gear, records, trio, level, view, onView, words, clientPath, announce, onUpdated, reload } = env;
+  const shareQuery = typeof env.shareQuery === "function" ? env.shareQuery : undefined; // the switches of the view the page shows, which the link of Share carries
   const top = topOf(env.top); // (the highest tier of the world: 10 for a world that says none)
   /** Is the page a remote build's (the build marks the main element)? Its sentences name the calculation where the optimizer's name the optimizer. */
   const remote = () => doc.querySelector('[data-engine="remote"]') !== null;
@@ -189,6 +193,7 @@ export function createUpgradeAnswer(root, env) {
     win,
     announce: (text) => say(text),
     id: "upgrade-share",
+    query: shareQuery,
     build() {
       const shown = last === null ? null : last.ctx;
       if (shown === null || !shown.equip) return null;
@@ -225,12 +230,16 @@ export function createUpgradeAnswer(root, env) {
     thenList,
     end,
   );
+  // the note of an item whose negative stats grow with its tier (the catalog's `negatives`), which the answer owns, wears or offers: its figures are at the tier shown, and a raise can cost value (view.py NEGATIVES_UPGRADE_NOTE, which a test holds this to)
+  const growNote = el("p", { id: "upgrade-negatives", class: "note", hidden: true });
+  // what is said of the assumed arrow where a bow is shot and the arrow has the tier of the bow (arrow-words.js): drawn with the answer of the bow setup
+  const arrowNote = el("p", { id: "upgrade-arrow", class: "note", hidden: true });
   const progress = el("p", { id: "upgrade-progress", class: "note", hidden: true });
   const bar = el("div", { class: "path-bar" }, progress);
   const faultWords = el("span", { class: "status-text" });
   const fault = el("p", { id: "upgrade-fault", class: "status", hidden: true }, faultWords);
   // the line with Stop and the progress, and the line of a fault, are above the answer: the rows that come under Equip now and Then never push them down
-  box.replaceChildren(slot, bar, fault, equip, next, then);
+  box.replaceChildren(slot, bar, fault, equip, growNote, arrowNote, next, then);
 
   // ---- what is said ---------------------------------------------------------------------------------------------------------------------------------
   const say = (text) => {
@@ -262,6 +271,10 @@ export function createUpgradeAnswer(root, env) {
   const expanders = []; // best sets, Every slot: the ones that ask the optimizer, in the order of the page
 
   const nameOf = (key) => records.get(key)?.name ?? key;
+  /** The keys of the items that cannot be upgraded (the tier rule `never`): the answers are held to it (a candidate of the tier mode is at +0, whatever the mode): protocol.js `tierFits`. */
+  const neverKeys = () => [...records].filter(([, record]) => record?.tier_rule === "never").map(([key]) => key);
+  /** An item with its tier as the page words it: an item that cannot be upgraded (`never`) has none to say, since it stays at +0 and nothing brings it up. */
+  const named = (key, tier) => (records.get(key)?.tier_rule === "never" ? nameOf(key) : `${nameOf(key)} ${words.tierLabel(tier)}`);
   // (the key of the view the section's answers were asked for: the backstab requirement of the page is not part of it, since the answers do not apply it, and its change is no reason to ask again)
   const viewKey = () => {
     const { backstab, ...asked } = view();
@@ -295,8 +308,11 @@ export function createUpgradeAnswer(root, env) {
     stopButton = null;
   }
 
-  /** Tell the page the kit that Equip now shows, or that there is none: each place `{key, name, tier}` or null, and the record of an item of the item table (it says what a class may wear and where). */
-  function publishEquip(kit) {
+  /**
+   * Tell the page the kit that Equip now shows, or that there is none: each place `{key, name, tier}` or null, the record of an item of the item table (it says what a class may wear and where) and the weapon `setup` the
+   * answer was worked out for (the section Effects to exalt places a proc on the hands that swing under it).
+   */
+  function publishEquip(kit, setup) {
     if (onEquipKit === null) return;
     try {
       onEquipKit(
@@ -310,6 +326,7 @@ export function createUpgradeAnswer(root, env) {
               }),
               record: (key) => records.get(key) ?? null,
               defaults: env.itemDefaults ?? null,
+              setup,
             },
       );
     } catch {
@@ -335,6 +352,10 @@ export function createUpgradeAnswer(root, env) {
   function reset() {
     publishEquip(null);
     for (const part of [equip, next, then]) part.hidden = true;
+    growNote.replaceChildren();
+    growNote.hidden = true;
+    arrowNote.textContent = "";
+    arrowNote.hidden = true;
     equipLabel.textContent = "";
     share.show(false);
     equipRows.replaceChildren();
@@ -388,7 +409,7 @@ export function createUpgradeAnswer(root, env) {
         if (ident === null) cell = el("td", { class: "muted", text: words.emptyName });
         else {
           const [key, tier] = split(ident);
-          cell = el("td", {}, el("span", { class: "owned-name", text: `${nameOf(key)} ${words.tierLabel(tier)}`, "data-item": key, "data-where": words.slotLabel(index) }));
+          cell = el("td", {}, el("span", { class: "owned-name", text: named(key, tier), "data-item": key, "data-where": words.slotLabel(index) }));
           if (notes[index] !== "") cell.append(" ", el("span", { class: "owned-meta equip-where", text: notes[index], "data-item-also": key }));
         }
         return el("tr", {}, el("th", { scope: "row", text: words.slotLabel(index) }), cell);
@@ -396,15 +417,40 @@ export function createUpgradeAnswer(root, env) {
     );
   }
 
+  /**
+   * The note about the items whose negative stats grow with their tier that the answer shows, owned, worn or offered: one sentence for each, in the order they were met (an item that cannot be upgraded grows
+   * nothing and is left out). `idents` are the `key@tier` of what is newly shown; the note is drawn again whole, and is there while any such item is.
+   */
+  function noteGrowth(ctx, idents) {
+    ctx.growing ??= new Set();
+    for (const ident of idents) {
+      if (ident === null || ident === undefined) continue;
+      const [key] = split(ident);
+      const record = records.get(key);
+      if (record?.negatives === "grow" && record.tier_rule !== "never") ctx.growing.add(key);
+    }
+    growNote.replaceChildren(...[...ctx.growing].map((key) => el("span", { text: GROW_NOTE.replace("{item}", () => nameOf(key)), "data-item": key })));
+    growNote.hidden = ctx.growing.size === 0;
+  }
+
+  /** The note about the arrow, for the answer of the bow setup (the page counts the arrow at the tier of the bow): the words, or hidden. */
+  function noteArrow(ctx) {
+    const words = ctx.request.scenario.setup === "ranged" ? upgradeArrowWords(arrowOf(doc), MOTE_TOP) : "";
+    arrowNote.textContent = words;
+    arrowNote.hidden = words === "";
+  }
+
   function drawEquip(ctx, step) {
     ctx.equipStep = step;
+    noteArrow(ctx);
+    noteGrowth(ctx, [...ctx.available.keys(), ...(step.kit ?? [])]); // (what the visitor owns, and what Equip now wears)
     gear.markHeld?.(step.held); // (the owned items the service left out of Equip now because the held list keeps them out: their rows say why; none when the answer names none)
     drawEquipRows(step, ctx.owned);
     equipLabel.textContent = equipText(step);
     equip.hidden = false;
     ctx.drawn = true;
     ctx.equip = step.kit === null ? null : { kit: [...step.kit], buffs: [...(step.buffs ?? [])] }; // (what Every slot starts from; none when no kit was found)
-    publishEquip(step.kit === null || filledOf(step.kit) === 0 ? null : step.kit);
+    publishEquip(step.kit === null || filledOf(step.kit) === 0 ? null : step.kit, ctx.request.scenario.setup);
     tellGear(gearOf(ctx), false);
     share.show(step.kit !== null && filledOf(step.kit) > 0);
     if (more !== null) more.hidden = false;
@@ -497,7 +543,7 @@ export function createUpgradeAnswer(root, env) {
     const what =
       step.kind === "upgrade"
         ? `Upgrade your ${name} ${words.tierLabel(step.sourceTier)} to ${words.tierLabel(tier)}`
-        : `Get ${step.kind === "copy" ? "another " : ""}${name} ${words.tierLabel(tier)}`;
+        : `Get ${step.kind === "copy" ? "another " : ""}${named(key, tier)}`;
     const source = withSource ? sourceText(records.get(key)) : "";
     // the gain: "Gain +341 kit value", or for a gain of 0 or below the words of the rule with their link (a node, where the others are text)
     const gain = inSet ? "" : step.gainValue > 0 ? `Gain ${gainOf(step)} kit value` : el("span", { class: "owned-meta step-gain" }, `${changeWords(step.gainValue)}: `, hasteLink());
@@ -527,6 +573,7 @@ export function createUpgradeAnswer(root, env) {
 
   function drawStep(ctx, step) {
     const lost = !step.found;
+    if (!lost) noteGrowth(ctx, [step.ident]);
     if (step.index === 1) {
       const line = lost ? { what: "", nodes: [el("span", { text: `Step 1: ${step.label}.` })] } : describe(ctx, step, true);
       nextBody.replaceChildren(...line.nodes);
@@ -558,7 +605,7 @@ export function createUpgradeAnswer(root, env) {
 
   const nameOfIdent = (ident) => {
     const [key, tier] = split(ident);
-    return `${nameOf(key)} ${words.tierLabel(tier)}`;
+    return named(key, tier);
   };
 
   /** The path of the answer in hand: the latest request, when nothing has superseded it. */
@@ -927,7 +974,7 @@ export function createUpgradeAnswer(root, env) {
       if (stamp !== epoch || !exp.isOpen()) return;
       controller = new AbortController();
       const ask = { controller, sent: false };
-      const asking = engine.runScenario(job.request(), { signal: controller.signal, onSent: () => (ask.sent = true) });
+      const asking = engine.runScenario(job.request(), { signal: controller.signal, onSent: () => (ask.sent = true), fixed: neverKeys() });
       onClient = ask;
       inFlight = asking
         .then(
@@ -985,7 +1032,7 @@ export function createUpgradeAnswer(root, env) {
       trio,
       level,
       mode: FARM_PATH,
-      scenario: { race: shown.race, role: shown.role, buffs: shown.buffs, evidence: shown.evidence, setup: shown.setup, ...(shown.reincarnations ? { reincarnations: shown.reincarnations } : {}) },
+      scenario: { race: shown.race, role: shown.role, buffs: shown.buffs, evidence: shown.evidence, setup: shown.setup, ...(shown.reincarnations ? { reincarnations: shown.reincarnations } : {}), ...(shown.reincarnations_55 ? { reincarnations_55: shown.reincarnations_55 } : {}) },
       owned: pairs,
       tierMode: { ...tierMode },
       steps: LIMITS.maxPathSteps,
@@ -1198,7 +1245,7 @@ export function createUpgradeAnswer(root, env) {
       }
       pathAsk = ctx;
       inFlight = engine
-        .runScenario(request, { onStep: (step) => onStep(ctx, step), onProgress: (report) => onProgress(ctx, report), signal: ctx.controller.signal, onSent: () => (ctx.sent = true) })
+        .runScenario(request, { onStep: (step) => onStep(ctx, step), onProgress: (report) => onProgress(ctx, report), signal: ctx.controller.signal, onSent: () => (ctx.sent = true), fixed: neverKeys() })
         .then(
           (result) => finish(ctx, result),
           (error) => onFault(ctx, error),

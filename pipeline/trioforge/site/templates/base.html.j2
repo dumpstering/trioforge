@@ -26,6 +26,29 @@
 <figure class="shot shot-{{ name }}"{% if not caption %} aria-hidden="true"{% endif %}><span class="art art-{{ name }}" aria-hidden="true"></span>{% if caption %}<figcaption>{{ caption }}</figcaption>{% endif %}</figure>
 {% endif %}
 {%- endmacro %}
+{#- A festive picture: a decorative span of the stylesheet's own mechanism (a class of art.css, aria-hidden, no text, no style attribute), made only where its asset is part of the site, so a site with no festive art has none
+    of them. It has no box and no picture outside a season: the stylesheet draws it only under ``:root[data-season]``, which the boot script sets before the page paints in the weeks of the festival, and takes it out of the
+    layout (display: none) everywhere else, so that it moves nothing and no browser fetches its file. A picture that carries words (the title banner of the home page) is content and not decoration: it is given a ``label``,
+    which is its text alternative (the span is an image with that name, and is not hidden from assistive technology; outside the season it has no box, and so is not there for it either). -#}
+{% macro festive(name, more="", label=none, hidden=true) -%}
+{% if art.has(name) %}<span class="art art-{{ name }}{{ more }}"{% if label %} role="img" aria-label="{{ label }}"{% elif hidden %} aria-hidden="true"{% endif %}></span>{% endif %}
+{%- endmacro %}
+{#- The two ogres of the festival, at the top of the first block of a page (the pages put this at the start of their ``main``): each a decorative span of the stylesheet's own mechanism, and none has a box outside the season. On a
+    window of 75 rem and more the two ogres stand at the top left and the top right of the block, and the words of its first lines go between them; on a narrower one (down to a phone's) their busts take the places
+    (a phone has them in the header, which has the other two spans of the busts), and the stylesheet draws only the pair that has the room. -#}
+{% macro ogres() -%}
+{{ festive("yule-ogre-a") -}}{{ festive("yule-ogre-b") -}}{{ festive("yule-ogre-a-bust") -}}{{ festive("yule-ogre-b-bust") -}}
+{%- endmacro %}
+{#- The string of lights: three layers of one picture in one band (the band is hidden from assistive technology, so its layers need not say it again) (the flames over the base, and the still picture that replaces both for a visitor who asked for no motion), each a span of art.css; only the layers that are part
+    of the site, and nothing without the base. The still one is named in the band's class, so that the stylesheet knows it is there. -#}
+{% macro lights() -%}
+{% if art.has("yule-lights-base") %}<div class="yule-lights{% if art.has("yule-lights-still") %} has-still{% endif %}" aria-hidden="true">{{ festive("yule-lights-base", hidden=false) -}}{{ festive("yule-lights-flames", hidden=false) -}}{{ festive("yule-lights-still", hidden=false) -}}</div>{% endif %}
+{%- endmacro %}
+{#- The title banner of the home page: lettering in three layers of one picture (the lights of it, eight frames one under another, over the base, and a still picture for no motion), one band. It carries words, so it is content and not
+    decoration: the band is an image with a text alternative (``label``), its layers are hidden from assistive technology as the string of lights' are, and it is no heading. Outside the season it has no box. -#}
+{% macro banner(label) -%}
+{% if art.has("yule-banner-base") %}<div class="yule-banner{% if art.has("yule-banner-still") %} has-still{% endif %}" role="img" aria-label="{{ label }}">{{ festive("yule-banner-base") -}}{{ festive("yule-banner-lights") -}}{{ festive("yule-banner-still") -}}</div>{% endif %}
+{%- endmacro %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -42,6 +65,21 @@
 <meta name="description" content="{{ page_description }}">
 {% if canonical %}
 <link rel="canonical" href="{{ canonical }}">
+{#- The tags of a card, for a program that shows a link as a card: the words of the head, the canonical address (a program that is not on the site needs the whole of it), and the picture when the build made one for the page. A page with no canonical address (the 404 page, shown at any address) has none. -#}
+<meta property="og:site_name" content="TrioForge">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{ page_title }}">
+<meta property="og:description" content="{{ page_description }}">
+<meta property="og:url" content="{{ canonical }}">
+{% if social_image is defined and social_image %}
+<meta property="og:image" content="{{ social_image }}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="{{ social_image }}">
+{% else %}
+<meta name="twitter:card" content="summary">
+{% endif %}
 {% endif %}
 {% if noindex %}
 <meta name="robots" content="noindex">
@@ -50,19 +88,33 @@
 <link rel="stylesheet" href="{{ assets.css }}">
 <script src="{{ assets.boot }}"></script>
 </head>
-<body>
+{% set body_marks = art.marks("yule-garland", "yule-lights-base", "yule-border-lit-top", "yule-border", "yule-hero-border", "yule-swag-small", "yule-gift-small", "yule-side-base", "yule-panel-border") %}
+<body{% if body_marks %} class="{{ body_marks }}"{% endif %}>
 <a class="skip-link" href="#main">Skip to the content</a>
+{{ festive("yule-corner") -}}{{ festive("yule-corner", " art-mirror") -}}
 <header class="site-header">
 <div class="wrap bar">
-<div class="brand-row">
+{% set brand_marks = art.marks("yule-candle-teal", "yule-candle-gold") %}
+<div class="brand-row{% if brand_marks %} {{ brand_marks }}{% endif %}">
 {% if art.has("torch") %}
 <span class="art art-torch" aria-hidden="true"></span>
 {% endif %}
-<a class="brand" href="/">{% if art.has("emblem") %}<span class="art art-emblem" aria-hidden="true"></span>{% else %}<svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="9.5" r="7" fill="currentColor" fill-opacity="0.85"></circle><circle cx="9.5" cy="21" r="7" fill="currentColor" fill-opacity="0.6"></circle><circle cx="22.5" cy="21" r="7" fill="currentColor" fill-opacity="0.4"></circle></svg>{% endif %}<span>TrioForge</span></a>
+{{ festive("yule-candle-teal") -}}
+<a class="brand{% if art.has("yule-emblem") %} has-yule-emblem{% endif %}" href="/">{% if art.has("emblem") %}<span class="art art-emblem" aria-hidden="true"></span>{{ festive("yule-emblem") -}}{% else %}<svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="9.5" r="7" fill="currentColor" fill-opacity="0.85"></circle><circle cx="9.5" cy="21" r="7" fill="currentColor" fill-opacity="0.6"></circle><circle cx="22.5" cy="21" r="7" fill="currentColor" fill-opacity="0.4"></circle></svg>{% endif %}<span>TrioForge</span></a>
+{{ festive("yule-candle-gold") -}}
 {% if art.has("torch") %}
 <span class="art art-torch art-mirror" aria-hidden="true"></span>
 {% endif %}
 </div>
+{#- The search of the whole site, in the header of every page. It is a plain form (a GET to the page of the search, which answers what was typed), so it works with no script; the page script gives it the answers as the visitor types, loading the code and the
+    index the first time the box is used (static/searchbox.js; the list of answers and the line that says how many there are are made by that code: ids site-q and site-results). The 404 page runs no page script, so there it is the form alone. -#}
+<form id="site-search" class="site-search" role="search" action="/search/" method="get">
+<label id="site-q-label" class="site-search-label" for="site-q">Search the site</label>
+<div class="site-search-row">
+<div class="combo"><input id="site-q" name="q" type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" maxlength="200" placeholder="Item, zone or trio"></div>
+<button type="submit" class="btn">Search</button>
+</div>
+</form>
 <nav aria-label="Main">
 <ul>
 {% for item in nav %}
@@ -71,31 +123,50 @@
 </ul>
 </nav>
 <button type="button" id="theme-toggle" class="theme-toggle" hidden>Theme: auto</button>
+{#- The three buttons of the festival have no ``hidden`` attribute: that attribute cannot be overridden by a rule of the stylesheet, and they must keep their room from the first frame (art.css gives it, in the weeks of a season, and shows them
+    when the page script has marked them ``data-live``), where the theme button, which the script shows, is a button whose room is only taken when it is shown. Out of the weeks, and on a site with no festive art, the stylesheet's own
+    rule leaves them no box. "Movement" comes before "Effects": for a visitor whose system asks for less motion "Effects" is out of sight, in its room, until "Movement" is pressed, and the button that
+    appears must not take the place of the one that was pressed. A wide window has them under the theme button, in the column of the menu; a narrow one, where the header is a bar over the page, as a row of its own under the menu
+    (the page has no other copy of them: a second one in the footer would be a second button of the same name for a screen reader to find). -#}
+<button type="button" id="season-toggle" class="theme-toggle season-toggle">Festive art: on</button>
+<button type="button" id="motion-toggle" class="theme-toggle motion-toggle">Movement: off</button>
+<button type="button" id="effects-toggle" class="theme-toggle effects-toggle">Effects: off</button>
 </div>
 <p class="wrap data-strip">Data: <time datetime="{{ meta.data_date }}">{{ meta.data_date }}</time> &middot; Game patch: <time datetime="{{ meta.game_patch }}">{{ meta.game_patch }}</time> &middot; <a href="/rules/#{{ level_rule.id }}">Level {{ meta.level }}</a> {{ rule_seal(level_rule) }}</p>
 {% if partial %}
 <p class="wrap preview-banner">Preview: partial data. Some races or roles are missing from this build.</p>
 {% endif %}
+{{ festive("yule-mistletoe") -}}
+{{ festive("yule-ogre-a-bust", " art-in-header") -}}{{ festive("yule-ogre-b-bust", " art-in-header") -}}
 </header>
+{{ lights() -}}
 {% block main %}{% endblock %}
 <footer class="site-footer">
 <div class="wrap">
 <div class="badge-row">
 {% if art.has("race-froglok") %}<span class="art art-race-froglok art-foot" aria-hidden="true"></span>{% endif %}
+{{ festive("yule-wreath", " art-foot") -}}
 <ul class="badges">
 <li><span class="badge badge-plain">TrioForge</span></li>
-<li><a class="badge badge-light" href="/sources/">Data: eqlwiki CC BY-SA</a></li>
+<li><a class="badge badge-light" href="/sources/"><span>Data: eqlwiki CC <span class="nobreak">BY-SA</span></span></a></li>
 <li><a class="badge badge-scroll" href="/changelog/">Latest changes</a></li>
 <li><span class="badge badge-dark">Best in Slot</span></li>
 </ul>
+{{ festive("yule-gift", " art-foot") -}}
 {% if art.has("race-dwarf") %}<span class="art art-race-dwarf art-foot" aria-hidden="true"></span>{% endif %}
+{% if art.has("yule-wolf") %}{{ festive("yule-wolf", " art-foot") -}}{% else %}{{ festive("yule-team", " art-foot") -}}{% endif %}
 </div>
+{#- At the foot of the page, centred above its words: the pair of ogres (an ``img`` that the browser loads late) and, where the header is a bar over the page (a narrow window) and the mistletoe cannot hang from it, the mistletoe, above the pair.
+    A wide window draws the one in the header (this one has no box there). -#}
+{% set pair = art.has("yule-ogres-pair") and art_files is defined and art_files.get("yule-ogres-pair") %}
+{% if pair or art.has("yule-mistletoe") %}<div class="foot-ogres" aria-hidden="true">{{ festive("yule-mistletoe", " art-in-foot") -}}{% if pair %}<img src="{{ art_files["yule-ogres-pair"] }}" alt="" width="224" height="144" loading="lazy" decoding="async">{% endif %}</div>{% endif %}
 <p>{{ disclaimer }}</p>
 <p>{% for text, address in attribution_parts %}{% if address %}<a href="{{ address }}" rel="noopener noreferrer">{{ text }}</a>{% else %}{{ text }}{% endif %}{% endfor %}. {{ licence_sentence }} <a href="/sources/">Sources and licences</a></p>
 <ul class="foot-links">
 <li>{% if report_url %}<a id="report-link" class="report-link" href="{{ report_url }}" rel="noopener noreferrer">{% if art.has("mail") %}<span class="art art-mail" aria-hidden="true"></span>{% endif %}Report a problem with this page</a>{% else %}{{ reports_not_open }}{% endif %}</li>
 <li><a href="/about/">About</a></li>
 <li><a href="/changelog/">Changelog</a></li>
+<li><a href="/glossary/">Glossary</a></li>
 </ul>
 <p class="not-affiliated">This site is not affiliated with Daybreak Games</p>
 </div>

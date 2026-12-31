@@ -964,13 +964,18 @@ def catalog_index(items: Iterable[Mapping[str, Any]]) -> dict[str, Mapping[str, 
 
 def owned_set(index: Mapping[str, Mapping[str, Any]], entries: Iterable[tuple[str, int]], rules: Any) -> dict[ItemVec, int]:
     """The owned set of ``[ident, count]`` entries (``key@tier``, as the browser's request names them): each item of the ``index`` at its tier (:func:`~trioforge.model.items.at_tier`), on demand. An ident whose key is
-    not in the index is an :class:`UnknownItem` that says which entry it is; an item twice is a ``ValueError``."""
+    not in the index is an :class:`UnknownItem` that says which entry it is; an item twice is a ``ValueError``. An item that cannot be upgraded (the tier rule ``never``) is owned at +0 whatever tier its ident says, and
+    the counts of its entries are added."""
     owned: dict[ItemVec, int] = {}
     for position, (name, count) in enumerate(entries, 1):
         key, _, tier = name.rpartition("@")
         record = index.get(key)
         if record is None:
             raise UnknownItem(position)
+        if record.get("tier_rule") == "never":  # an item that cannot be upgraded is owned at +0 whatever tier is written (a link or a list of an earlier release may say another): its copies are one stack
+            item = at_tier(dict(record), 0, rules)
+            owned[item] = owned.get(item, 0) + count
+            continue
         item = at_tier(dict(record), int(tier), rules)
         if item in owned:
             raise ValueError(f"{name} is owned twice (give one count)")

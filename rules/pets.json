@@ -1,0 +1,168 @@
+{
+  "version": "2026-12-14",
+  "facts": [
+    {
+      "id": "pets.classes",
+      "title": "Classes that have a pet at level 55",
+      "value": ["DRU", "SHD", "SHM", "NEC", "MAG", "ENC", "BST"],
+      "unit": "class codes",
+      "seal": "player",
+      "source": [
+        {"kind": "public-text", "ref": "EverQuest Legends wiki pages on pets, and what is seen in game; no one page states it"}
+      ],
+      "date": "2026-12-14",
+      "status": "active",
+      "notes": "Druid, Shadow Knight, Shaman, Necromancer, Magician, Enchanter and Beastlord. A trio with none of them has no Pet gear section."
+    },
+    {
+      "id": "pets.warrior",
+      "title": "Class every summoned pet counts as",
+      "value": "WAR",
+      "unit": "class code",
+      "seal": "player",
+      "source": [
+        {"kind": "public-text", "ref": "EverQuest Legends wiki pages on pets, and what is seen in game; no one page states it"}
+      ],
+      "date": "2026-12-14",
+      "status": "active",
+      "notes": "Every pet can use the items a Warrior can use."
+    },
+    {
+      "id": "pets.extra_class",
+      "title": "The second class of each classic pet",
+      "value": {
+        "MAG": {"water pet": "ROG", "air pet": "MNK", "fire pet": "WIZ", "earth pet": "RNG", "Monster Summoning pet": "BER"},
+        "ENC": {"pet": "PAL"},
+        "NEC": {"pet": "SHD"},
+        "SHD": {"pet": "SHD"},
+        "BST": {"pet": "BST"},
+        "SHM": {"pet": "BST"}
+      },
+      "unit": "class code for each kind of pet of a class",
+      "seal": "player",
+      "source": [
+        {"kind": "public-text", "ref": "EverQuest Legends wiki pages on pets, and what is seen in game; no one page states it"}
+      ],
+      "date": "2026-12-14",
+      "status": "active",
+      "notes": "A pet can also use the items of this class. The Druid has no entry: its pet's class is not known yet."
+    },
+    {
+      "id": "pets.newer_pets_class",
+      "title": "The second class of the newer pets of Rulers of Kunark",
+      "value": null,
+      "unit": "class code",
+      "seal": "player",
+      "source": [
+        {"kind": "public-text", "ref": "EverQuest Legends wiki and community discussion of pets; no one page settles it"}
+      ],
+      "date": "2026-12-14",
+      "status": "open",
+      "notes": "Not settled. The page says \"not known yet\" for the Druid pet and adds that the newer pets are not settled; it never guesses a class."
+    },
+    {
+      "id": "pets.item_classes",
+      "title": "Which items a pet can use",
+      "value": "an item that a class of the pet can use, or a class of its owner can use; race limits do not apply",
+      "unit": "text",
+      "seal": "player",
+      "source": [
+        {"kind": "public-text", "ref": "EverQuest Legends wiki pages on pets, and what is seen in game; no one page states it"}
+      ],
+      "date": "2026-12-14",
+      "status": "active",
+      "notes": "So the items that every pet of a trio can use are those of Warrior and of the trio's three classes."
+    },
+    {
+      "id": "pets.shared_inventory",
+      "title": "One pet inventory for every pet",
+      "value": true,
+      "unit": "yes or no",
+      "seal": "developer",
+      "source": [
+        {"kind": "public-text", "ref": "EverQuest Legends news post on the Artes, 2026-11-24"}
+      ],
+      "date": "2026-11-24",
+      "status": "active",
+      "notes": "One inventory is copied onto every pet the character has out, and each pet skips what its classes cannot use. One set of pet gear is enough."
+    },
+    {
+      "id": "pets.at_once",
+      "title": "Pets out at once",
+      "value": {"counted_classes": ["MAG", "NEC", "ENC", "BST"], "pets_by_count": [1, 1, 2, 3, 3], "arte_by_count": [null, null, "Bifurcation", "the Summoner Arte", "the Summoner Arte"]},
+      "unit": "pets, by how many of the counted classes the trio has",
+      "seal": "developer",
+      "source": [
+        {"kind": "public-text", "ref": "EverQuest Legends news post on the Artes, 2026-11-24"}
+      ],
+      "date": "2026-11-24",
+      "status": "active",
+      "notes": "One pet; two with Bifurcation, for a trio with two of Magician, Necromancer, Enchanter and Beastlord; three with the Summoner Arte, for a trio with three of them."
+    },
+    {
+      "id": "pets.slots",
+      "title": "Pet inventory slots",
+      "value": {"base": 4, "per_class": {"MAG": 3, "BST": 3, "NEC": 2, "ENC": 1, "DRU": 1, "SHM": 1}, "most": 12},
+      "unit": "slots",
+      "seal": "player",
+      "source": [
+        {"kind": "public-text", "ref": "EverQuest Legends wiki, its figures for the pet inventory; no one page settles the counts"}
+      ],
+      "date": "2026-12-14",
+      "status": "active",
+      "notes": "The wiki's figure: four slots, and more for each of these classes in the trio, at most twelve. The exact counts are not settled."
+    },
+    {
+      "id": "pets.damage_ratio",
+      "title": "What makes a pet weapon good",
+      "value": "damage divided by delay",
+      "unit": "text",
+      "seal": "developer",
+      "source": [
+        {"kind": "public-text", "ref": "EverQuest Legends patch notes, 2026-10-13"}
+      ],
+      "date": "2026-10-13",
+      "status": "active",
+      "notes": "The ratio of a weapon's damage to its delay is the main factor of a pet's damage. Item tiers raise the damage and leave the delay as it is, so the ratio grows with the tier. The page ranks weapons by this ratio and says nothing of damage per second."
+    },
+    {
+      "id": "pets.no_pet_mark",
+      "title": "Items marked \"No Pet\"",
+      "value": true,
+      "unit": "yes or no",
+      "seal": "player",
+      "source": [
+        {"kind": "public-text", "ref": "EverQuest Legends wiki pages on pets, and what is seen in game; no one page states it"}
+      ],
+      "date": "2026-12-14",
+      "status": "active",
+      "notes": "The game marks some weapons and exaltations \"No Pet\". The site's catalog has no such mark, so the page cannot leave them out and says so."
+    },
+    {
+      "id": "pets.haste_with_spell",
+      "title": "Worn haste on a pet while a pet haste spell is on",
+      "value": null,
+      "unit": "yes or no",
+      "seal": "player",
+      "source": [
+        {"kind": "public-text", "ref": "EverQuest Legends wiki and community discussion of pets; no one page settles it"}
+      ],
+      "date": "2026-12-14",
+      "status": "open",
+      "notes": "Not settled: whether worn haste speeds a pet up while a pet haste spell is on. The cap of pet haste is not known."
+    },
+    {
+      "id": "pets.lore_weapon",
+      "title": "A Lore weapon for the owner and for the pet",
+      "value": null,
+      "unit": "yes or no",
+      "seal": "player",
+      "source": [
+        {"kind": "public-text", "ref": "EverQuest Legends wiki and community discussion of pets; no one page settles it"}
+      ],
+      "date": "2026-12-14",
+      "status": "open",
+      "notes": "Not settled: whether the owner can wield a Lore weapon and also give one to the pet. The page never pairs two copies of a Lore weapon."
+    }
+  ]
+}

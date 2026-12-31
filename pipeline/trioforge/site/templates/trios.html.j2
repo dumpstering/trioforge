@@ -1,0 +1,50 @@
+{% extends "base.html.j2" %}
+{% from "base.html.j2" import seal with context %}
+{#- The trio finder: the list of every trio page in the page itself (it works without a script, and is how the pages are found by a visitor without one), with the filters above it. The filters, the sort and the lines
+    under a trio come from the table the page code fetches (static/ui/finder.js); every control starts disabled and the code enables them when it has the table. -#}
+{% block main %}
+<main id="main" tabindex="-1" class="wrap finder" data-page="trios" data-file="{{ finder.file }}">
+<h1>Find a trio</h1>
+{{ ogres() -}}
+<p class="lead">Which three classes should you play? Choose what you want a trio to do and see which of the {{ finder.total }} trios do it. A trio is one character, so it gets the best of its three classes for each thing, and numbers are never added together.</p>
+<div id="finder-form" class="finder-form" role="search" aria-labelledby="finder-h">
+<h2 id="finder-h" class="sr-only">Choose what the trio must do</h2>
+<fieldset id="finder-need" class="control chips">
+<legend>What the trio does</legend>
+{% for flt in finder.filters %}
+<span class="chip"><input type="checkbox" id="need-{{ flt.key }}" value="{{ flt.key }}" disabled><label for="need-{{ flt.key }}"><span>{{ flt.label }} <span class="count">({{ flt.count }} trio{{ "" if flt.count == 1 else "s" }})</span></span></label></span>
+{% endfor %}
+</fieldset>
+<p id="finder-count-note" class="note">The number after each question is how many trios do it on their own.</p>
+<fieldset id="finder-has" class="control chips">
+<legend>Classes in the trio</legend>
+{% for cls in finder.classes %}
+<span class="chip"><input type="checkbox" id="has-{{ cls.code }}" value="{{ cls.code }}" disabled><label for="has-{{ cls.code }}">{{ cls.name }}{% if not cls.checked %}<span class="mark" aria-hidden="true">*</span><span class="sr-only"> (not yet double-checked)</span>{% endif %}</label></span>
+{% endfor %}
+</fieldset>
+<p id="finder-mark" class="note"><span aria-hidden="true">*</span> means not yet double-checked: what the game's files say of the class has not been compared with the wiki's page for it.</p>
+<div class="control">
+<label for="finder-sort">Sort by</label>
+<select id="finder-sort" name="sort" aria-describedby="finder-sort-note" disabled>
+{% for sort in finder.sorts %}
+<option value="{{ sort.key }}">{{ sort.label }}</option>
+{% endfor %}
+</select>
+</div>
+<p id="finder-sort-note" class="note">Gear totals add up the published kits of a trio and are not a ranking of how strong a trio is.</p>
+<p><button type="button" id="finder-clear" class="btn-quiet" disabled>Clear the filters</button></p>
+</div>
+<noscript><p class="note">The filters need JavaScript. The list below has every trio.</p></noscript>
+<p id="finder-status" role="status" aria-live="polite">{{ finder.total }} trio{{ "" if finder.total == 1 else "s" }}</p>
+<ul id="finder-list" class="finder-list">
+{% for row in finder.rows %}
+<li><a href="/trio/{{ row.slug }}/">{{ row.name }}</a></li>
+{% endfor %}
+</ul>
+<section id="finder-method" aria-labelledby="finder-method-h">
+<h2 id="finder-method-h">Where this comes from</h2>
+<p>Every fact here is read from the game's own spell and skill data at level 55. A spell counts when its class learns it at level 50 or below; spells learned from 51 to 55 are left out until their sources are confirmed, so a trio is never said to lack something that a class only gets then. A class marked * is not yet double-checked: the classes that have been compared with the wiki's pages are {{ finder.checked_names }}. To report a mistake, use "Report a problem with this page" at the foot of the page, or see the <a href="/about/">About page</a> for how to reach us.</p>
+<p class="note">{{ seal("client", "i-client", "Client file") }} <a href="/rules/#seals-h">What the seals mean</a></p>
+</section>
+</main>
+{% endblock %}

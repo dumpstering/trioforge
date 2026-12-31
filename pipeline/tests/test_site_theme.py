@@ -172,7 +172,9 @@ def test_the_stylesheet_and_the_templates_stay_inside_the_policy():
     for path in sorted(TEMPLATES.glob("*.j2")):
         source = path.read_text(encoding="utf-8")
         assert not re.search(r"\sstyle\s*=", source), f"{path.name}: an inline style attribute (style-src is 'self')"
-        assert "<img" not in source and "@import" not in source and "<style" not in source, path.name
+        assert "@import" not in source and "<style" not in source, path.name
+        images = re.findall(r"<img\b[^>]*>", source)  # (the one picture that is an img: the pair of ogres in the footer, which the browser loads late, with an empty alt text and its size)
+        assert images == ([] if path.name != "base.html.j2" else [r'<img src="{{ art_files["yule-ogres-pair"] }}" alt="" width="224" height="144" loading="lazy" decoding="async">']), path.name
     scripts = "".join(p.read_text(encoding="utf-8") for p in STATIC.rglob("*.js"))
     assert not re.search(r"\.style\.cssText|setAttribute\(\s*['\"]style", scripts)  # (the page code never writes a style attribute either)
 
@@ -248,3 +250,22 @@ def test_the_slot_icons_are_twice_their_size_on_a_wide_screen_and_their_own_size
     wide = re.search(r"@media \(min-width: 56rem\) \{(.*?)\n\}\n", CSS, re.DOTALL).group(1)
     assert re.search(r"\.kit th \.art \{[^}]*--art-s: 2", wide)
     assert not re.search(r"\.kit th \.art \{[^}]*--art-s: 2", CSS.replace(wide, ""))
+
+
+def test_the_words_of_a_badge_wrap_at_spaces_only_and_are_never_larger_than_the_default_so_that_larger_text_does_not_push_them_out_of_the_plate():
+    """The plate is in art pixels and its picture's frame is thick (two lines of the default size, at a line height of 1.05, just fit inside it): the words are never larger than the default size and may wrap at the spaces
+    between them, and a word is never broken (an ``overflow-wrap`` would break one at the default size, where the plates of a footer with animals beside them are narrow). The browser tests (tests-e2e/badges.spec.mjs) measure it
+    at three sizes of text and both sizes of the art, in both looks."""
+    body = re.search(r"\.site-footer \.badge,\s*\.site-footer \.badge:visited \{([^}]*)\}", CSS).group(1)
+    assert "white-space: normal" in body and "nowrap" not in body, "a label wraps instead of running out of its plate"
+    assert "overflow-wrap: normal" in body and "anywhere" not in body and "break-word" not in body and "word-break" not in body and "text-wrap" not in body and "hyphens" not in body, "and never inside a word (the rule of links, which breaks words anywhere, is set aside for a badge, which is a link)"
+    assert re.search(r"(?m)^(?:a|a, a:visited) \{[^}]*overflow-wrap: anywhere", CSS), "the control of this test: links break words anywhere, which is why the badge says otherwise"
+    grid = re.search(r"(?m)^\.badges \{([^}]*)\}", CSS).group(1)
+    assert "minmax(calc(60px * 2 * var(--art-m, 1)), calc(88px * 2 * var(--art-m, 1)))" in grid, "a plate is never narrower than 60 art pixels"
+    assert re.search(r"\.badge-row \{[^}]*flex-wrap: wrap", CSS) and re.search(r"\.badge-row \.badges \{[^}]*flex: 1 1 calc\(2 \* 60px \* 2 \* var\(--art-m, 1\) \+ 0\.75rem\)", CSS), "the animals beside the plates wrap before the plates are squeezed"
+    assert "font-size: min(0.6rem, calc(4.8px * 2 * var(--art-m, 1)))" in body and "/1.05 " in body
+    assert "padding: 0 0.15rem" in body, "the padding as it was"
+    assert re.search(r"\.site-footer \.badge \.nobreak \{\s*white-space: nowrap;\s*\}", CSS), "the one word with a hyphen is kept whole"
+    assert not re.search(r"@media[^{]*\{[^{}]*\.site-footer \.badge \{\s*white-space: normal", CSS), "no phone-only rule: every width wraps"
+    template = (TEMPLATES / "base.html.j2").read_text(encoding="utf-8")
+    assert '<span>Data: eqlwiki CC <span class="nobreak">BY-SA</span></span>' in template, "in one span: a badge is a flex container, where each run of text and each element is an item of its own, and the word kept whole would be a box beside the rest"

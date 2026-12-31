@@ -1102,3 +1102,25 @@ def test_every_rounded_number_is_finite(results):
     for shard in results.shards.values():
         for scenario in shard.scenarios:
             assert math.isfinite(scenario.value) and math.isfinite(scenario.gain)
+
+
+def test_an_item_that_cannot_be_upgraded_arrives_at_plus_zero_and_the_reader_holds_the_two_together(broken):
+    def change(document):
+        document["items"][0][3] = "never"
+        document["items"][0][4] = 0
+
+    shard = frozen.load_trio(broken("strict-own", change)).shards[("strict", "own")]
+    item = shard.items[0]
+    assert (item.tier_rule, item.arrival) == ("never", 0)
+    row = next(row for row in json.loads(data.site_shard_json(shard, CREDIT))["items"] if row[0] == item.key)
+    assert row[2:4] == ["never", 0]
+
+
+@pytest.mark.parametrize("arrival", [4, 2, None])
+def test_an_item_that_cannot_be_upgraded_with_another_arrival_is_refused(broken, arrival):
+    def change(document):
+        document["items"][0][3] = "never"
+        document["items"][0][4] = arrival
+
+    with pytest.raises(data.ResultsError, match="arrival"):
+        frozen.load_trio(broken("strict-own", change))

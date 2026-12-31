@@ -11,7 +11,11 @@
 // highest rate (of equal rates the shorter run, then the place that comes first in the kit's order) and applies the whole of it: one line of the list, k motes spent. With a limit of motes a run
 // longer than the motes left is not eligible. The order ends when every item is at +10 ("top": an empty kit ends so too), when the motes asked for are spent or no eligible run fits in what is
 // left ("motes", with `nextRun` the fewest motes of the runs left, the shortest, or null when the limit was reached), or when no item has a run ("no-gain": nothing that is left gains anything, at any
-// length). It is greedy: the best run after the runs before it, not a proven best plan.
+// length: a stat past its cap, a haste that cannot pass the best worn one, an item whose negative stats grow with its tier (the catalog's `negatives`) and whose raise would cost value). A raise of such an item
+// can lower the kit's value, so that "a run has a gain above nothing" is not always met by a one-tier raise: a raise that costs is never a step. It is greedy: the best run after the runs before it, not a proven best plan.
+//
+// An item that cannot be upgraded (the tier rule `never`: its vector has `no_upgrade`, as ItemVec does) is never offered a step, whatever tier the kit is at, and is not counted in `left()`, as `mote_order` of
+// motes.py has it.
 //
 //   createMoteWalk({profile, kit, itemAt, setup, monkBins, procs, buffset, buffs, motes}) -> {start, step(), ending(), left(), spent(), nextRun()}
 //       the walk: `kit` the 22 places, each an item as `atTier` gives it (frozen, with its `key` and its `tier`) or null (undefined is taken as null, as Python takes None); `itemAt(key, tier)` the
@@ -22,10 +26,11 @@
 //       `left()` is how many more motes could be spent (the tiers left under +10, over every item); `spent()` how many were; `nextRun()` is as above
 //   collect(walk) -> {start, steps, ending, left, spent, nextRun}  the whole order of a walk, to its end
 //
-// `moved` is a list of [name, change] pairs: the kit totals the evaluator counts that the step changed (MOVED_ORDER), each by an exact Rational, in that order, and DMG, the damage of
-// the item itself when it is a weapon. Every number is exact: a Rational, never a double.
+// `moved` is a list of [name, change] pairs: the kit totals the evaluator counts that the step changed (MOVED_ORDER), each by an exact Rational, in that order; ARROW, the damage of the assumed
+// arrow that the shot of a bow counts, when the step raises a bow in the range place of a kit that shoots (the arrow has the tier of the bow, so a step can raise the arrow and nothing else of the
+// bow); and DMG, the damage of the item itself when it is a weapon. Every number is exact: a Rational, never a double.
 
-import { SLOT_INSTANCES, evaluateTruthful } from "./evaluate.js";
+import { BOW_SKILL, RANGE_GROUP, SLOT_INSTANCES, arrowAtTier, evaluateTruthful, profileOf } from "./evaluate.js";
 import { Rational } from "./rational.js";
 import { MAX_TIER } from "./tiers.js";
 
@@ -38,13 +43,14 @@ export class MoteError extends Error {
 }
 
 const PLACES = SLOT_INSTANCES.length;
+const RANGE = SLOT_INSTANCES.indexOf(RANGE_GROUP); // the place a bow stands in
 const SCHOOLS = ["FIRE", "COLD", "MAGIC", "POISON", "DISEASE"];
 const ATTRIBUTES = ["STR", "STA", "AGI", "DEX", "WIS", "INT", "CHA"];
 const REGENS = ["HPREG", "MANAREG", "ENDREG"];
-/** The stats a step may move, in the order they are listed (the same as MOVED_ORDER of motes.py): the totals of the evaluator, then the damage of a weapon. */
-export const MOVED_ORDER = Object.freeze(["AC", "HP", "MANA", "END", ...ATTRIBUTES, "HASTE", "ATK", ...SCHOOLS, ...REGENS, "DMG"]);
+/** The stats a step may move, in the order they are listed (the same as MOVED_ORDER of motes.py): the totals of the evaluator, then the damage of the arrow a bow shoots and the damage of a weapon. */
+export const MOVED_ORDER = Object.freeze(["AC", "HP", "MANA", "END", ...ATTRIBUTES, "HASTE", "ATK", ...SCHOOLS, ...REGENS, "ARROW", "DMG"]);
 
-/** The totals the order lists (everything of MOVED_ORDER but the damage of a weapon), as a Map from the name to an exact Rational. */
+/** The totals the order lists (everything of MOVED_ORDER but the arrow and the damage of a weapon), as a Map from the name to an exact Rational. */
 function totalsOf(totals) {
   const found = new Map([
     ["AC", totals.sheet.total],
@@ -60,7 +66,15 @@ function totalsOf(totals) {
   return found;
 }
 
-function movedOf(before, after, old, raised) {
+/** The damage of the arrow that the evaluator counts for `item` worn in `place` (`arrowAtTier` at the item's own tier), or null where none is counted: a place that is not the range place, a setup that is not the bow's, an item that is no bow or has no damage or no delay (`_arrow` of motes.py). */
+function arrowOf(p, setup, place, item) {
+  const weapon = item.weapon;
+  if (setup !== "ranged" || place !== RANGE || weapon === null || weapon === undefined) return null;
+  if (typeof weapon.skill !== "string" || weapon.skill.toLowerCase() !== BOW_SKILL || !(weapon.dmg > 0) || !(weapon.delay > 0)) return null;
+  return arrowAtTier(p.arrowDmg, p.arrowTiers, item.tier ?? 0);
+}
+
+function movedOf(before, after, old, raised, arrows) {
   const was = totalsOf(before);
   const now = totalsOf(after);
   const moved = [];
@@ -69,6 +83,7 @@ function movedOf(before, after, old, raised) {
     const change = now.get(name).sub(was.get(name));
     if (change.sign() !== 0) moved.push([name, change]);
   }
+  if (arrows[0] !== null && arrows[1] !== null && arrows[1].compare(arrows[0]) !== 0) moved.push(["ARROW", arrows[1].sub(arrows[0])]);
   if (old.weapon !== null && raised.weapon !== null && raised.weapon.dmg !== old.weapon.dmg) moved.push(["DMG", new Rational(BigInt(raised.weapon.dmg - old.weapon.dmg))]);
   return moved;
 }
@@ -108,6 +123,7 @@ export function createMoteWalk({ profile, kit, itemAt, setup, monkBins, procs, b
       throw error instanceof MoteError ? error : new MoteError(`no record for item ${item.key}`, { cause: error });
     }
   }
+  const compiled = profileOf(profile); // (the arrow of the profile, which a step on a bow may move: read after the records are found, as the evaluator reads the profile at the first value)
   const options = { setup, monkBins, buffset: hasBuffset ? buffset : undefined, procs };
   const value = (trial) => evaluateTruthful(profile, trial, hasBuffset ? chosen : null, options);
   let current = value(slots);
@@ -117,7 +133,7 @@ export function createMoteWalk({ profile, kit, itemAt, setup, monkBins, procs, b
   let spent = 0;
   let nextRun = null;
 
-  const left = () => slots.reduce((total, item) => (item === null ? total : total + (MAX_TIER - item.tier)), 0);
+  const left = () => slots.reduce((total, item) => (item === null || item.no_upgrade ? total : total + (MAX_TIER - item.tier)), 0);
 
   return {
     start,
@@ -139,7 +155,7 @@ export function createMoteWalk({ profile, kit, itemAt, setup, monkBins, procs, b
       let shortest = null; // the fewest motes of any run, fitting or not
       for (let place = 0; place < PLACES; place += 1) {
         const item = slots[place];
-        if (item === null || item.tier >= MAX_TIER) continue;
+        if (item === null || item.tier >= MAX_TIER || item.no_upgrade) continue;
         let run = null;
         for (let k = 1; item.tier + k <= MAX_TIER; k += 1) {
           const raised = itemAt(item.key, item.tier + k);
@@ -178,7 +194,7 @@ export function createMoteWalk({ profile, kit, itemAt, setup, monkBins, procs, b
         spent,
         gain: best.gain,
         F: best.result.F,
-        moved: movedOf(current.breakdown.totals, best.result.breakdown.totals, old, best.raised),
+        moved: movedOf(current.breakdown.totals, best.result.breakdown.totals, old, best.raised, [arrowOf(compiled, setup, best.place, old), arrowOf(compiled, setup, best.place, best.raised)]),
       };
       slots[best.place] = best.raised;
       current = best.result;

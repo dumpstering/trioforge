@@ -13,14 +13,19 @@ and returns the items of the catalog and a report.
   tooltip does not carry stays the wiki's: the quests, vendors, recipes and foraging places, the categories, the era tags, the
   picture id, and the flags of the wiki *page* (its banners). A field the tooltip leaves out stays unknown on the site's side and
   keeps the wiki's value (a weight, a size, a level, a type, a race list, a deity list), and the report says so: nothing is made up.
-  The parse warnings are those of the tooltip, the wiki text being no longer the text read. The flags are the tooltip's only when the
+  The parse warnings are those of the tooltip, the wiki text being no longer the text read, except the warnings about a slot, class, race or deity line that the tooltip leaves out: that value stays the wiki's, and so does what its page's line made of it (a blank line is "left blank", not NONE). The flags are the tooltip's only when the
   page has a flags line the parser reads (at least one flag, or "none"); with none, or one it cannot read, the wiki's flags stay (Lore is never dropped for want of a line) and ``flags`` is listed as unknown.
   The weapon is merged field by field like the scalars (a value the tooltip shows wins; a field it omits keeps the wiki's value and is
   listed as ``weapon.<field>``). A tooltip that shows no weapon field but states a type that is no weapon (``Type: Shield``) drops the wiki's weapon.
 * **An item the wiki lacks** is added with the key ``rlt-<slug>``, **no wiki page** (``wiki`` is null) and the tooltip's data. Its
   tooltip must state a ``Class:`` line and a ``Slot:`` line, or the item is left out and listed in the report under ``skipped`` (the
   parser's default of all classes would be made up, and a missing slot cannot be solved); the catalog build warns about each.
-* **A name on more than one wiki page** is a build error naming the item (``ValueError``): a person must say which page it is.
+* **A name on more than one wiki page** is a build error naming the item (``ValueError``): a person must say which page it is. The one thing that says it is the spelling: when the wiki has two pages of the item whose names
+  differ only in the marks the comparison ignores (a straight apostrophe on one page and a backtick on the other), and the name of exactly one of them is the name on the site's page, letter for letter, that page is the item. The
+  other page stays as it is, a copy the site does not list.
+* **An item that cannot be upgraded.** A page whose restriction note says so (``EqltItem.no_upgrade``) gives its item the tier rule ``never`` and the reason ``no_upgrade_source`` = ``eqlegendstools``, for an item the wiki also has as for
+  one it lacks. A wiki copy that says it itself keeps the rule and its reason ``wiki`` when the tooltip is silent (one source that says it is enough: a site that does not write the note says nothing against it), and the tooltip's
+  reason is the one kept when both say it.
 * Every item that comes from this site has ``origin`` = ``{"source": "eqlegendstools", "slug": ..., "overrides_wiki": bool}``;
   the page of the item is ``https://eqlegendstools.com/items/<slug>/``.
 
@@ -67,6 +72,7 @@ OVERRIDDEN = (
     "drops",
 )
 _SCALARS = ("weight", "size", "required_level", "recommended_level", "container_capacity", "charges")
+_KEPT_LIST_LINES = frozenset({"slot", "class", "race", "deity"})  # (the lines whose value stays the wiki's when the tooltip lacks them, and whose warnings stay with it)
 _LINE_KEYS = {
     "slot": re.compile(r"(?:^|\s)slot\s*:", re.IGNORECASE),
     "class": re.compile(r"(?:^|\s)class\s*:", re.IGNORECASE),
@@ -109,7 +115,9 @@ def build_item(item: EqltItem) -> dict[str, Any]:
     built["wiki"] = None
     built["origin"] = {"source": SOURCE_ID, "slug": item.slug, "overrides_wiki": False}
     built["sources"]["drops"] = _drops(built)
-    built["tier_rule"] = _tier_rule(built["name"], set(built["flags"]), built["sources"])
+    if item.no_upgrade:
+        built["no_upgrade_source"] = SOURCE_ID  # (normalize says "wiki" for the sentence of a page: this page is this site's)
+    built["tier_rule"] = _tier_rule(built["name"], set(built["flags"]), built["sources"], item.no_upgrade)
     return built
 
 
@@ -150,8 +158,16 @@ def _override(
     merged["flags"] = [flag for flag in FLAGS if flag in flags]
     merged["sources"]["drops"] = _drops(built)
     merged["parse_warnings"] = copy.deepcopy(built["parse_warnings"])
+    for warning in wiki_item.get("parse_warnings") or ():  # (the warning of a list line the tooltip leaves out stays with the wiki's list it is about: a blank line says "left blank", not NONE)
+        if warning.get("field") in _KEPT_LIST_LINES and warning["field"] not in stated and warning not in merged["parse_warnings"]:
+            merged["parse_warnings"].append(copy.deepcopy(warning))
     merged["parse_warnings_overflow"] = built["parse_warnings_overflow"]
-    merged["tier_rule"] = _tier_rule(merged["name"], set(merged["flags"]), merged["sources"])
+    reason = built.get("no_upgrade_source") or wiki_item.get("no_upgrade_source")  # (the tooltip's own reason first: normalize wrote "wiki" on a built item only for a page that says it, and build_item made that this site's)
+    merged["tier_rule"] = _tier_rule(merged["name"], set(merged["flags"]), merged["sources"], reason is not None)
+    if reason is not None:
+        merged["no_upgrade_source"] = reason
+    else:
+        merged.pop("no_upgrade_source", None)
     merged["origin"] = {"source": SOURCE_ID, "slug": slug, "overrides_wiki": True}
     return merged, unknown
 
@@ -258,6 +274,10 @@ def merge_eqlegendstools(
         built = build_item(page)
         validate_item(built)
         matches = sorted(set(by_name.get(_same_name(page.name), [])))
+        if len(matches) > 1:
+            spelled = [index for index in matches if items[index]["name"] == page.name]  # (the page whose name is the site's, letter for letter)
+            if len(spelled) == 1:
+                matches = spelled
         if len(matches) > 1:  # a guess would be wrong, and a copy added beside both would put the item in the catalog three times
             raise ValueError(
                 f"the page {page.slug} ({page.name}) names {len(matches)} wiki items with that name ({', '.join(items[i]['key'] for i in matches)}): "

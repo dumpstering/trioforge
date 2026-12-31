@@ -119,13 +119,15 @@ async function shot(page, name, testInfo, target) {
 
 // ---- the control in the page ----------------------------------------------------------------------------------------------------------------
 
-test("the control is next to the role and tier choices, in plain view on a wide window and behind Change on a phone, with a visible label and the five steps for each of the eight stats", async ({ page, watch }, testInfo) => {
+test("the control is under the expander Adjust the weights yourself, closed on every width, with a visible label and the five steps for each of the eight stats", async ({ page, watch }, testInfo) => {
   await madeFrom(page, "wiki");
   await open(page, TRIO);
-  const phone = (await page.viewportSize()).width < 600;
-  if (phone) await expect(page.locator("#prio")).toBeHidden(); // (the choices are folded behind Change, with the role and the tier)
-  else await expect(page.locator("#prio")).toBeVisible();
-  await openSwitches(page, { assumptions: false });
+  const adjust = page.locator("details#adjust");
+  await expect(adjust.locator("> summary")).toHaveText("Adjust the weights yourself");
+  await expect(page.locator("#prio")).toBeHidden(); // (the expander is closed: the row of presets is what a visitor sees first)
+  await openSwitches(page, { assumptions: false, adjust: false });
+  await expect(page.locator("#prio")).toBeHidden();
+  await adjust.locator("> summary").click();
   await expect(page.locator("#prio")).toBeVisible();
   await expect(page.locator("#prio legend")).toHaveText("Your priorities: how much each stat counts for you");
   for (const [index, id] of IDS.entries()) {
@@ -136,10 +138,10 @@ test("the control is next to the role and tier choices, in plain view on a wide 
     await expect(select).toBeEnabled();
   }
   await expect(page.locator("#prio-reset")).toBeDisabled();
-  // it is part of the choices: in the same section as the role and the tier, under them
-  const [role, tier, control] = await Promise.all([page.locator("#sw-role").boundingBox(), page.locator("#sw-tier").boundingBox(), page.locator("#prio").boundingBox()]);
-  expect(control.y, "under the choices it is next to").toBeGreaterThan(Math.max(role.y + role.height, tier.y + tier.height) - 1);
-  expect(await page.locator("#prio").evaluate((node) => node.closest(".controls") === document.querySelector("#sw-role").closest(".controls"))).toBe(true);
+  // it is in the container of the presets, under the row of choices, and no longer in the section of the choices of the build
+  expect(await page.locator("#prio").evaluate((node) => node.closest("#presets") !== null && node.closest(".controls") === null)).toBe(true);
+  const [row, control] = await Promise.all([page.locator("#preset-set").boundingBox(), page.locator("#prio").boundingBox()]);
+  expect(control.y, "under the row of presets").toBeGreaterThan(row.y + row.height - 1);
   await shot(page, "control-default", testInfo, "#prio");
   expect(watch.problems()).toEqual([]);
   expect(watch.violations()).toEqual([]);
@@ -457,13 +459,14 @@ test("a disabled Reset priorities looks disabled, in this theme too: faded, with
   await expect(page.locator("#prio-rates-show"), "a button that can be pressed is not faded").toHaveCSS("opacity", "1");
 });
 
-test("the room kept for the control is given up when the page script does not draw it @once", async ({ page }) => {
+test("the room kept for the control and the row of presets is given up when the page script does not draw them @once", async ({ page }) => {
   await page.route("**/assets/app-*.js", (route) => route.abort());
   await page.goto(TRIO, { waitUntil: "domcontentloaded" });
-  const gap = () => page.evaluate(() => getComputedStyle(document.querySelector(".controls"), "::after").display);
-  await expect.poll(gap, { timeout: 4000 }).toBe("block"); // (kept while the script may still come)
+  const room = () => page.evaluate(() => document.querySelector("#presets").getBoundingClientRect().height);
+  await expect.poll(room, { timeout: 4000 }).toBeGreaterThan(150); // (the room the stylesheet keeps while the script may still come: 12.5 rem on a wide window, 19.5 rem on a phone)
   await expect(page.locator("html")).toHaveAttribute("data-prio-off", "", { timeout: 15_000 });
-  expect(await gap(), "no blank gap is left where the control would have been").toBe("none");
+  expect(await room(), "no blank gap is left where the control would have been").toBe(0);
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector(".controls"), "::after").display), "the section of the choices keeps no room for it either").toBe("none");
   await expect(page.locator("#prio")).toHaveCount(0);
 });
 

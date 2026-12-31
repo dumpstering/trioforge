@@ -10,6 +10,10 @@
 //     a negative stat moves toward zero by the same amount, `max(n, floor(|base| * n / 10))`, and never passes zero (`tier.negatives_scale`, the game
 //     client's own calculation, and rules that say anything else are refused). Attack (ATK) is not scaled at all (`tier.unscaled_stats`, the same
 //     source): an item's attack at +4 or +10 is its +0 value.
+//   * Negatives that grow (`tier.negatives_grow`, in the bundle's `tier_rules` only where the world has the rule): on an item the table marks (`negatives`
+//     is "grow") a negative stat or resist moves away from zero instead, `base - max(n, floor(|base| * n / 10))` (-200 is -280 at +4 and -400 at +10), with
+//     no limit; a positive stat of the item, attack, negative regeneration, negative worn haste and a negative corruption resist are as for any item. A record
+//     that is marked under rules that have no such rule is refused, and so is a rule that says another text.
 //   * Worn haste and the three regens: a flat `haste_per_tier` / `regen_per_tier` a tier when the base is above zero. Haste is a field of its
 //     own, not one of the stats.
 //   * Weight, in tenths of a stone: `max(floor, w - w * pct * n // 100)` for a weight w above zero, `pct` the rule `tier.weight_pct` (9, a percent of the
@@ -18,6 +22,8 @@
 //   * Weapon damage: `dmg + dmg * n * pct // 100`, with no minimum of a point a tier; delay and the listed bonus never change. An item has a weapon only
 //     when the page gives both a damage and a delay, and a shield has none.
 //   * A shield is an item that fits the off hand (the SECONDARY slot) and whose `item_type` is Shield in any case. Nothing else makes one.
+//   * An item that cannot be upgraded (`tier_rule` "never": EQ Legends Tools and the wiki say so of a few items) has its +0 numbers at every tier: the rules above are worked out for tier 0, and `tier` says the tier
+//     it was asked for, the tier of the kit it is worn in, as Python's `at_tier` does (this port has no Amplification, and an item has none of it at +0 either).
 //   * Races: null for any race (ALL in any case, or no field), else the sorted codes; an empty list is a page that says Race: NONE.
 //
 // The result has the fields of ItemVec, named as Python names them (is_shield, weight_known, two_handed), and the sets of Python are sorted lists
@@ -66,6 +72,8 @@ export const ITEM_DEFAULTS = Object.freeze({
 const MAX_TIER = 10;
 const STAT_RULE_TEXT = "base + max(n, floor(base*n/10))";
 const NEGATIVES_RULE_TEXT = "toward zero by max(n, floor(|base|*n/10)), never past zero";
+const NEGATIVES_GROW_RULE_TEXT = "on a marked item: away from zero by max(n, floor(|base|*n/10))";
+const GROW = "grow"; // the field `negatives` of a marked item
 const DAMAGE_RULE_TEXT = "dmg + dmg * n * pct // 100";
 const WEIGHT_RULE_TEXT = "max(floor, w - w * pct * n // 100)";
 const WEAPON_PCTS = [5, 10];
@@ -99,6 +107,9 @@ function compile(bundle) {
   const weapon = bundle.weapon_rules;
   if (tier.stat_rule !== STAT_RULE_TEXT) throw new BundleError(`bundle.tier_rules.stat_rule is not the rule that atTier implements (${STAT_RULE_TEXT})`);
   if (tier.negatives_scale !== NEGATIVES_RULE_TEXT) throw new BundleError(`bundle.tier_rules.negatives_scale is not the rule that atTier implements (${NEGATIVES_RULE_TEXT})`);
+  if (has(tier, "negatives_grow") && tier.negatives_grow !== NEGATIVES_GROW_RULE_TEXT) {
+    throw new BundleError(`bundle.tier_rules.negatives_grow is not the rule that atTier implements (${NEGATIVES_GROW_RULE_TEXT})`);
+  }
   if (!Array.isArray(tier.unscaled_stats) || tier.unscaled_stats.some((name) => typeof name !== "string" || !STAT_KEYS.includes(name))) {
     throw new BundleError(`bundle.tier_rules.unscaled_stats must be a list of stats of the model (${STAT_KEYS.join(", ")})`);
   }
@@ -123,6 +134,7 @@ function compile(bundle) {
     regenPerTier: wholeRule(tier.regen_per_tier, "bundle.tier_rules.regen_per_tier"),
     weaponPct,
     unscaled: new Set(tier.unscaled_stats),
+    grow: has(tier, "negatives_grow"), // (the world holds the rule: the items the table marks have negatives that grow)
   });
 }
 
@@ -179,10 +191,10 @@ function quotient(x, d) {
   return (x - (x % d)) / d;
 }
 
-/** The stat rule: `base + max(n, base * n // 10)` above zero; below zero the stat moves toward zero by `max(n, |base| * n // 10)`, never past it; zero stays. */
-function scaled(base, n, divisor) {
+/** The stat rule: `base + max(n, base * n // 10)` above zero; below zero the stat moves toward zero by `max(n, |base| * n // 10)`, never past it; zero stays. On a marked item under a world that holds `tier.negatives_grow` (`grows`), a stat below zero moves away from zero instead: `base - max(n, |base| * n // 10)`, with no limit. */
+function scaled(base, n, divisor, grows = false) {
   if (base > 0) return base + Math.max(n, quotient(base * n, divisor));
-  if (base < 0) return base + Math.min(-base, Math.max(n, quotient(-base * n, divisor)));
+  if (base < 0) return grows ? base - Math.max(n, quotient(-base * n, divisor)) : base + Math.min(-base, Math.max(n, quotient(-base * n, divisor)));
   return base;
 }
 
@@ -209,7 +221,7 @@ function twoHanded(skill) {
  */
 export function atTier(item, tier, rules, options) {
   const rule = tierRules(rules);
-  const n = checkTier(tier);
+  const asked = checkTier(tier);
   if (options !== undefined && options !== null && (typeof options !== "object" || Array.isArray(options))) {
     throw new ItemError("the options are an object, such as {weaponPct: 10}");
   }
@@ -222,8 +234,12 @@ export function atTier(item, tier, rules, options) {
   const pct = given === undefined || given === null ? rule.weaponPct : checkPct(given);
 
   if (!isPlain(item)) throw new ItemError("an item is a record of the item table, an object");
-  const { id, key: written, name, slots, classes, races, deity, lore, stats, sv, weight10, weapon, item_type: type } = item;
+  const n = item.tier_rule === "never" ? 0 : asked; // (an item that cannot be upgraded has its +0 numbers in a kit of any tier)
+  const { id, key: written, name, slots, classes, races, deity, lore, stats, sv, weight10, weapon, item_type: type, negatives } = item;
   const key = recordKey(id, written);
+  if (negatives !== undefined && negatives !== GROW) throw new ItemError(`item ${safe(key)}: negatives must be "${GROW}" or left out`);
+  if (negatives === GROW && !rule.grow) throw new ItemError(`item ${safe(key)}: the item is marked for negatives that grow, but the rules of the bundle hold no tier_rules.negatives_grow`);
+  const grows = negatives === GROW; // (the rules hold the rule: a marked item under rules that do not was refused above)
   if (typeof name !== "string") throw new ItemError(`item ${safe(key)}: name must be text`);
   const slotList = textList(slots, "slots", safe(key));
   const label = safe(key);
@@ -237,7 +253,7 @@ export function atTier(item, tier, rules, options) {
     const base = rawStats[name];
     if (base !== undefined && base !== null && base !== 0) {
       const value = amount(base, `stat ${name}`, label);
-      const tiered = rule.unscaled.has(name) ? value : scaled(value, n, rule.divisor);
+      const tiered = rule.unscaled.has(name) ? value : scaled(value, n, rule.divisor, grows);
       if (tiered !== 0) outStats[name] = tiered; // (a negative stat that the tiers have shrunk to nothing is gone, like any zero)
     }
   }
@@ -259,7 +275,7 @@ export function atTier(item, tier, rules, options) {
   for (const name of SV_KEYS) {
     const base = rawSv[name];
     if (base !== undefined && base !== null && base !== 0) {
-      const tiered = scaled(amount(base, `resist ${name}`, label), n, rule.divisor);
+      const tiered = scaled(amount(base, `resist ${name}`, label), n, rule.divisor, grows && name !== "CORRUPTION"); // (a negative corruption resist stays on the old path)
       if (tiered !== 0) outSv[name] = tiered;
     }
   }
@@ -316,9 +332,10 @@ export function atTier(item, tier, rules, options) {
     weight10: weight,
     weapon: outWeapon,
     is_shield: isShield,
-    tier: n,
+    tier: asked,
     weight_known: known,
     races: raceList === null ? null : Object.freeze(raceList),
+    ...(item.tier_rule === "never" && { no_upgrade: true }), // (the field of ItemVec that only such an item has here: the mote order reads it)
   });
 }
 
@@ -339,14 +356,14 @@ const TABLE_FIELDS = ["version", "data_release", "rules_version", "count", "defa
 const FINGERPRINT = /^[0-9a-f]{64}$/;
 const RECORD_FIELDS = new Set([
   "id", "key", "name", "match_name", "aliases", "slots", "classes", "races", "deity", "lore", "stats", "sv", "weight10", "weapon", "item_type", "item_type_source",
-  "tier_rule", "evidence", "owned_only", "source",
+  "tier_rule", "negatives", "evidence", "owned_only", "source",
 ]); // fmt: skip
 /** The slots a record may list: the places of a kit but the Any places, and three that no place of a kit has (the catalog's schema). */
 const SLOT_NAMES = new Set([
   "HEAD", "FACE", "EAR", "NECK", "SHOULDERS", "ARMS", "BACK", "WRIST", "HANDS", "FINGER", "CHEST", "LEGS", "FEET", "WAIST", "RANGE", "PRIMARY", "SECONDARY", "AMMO", "CHARM", "POWERSOURCE",
 ]); // fmt: skip
 const LEVELS = new Set(["strict", "wiki", "disputed", "hidden"]);
-const TIER_RULE_NAMES = new Set(["drop", "fixed0", "spell"]);
+const TIER_RULE_NAMES = new Set(["drop", "fixed0", "spell", "never"]);
 /** The longest key an item has: "r", a letter or digit, and up to 99 more letters, digits and hyphens (the catalog's schema, site/data.py, and the matcher of a dump, input/match.js, read keys by this length). */
 export const MAX_ITEM_KEY_LENGTH = 101;
 // a page id has no zero in front: w07 is not another way of writing w7 (and not a second record of page 7)
@@ -494,6 +511,7 @@ function checkRecord(record, at) {
     throw tableFail(`${where}: an item type source comes with an item type`);
   }
   if (!TIER_RULE_NAMES.has(record.tier_rule)) throw tableFail(`${where}: the tier rule is not one of the rules`);
+  if (has(record, "negatives") && record.negatives !== GROW) throw tableFail(`${where}: negatives is there only when it is "${GROW}"`);
   const evidence = record.evidence;
   if (!isPlain(evidence) || !LEVELS.has(evidence.level) || Object.keys(evidence).some((name) => name !== "level" && name !== "codes")) {
     throw tableFail(`${where}: the evidence is a level and, if there are any, the codes of its reasons`);

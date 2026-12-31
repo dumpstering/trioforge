@@ -158,10 +158,10 @@ def test_the_search_box_takes_as_many_characters_as_the_picker_reads_which_is_mo
     assert len(longest) <= limit <= 4096
 
 
-def test_the_home_page_has_no_form_and_no_id_twice(site):  # noqa: F811
+def test_the_home_page_has_only_the_search_form_of_the_header_and_no_id_twice(site):  # noqa: F811
     out, _ = site
     html = page(out, PAGES["home"])
-    assert html.find_all("form") == []  # the policy forbids a form from sending anywhere (form-action 'none'): the search is the script's
+    assert [form.get("action") for form in html.find_all("form")] == ["/search/"]  # the policy lets a form send to the site only (form-action 'self'): the one form is the search box of the header; the picker's box is the script's
     ids = [n.get("id") for n in html.iter() if n.has("id")]
     assert len(ids) == len(set(ids)), "an id twice"
 

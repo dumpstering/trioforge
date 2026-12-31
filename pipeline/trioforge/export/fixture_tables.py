@@ -35,9 +35,10 @@ from trioforge import rules as rules_module
 from trioforge.model import formulas as fm
 from trioforge.model import items as item_model
 from trioforge.model import roles
+from trioforge.model import tiers as _tiers
 from trioforge.model import weapons as weapons_module
 from trioforge.model.items import SLOT_INSTANCES, at_tier
-from trioforge.model.tiers import MAX_DIFFICULTY, MODES, TIER_RULES, cost_to_reach, tier_for_mode
+from trioforge.model.tiers import MAX_DIFFICULTY, MODES, cost_to_reach, tier_for_mode
 from trioforge.precompute.grid import parse_trio, trio_slug
 
 __all__ = [
@@ -427,6 +428,11 @@ def weight_docs(inputs: Inputs, count: int, seed: int) -> list[tuple[str, dict[s
 
 
 # ---- items and tiers ----------------------------------------------------------------------------------------------------
+
+
+#: the tier rules the tables of tier modes and costs are made for: the three that the committed samples were made with. The rule ``never`` (an item that cannot be upgraded) has tests of its own (every mode scores it at +0 and no step
+#: costs anything), and tables with rows for it would not be the committed ones.
+TIER_RULES = tuple(rule for rule in _tiers.TIER_RULES if rule != "never")
 
 
 FEATURES = (

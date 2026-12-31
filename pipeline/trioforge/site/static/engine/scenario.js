@@ -285,7 +285,7 @@ export function createScenarioEngine({ highs, fetchImpl = (...args) => fetch(...
    * rules the engine cannot use, a profile the bundle cannot give) is a fault of the bundle, which is dropped.
    */
   function sessionFor(request) {
-    const { race, role, buffs, evidence, setup, deity, reincarnations } = request.scenario;
+    const { race, role, buffs, evidence, setup, deity, reincarnations, reincarnations_55: reincarnations55 } = request.scenario;
     const document = bundle.document;
     let profile;
     try {
@@ -296,7 +296,7 @@ export function createScenarioEngine({ highs, fetchImpl = (...args) => fetch(...
       dropBundle(); // what is wrong is not the visitor's choice: it is the bundle's own
       throw fault("The trio's bundle is not what the site writes.");
     }
-    const key = JSON.stringify([request.trio, request.level, bundle.sha256, race, role, buffs, evidence, setup, deity ?? null, reincarnations ?? 0, weightsKey(request.weights)]);
+    const key = JSON.stringify([request.trio, request.level, bundle.sha256, race, role, buffs, evidence, setup, deity ?? null, reincarnations ?? 0, ...(reincarnations55 ? [reincarnations55] : []), weightsKey(request.weights)]);
     if (kept !== null && kept.key === key) return kept.session;
     closeKept();
     let session;
@@ -321,20 +321,36 @@ export function createScenarioEngine({ highs, fetchImpl = (...args) => fetch(...
     return session;
   }
 
-  /** The owned items of the request as `[item vector, count]` pairs: the record of each in the table, at the tier of its ident. */
+  /** An item that cannot be upgraded (the tier rule `never`) is owned, and worn, at +0 whatever tier is written (`owned_set` of upgrade.py): its ident is its key at +0, and its stacks are one. */
+  const ownedIdentOf = (name) => {
+    const { key } = splitIdent(name);
+    return table.read.records.get(key)?.tier_rule === "never" ? `${key}@0` : name;
+  };
+
+  /** The owned items of the request as `[item vector, count]` pairs: the record of each in the table, at the tier of its ident (+0 for an item that cannot be upgraded, the counts of its entries added). */
   function ownedItems(request) {
-    return request.owned.map(([name, count], at) => {
+    const made = [];
+    const fixed = new Map(); // (the entry of each item that cannot be upgraded, by its ident)
+    request.owned.forEach(([name, count], at) => {
       const { key, tier } = splitIdent(name);
       const record = table.read.records.get(key);
       if (record === undefined) throw new EngineFault("bad-request", `An owned item (entry ${at + 1}) is not in the item table.`);
+      const never = record.tier_rule === "never";
+      if (never && fixed.has(key)) {
+        fixed.get(key)[1] += count;
+        return;
+      }
       try {
-        return [atTier(record, tier, bundle.document), count];
+        const entry = [atTier(record, never ? 0 : tier, bundle.document), count];
+        made.push(entry);
+        if (never) fixed.set(key, entry);
       } catch (error) {
         if (!isEngineError(error)) throw error;
         dropTable(); // the tier is one of 0 to 10 (the request was checked), the rules were compiled when the bundle was loaded: it is the record that is wrong
         throw fault("The item table is not what the site writes.");
       }
     });
+    return made;
   }
 
   /**
@@ -342,18 +358,20 @@ export function createScenarioEngine({ highs, fetchImpl = (...args) => fetch(...
    * what the visitor does not own is a bad request.
    */
   function kitItems(request) {
-    const owned = new Map(request.owned);
+    const owned = new Map();
+    for (const [name, count] of request.owned) owned.set(ownedIdentOf(name), (owned.get(ownedIdentOf(name)) ?? 0) + count); // (an item that cannot be upgraded is owned at +0, its stacks added)
     const worn = new Map();
     return request.kit.map((name, at) => {
       if (name === null) return null;
-      const times = (worn.get(name) ?? 0) + 1;
-      worn.set(name, times);
-      if ((owned.get(name) ?? 0) < times) throw new EngineFault("bad-request", `The kit (place ${at + 1}) wears an item that is not owned, or more of it than is owned.`);
+      const ident = ownedIdentOf(name);
+      const times = (worn.get(ident) ?? 0) + 1;
+      worn.set(ident, times);
+      if ((owned.get(ident) ?? 0) < times) throw new EngineFault("bad-request", `The kit (place ${at + 1}) wears an item that is not owned, or more of it than is owned.`);
       const { key, tier } = splitIdent(name);
       const record = table.read.records.get(key);
       if (record === undefined) throw new EngineFault("bad-request", `An item of the kit (place ${at + 1}) is not in the item table.`);
       try {
-        return atTier(record, tier, bundle.document);
+        return atTier(record, record.tier_rule === "never" ? 0 : tier, bundle.document);
       } catch (error) {
         if (!isEngineError(error)) throw error;
         dropTable();
@@ -445,7 +463,7 @@ export function createScenarioEngine({ highs, fetchImpl = (...args) => fetch(...
    * what it counts as (the whole number the game counts: the cap and the whole of a fifth of what is past it). A player who has not reincarnated has no such field: the answer is what it always was.
    */
   function statsBody({ answer, profile }) {
-    if (!profile.reincarnations || answer.breakdown === null) return {};
+    if (!(profile.reincarnations || profile.reincarnations_55) || answer.breakdown === null) return {};
     const p = profileOf(profile);
     const totals = CONSTANTS.attributes.map((name) => answer.breakdown.totals.attributes[name]);
     return { stats: { cap: p.statCap.toNumber(), totals: totals.map((total) => total.toNumber()), counted: totals.map((total) => Number(countedStat(p, total).floor())) } };
@@ -574,7 +592,7 @@ export function createScenarioEngine({ highs, fetchImpl = (...args) => fetch(...
           rows: rows.map((row) => ({
             place: row.place,
             index: row.index,
-            current: identOf(row.current),
+            current: request.kit[row.index], // (as the request named it: an item that cannot be upgraded is at +0 in the model whatever tier was written)
             swaps: row.swaps.map((swap) => ({ ident: identOf(swap.item), delta: exactText(swap.delta), deltaValue: exactNumber(swap.delta) })),
           })),
         };

@@ -286,9 +286,9 @@ def test_the_section_get_these_first_is_in_the_page_of_a_trio_of_two_roles_or_mo
     assert [role.code for role in page.roles] == ["tank", "melee"]
     for roles in (page.roles, page.roles[:2]):
         html = render_trio(dataclasses.replace(page, roles=roles), book)
-        assert html.count('<details class="expander" id="common"><summary>Get these first</summary><div id="common-body"></div></details>') == 1, len(roles)
+        assert html.count('<details class="expander" id="common"><summary>Shared by the builds</summary><div id="common-body"></div></details>') == 1, len(roles)
     one = render_trio(dataclasses.replace(page, roles=page.roles[:1]), book)
-    assert 'id="common"' not in one and 'id="common-body"' not in one and "Get these first" not in one
+    assert 'id="common"' not in one and 'id="common-body"' not in one and "Shared by the builds" not in one
     assert parse(one).by_id("wear-h") is not None and parse(one).by_id("why") is not None  # (the rest of the page is there, and the sections that were on either side of it are still next to each other)
     assert one.index('id="why"') > one.index('id="wear-h"')
 
@@ -306,7 +306,7 @@ def test_every_hook_the_browser_code_writes_is_in_the_generated_page():
     table = json.loads((REPO / "fixtures" / "site" / "results" / "items.json").read_text(encoding="utf-8"))
     records = {r.get("key") or f"w{r['id']}": r for r in table["items"]}  # (the page has the panels of the rows only when it is given the stats of the items)
     page = frozen.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, frozen.rules(), frozen.ROOT), None, view.tier_vecs(records, table["defaults"], frozen.rules()))
-    page = dataclasses.replace(page, exalt_files=("/data/effects.json", "/data/pal-mnk-ber/exalt.json"), stab=view.STAB_HINT)  # (a page of results that have the effects layer: the hooks of its section are looked up too; and the page of a trio with a Rogue, which has the select of the backstab weapon that the code looks up)
+    page = dataclasses.replace(page, exalt_files=("/data/effects.json", "/data/pal-mnk-ber/exalt.json"), stab=view.STAB_HINT, pets="/data/pal-mnk-ber/pets.json")  # (a page of results that have the effects layer: the hooks of its section are looked up too; and the page of a trio with a Rogue, which has the select of the backstab weapon that the code looks up; and the page of a trio with a class that has a pet, which has the section Pet gear that the code looks up)
     html = render_trio(page, book)
     root = parse(html)
     source = (STATIC / "trio.js").read_text(encoding="utf-8")
@@ -321,6 +321,22 @@ def test_every_hook_the_browser_code_writes_is_in_the_generated_page():
     for name in ("role", "setup", "buffs"):
         assert root.find_all("input", name=name), name
     assert not root.find_all("input", name="ev")
+
+
+def test_the_section_pet_gear_is_after_the_effects_to_exalt_so_that_no_expander_of_the_kit_is_under_its_heading():
+    from site_helpers import parse
+
+    results = frozen.load_trio(REPO / "fixtures" / "site" / "results" / "pal-mnk-ber")
+    book = frozen.rulebook()
+    page = frozen.trio_page(results, book, view.trio_caps(results.meta.trio, results.meta.level, frozen.rules(), frozen.ROOT))
+    page = dataclasses.replace(page, exalt_files=("/data/effects.json", "/data/pal-mnk-ber/exalt.json"), pets="/data/pal-mnk-ber/pets.json")
+    html = render_trio(page, book)
+    root = parse(html)
+    order = [node.get("id") for node in root.iter() if node.tag in ("details", "h2") and node.has("id")]
+    assert order.index("pets-h") > max(order.index(name) for name in ("runnerups", "robust", "exalt", "weapons-h")), order
+    assert order[order.index("pets-h") + 1] == "pets" and order[order.index("pets-h") + 2] == "upgrade-h", order  # (its heading, its trigger and then the heading of the Upgrade section)
+    plain = render_trio(dataclasses.replace(page, pets=None), book)
+    assert "pets" not in plain and plain.count("</details>") == html.count("</details>") - 1
 
 
 def test_a_kit_item_that_needs_a_deity_carries_the_badge_in_the_page(tmp_path):

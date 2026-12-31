@@ -77,6 +77,7 @@ function scenarioPart(scenario, { backstab }) {
   const part = {};
   if (present(scenario.deity) && scenario.deity !== null) part.deity = scenario.deity;
   if (present(scenario.reincarnations)) part.reincarnations = scenario.reincarnations;
+  if (present(scenario.reincarnations_55)) part.reincarnations_55 = scenario.reincarnations_55;
   if (backstab && present(scenario.backstab)) part.backstab = scenario.backstab;
   return part;
 }
@@ -95,6 +96,7 @@ export function bestKitBody(request, release) {
     evidence: scenario.evidence,
     buffs: scenario.buffs,
     ...(present(extra.reincarnations) ? { reincarnations: extra.reincarnations } : {}),
+    ...(present(extra.reincarnations_55) ? { reincarnations_55: extra.reincarnations_55 } : {}),
     ...(present(extra.backstab) ? { backstab: extra.backstab } : {}),
     ...(present(extra.deity) ? { deity: extra.deity } : {}),
     ...(present(request.weights) ? { weights: weightsOf(request.weights) } : {}),
@@ -149,6 +151,7 @@ const viewPart = (view, trio, level) => ({
   evidence: view.evidence,
   ...(view.deity !== undefined && view.deity !== null ? { deity: view.deity } : {}),
   ...(view.reincarnations ? { reincarnations: view.reincarnations } : {}),
+  ...(view.reincarnations_55 ? { reincarnations_55: view.reincarnations_55 } : {}),
 });
 
 /** The 22 places of a kit as idents, from the places the page gives (`{slotIndex, key, tier}`). */
@@ -204,6 +207,21 @@ export function bestKitMessage(answer, id) {
     ...(answer.stats === null || answer.stats === undefined ? {} : { stats: { cap: answer.stats.cap, totals: answer.stats.totals, counted: answer.stats.counted } }),
     elapsedMs: answer.elapsed_ms,
   };
+}
+
+/** The totals of a kit that the service says with its best kit, by the names of the totals of the shards (`TOTALS_KEYS` of precompute/shards.py). */
+export const TOTALS_NAMES = Object.freeze(["ac", "hp", "mana", "end", "haste", "atk", "fire", "cold", "magic", "poison", "disease", "hpreg", "manareg", "endreg"]);
+
+/**
+ * The totals of the answer of a best kit, `{ac, hp, mana, ...}`: a whole number for each of the fourteen, as a fresh object; null when the answer has none or has anything else (the page then goes without them:
+ * they are what the row of presets says a kit gave up and gained, and nothing else reads them). They are no part of the result the page reads (the same fields as the optimizer's, none more): the client hands
+ * them to `onTotals` of `runScenario`, which the browser's client does not have.
+ */
+export function totalsOf(answer) {
+  const given = answer?.totals;
+  if (given === null || typeof given !== "object" || Array.isArray(given) || Object.keys(given).length !== TOTALS_NAMES.length) return null;
+  if (!TOTALS_NAMES.every((name) => Object.hasOwn(given, name) && Number.isSafeInteger(given[name]) && Math.abs(given[name]) <= 1_000_000)) return null;
+  return Object.fromEntries(TOTALS_NAMES.map((name) => [name, given[name]]));
 }
 
 const costOf = (cost) => (cost === null || cost === undefined ? null : { exp: cost.exp, copiesAtArrival: cost.copies_at_arrival, potentials: cost.potentials });

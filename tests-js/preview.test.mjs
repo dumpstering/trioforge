@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import config from "../playwright.config.mjs";
 import { ANALYTICS_TOKEN } from "../playwright.config.mjs";
-import { BUILD_SETTING_VARIABLES, DEFAULT_DIST, PREVIEW_ANALYTICS_VARIABLE, RELEASE_DIST, buildSettings, distFolder, exaltResults, resultsChoice } from "../scripts/preview-plan.mjs";
+import { BUILD_SETTING_VARIABLES, DEFAULT_DIST, PREVIEW_ANALYTICS_VARIABLE, RELEASE_DIST, buildSettings, distFolder, exaltResults, resultsChoice, triosPreview } from "../scripts/preview-plan.mjs";
 
 const ROOT = resolve("/the/repository");
 const inRoot = (folder) => resolve(ROOT, folder);
@@ -34,7 +34,7 @@ describe("where a preview is built", () => {
     const folders = config.webServer.map((server) => distFolder(ROOT, server.env));
     expect(new Set(folders).size, "two servers must not build into one folder").toBe(folders.length);
     expect(folders).not.toContain(inRoot(RELEASE_DIST));
-    expect(config.webServer.map((server) => server.env.TRIOFORGE_PREVIEW_DIST)).toEqual(["site/dist-e2e", "site/dist-exalt", "site/dist-analytics", "site/dist-catalog"]);
+    expect(config.webServer.map((server) => server.env.TRIOFORGE_PREVIEW_DIST)).toEqual(["site/dist-e2e", "site/dist-exalt", "site/dist-analytics", "site/dist-catalog", "site/dist-trios"]);
   });
 });
 
@@ -53,7 +53,7 @@ describe("the settings a preview gives the site build", () => {
 
   it("are the token of $TRIOFORGE_PREVIEW_ANALYTICS_TOKEN, which only the third server of the browser tests sets", () => {
     expect(buildSettings({ [PREVIEW_ANALYTICS_VARIABLE]: token }).args).toEqual(["--analytics-token", token]);
-    expect(config.webServer.map((server) => server.env[PREVIEW_ANALYTICS_VARIABLE])).toEqual([undefined, undefined, token, undefined]);
+    expect(config.webServer.map((server) => server.env[PREVIEW_ANALYTICS_VARIABLE])).toEqual([undefined, undefined, token, undefined, undefined]);
     expect(ANALYTICS_TOKEN).toBe(token);
   });
 
@@ -106,5 +106,27 @@ describe("which results a preview is built from", () => {
     expect(fourth.env.TRIOFORGE_PREVIEW_CATALOG).toBe("1");
     expect(fourth.env.TRIOFORGE_PREVIEW_DIST).toBe("site/dist-catalog");
     expect(config.webServer.filter((server) => server.env.TRIOFORGE_PREVIEW_CATALOG === "1")).toHaveLength(1);
+  });
+});
+
+describe("the preview of the trio finder (the fifth server of the browser tests)", () => {
+  it("is asked for by TRIOFORGE_PREVIEW_TRIOS=1 and by nothing else", () => {
+    expect(triosPreview({ args: [], env: { TRIOFORGE_PREVIEW_TRIOS: "1" } })).toBe(true);
+    expect(triosPreview({ args: [], env: { TRIOFORGE_PREVIEW_TRIOS: "0" } })).toBe(false);
+    expect(triosPreview({ args: [], env: {} })).toBe(false);
+    expect(triosPreview({ args: ["build/results"], env: {} })).toBe(false);
+  });
+
+  it("takes no results folder (it is always the fixture that pipeline/tests/preview_trios.py makes) and is not another preview as well", () => {
+    expect(() => triosPreview({ args: ["build/results"], env: { TRIOFORGE_PREVIEW_TRIOS: "1" } })).toThrow(/preview_trios/);
+    expect(() => triosPreview({ args: [], env: { TRIOFORGE_PREVIEW_TRIOS: "1", TRIOFORGE_PREVIEW_CATALOG: "1" } })).toThrow(/three previews/);
+    expect(() => triosPreview({ args: [], env: { TRIOFORGE_PREVIEW_TRIOS: "1", TRIOFORGE_PREVIEW_EXALT: "1" } })).toThrow(/three previews/);
+  });
+
+  it("is the fifth server, once, with a folder of its own", () => {
+    const fifth = config.webServer[4];
+    expect(fifth.env.TRIOFORGE_PREVIEW_TRIOS).toBe("1");
+    expect(fifth.env.TRIOFORGE_PREVIEW_DIST).toBe("site/dist-trios");
+    expect(config.webServer.filter((server) => server.env.TRIOFORGE_PREVIEW_TRIOS === "1")).toHaveLength(1);
   });
 });

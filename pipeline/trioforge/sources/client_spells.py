@@ -13,6 +13,8 @@ column     meaning
 30         target type, kept as the client writes it
 36 to 51   the level at which each class gets the spell, in class-id order (WAR CLR PAL RNG SHD DRU
            MNK BRD ROG SHM NEC WIZ MAG ENC BST BER); 255 means the class cannot use it
+137        the expansion the spell comes from: 1 the original game, 2 Rulers of Kunark, 3 and above the
+           expansions after it; 0 names none and -1 is a spell with no expansion of its own
 last       the effect slots: ``slot|spa|base|limit|formula|max``, one group per slot, joined by ``$``
 =========  ===========================================================================================
 
@@ -25,7 +27,7 @@ have the same number of columns.
 :func:`read_beneficial` turns the file into the beneficial spells a character of a given level can
 use, one record per spell::
 
-    {"id", "name", "classes": {code: level}, "target", "duration_ticks", "permanent",
+    {"id", "name", "classes": {code: level}, "expansion", "target", "duration_ticks", "permanent",
      "effects": [{"slot", "spa", "name", "base", "limit", "formula", "max", "value"}],
      "stacking": [{"slot", "spa", "kind", "base", "limit", "max"}]}
 
@@ -33,6 +35,8 @@ use, one record per spell::
   caster's group, such as a bard song), at least one class gets it at or below ``level``, it lasts
   (an instant spell is not a buff), and at least one effect has a stat-type SPA (an effect id, see
   :data:`STAT_SPA`). ``classes`` lists only the classes that get it at or below ``level``.
+* ``expansion`` is column 137, the expansion the spell comes from (:data:`EXPANSION`), a whole number from -1 to 255 as the text gives it. The file says it and decides nothing with it: the rule
+  ``level.spell_expansions`` says which expansions the game has, and :func:`known_at` follows it.
 * ``value`` is the effect's number for a caster of ``level``: the client's formula applied to ``base``
   and clamped to ``max`` (:func:`formula_value`). A formula this module does not know gives ``None``,
   and is counted in ``unknown_formulas``.
@@ -80,6 +84,7 @@ from trioforge.sources import client_tables as tables
 
 __all__ = [
     "CLASS_CODES",
+    "EXPANSION",
     "GENERATOR",
     "LEVELS",
     "LIMIT_SPA",
@@ -101,6 +106,24 @@ LEVELS = (50, 55)
 
 # 0-based columns
 ID, NAME, DURATION_FORMULA, DURATION_CAP, BENEFICIAL, TARGET, FIRST_CLASS_LEVEL = 0, 1, 11, 12, 28, 30, 36
+#: the column that gives the expansion a spell comes from (1 the original game, 2 Rulers of Kunark, 3 and above the expansions after it; 0 names none, -1 is a spell with no expansion of its own), and the largest number the reader takes
+EXPANSION, LARGEST_EXPANSION = 137, 255
+#: spells of known origin, by id, and the expansion the column must give each: Minor Healing (the original game), Aanya's Quickening (Rulers of Kunark) and Circle of Barindu (a later expansion). A file whose
+#: column 137 gives another is a file in which the column is no longer where it was (the client has put columns in the middle of this file before): the readers refuse it, and so make no expansion of garbage.
+EXPANSION_PINS = {200: 1, 1708: 2, 5731: 8}
+WHOLE_FILE_ROWS = 10_000  # (the installed text has 74,033 rows: a text with this many has all of the spells of the pins, and a shorter one is a test's or a cut file, held by :data:`trioforge.sources.client_tables.MINIMUM_ROWS`)
+
+
+def check_expansion_column(source: Path, seen: Mapping[int, str], rows: int) -> None:
+    """Refuse a text whose column 137 is not the expansion: a spell of :data:`EXPANSION_PINS` that is there with another number, and, in a whole file (``rows`` at least :data:`WHOLE_FILE_ROWS`), one that is not there. ``seen`` is the text of the column for each of those spells that the file has."""
+    wrong = sorted(spell for spell, text in seen.items() if text != str(EXPANSION_PINS[spell]))
+    absent = sorted(set(EXPANSION_PINS) - set(seen)) if rows >= WHOLE_FILE_ROWS else []
+    if wrong or absent:
+        raise ValueError(
+            f"{Path(source).name}: column {EXPANSION} is not the expansion of a spell here: "
+            + "; ".join([*(f"spell {spell} reads {seen[spell]!r}, not {EXPANSION_PINS[spell]}" for spell in wrong), *(f"spell {spell} is not in the file" for spell in absent)])
+            + " (has the layout changed?)"
+        )
 MIN_FIELDS = 173  # the effect column is the last one, so the width may grow
 LARGEST_BENEFICIAL_FLAG = 2  # 0 detrimental, 1 beneficial, 2 beneficial for the group only
 LARGEST_CLASS_LEVEL = 255  # 255 means the class cannot use the spell
@@ -331,6 +354,7 @@ def read_beneficial(path: str | os.PathLike[str], level: int) -> dict[str, Any]:
     unknown: Counter[int] = Counter()
     first_line: dict[int, int] = {}
     rows = rows_with_effects = 0
+    pinned: dict[int, str] = {}
     width = None
     for number, text in tables.read_lines(source):
         if not text.strip() or text.startswith("#"):
@@ -346,6 +370,8 @@ def read_beneficial(path: str | os.PathLike[str], level: int) -> dict[str, Any]:
             raise tables.problem(source, number, f"expected {width} columns like the first row, found {len(fields)}")
         tables.remember(source, number, first_line, int(fields[ID]), "spell id")
         rows += 1
+        if int(fields[ID]) in EXPANSION_PINS:
+            pinned[int(fields[ID])] = fields[EXPANSION]
         if "|" in fields[-1]:
             rows_with_effects += 1
         classes = {}
@@ -395,6 +421,7 @@ def read_beneficial(path: str | os.PathLike[str], level: int) -> dict[str, Any]:
                 "id": int(fields[ID]),
                 "name": fields[NAME],
                 "classes": classes,
+                "expansion": tables.whole(source, number, fields[EXPANSION], "expansion", low=-1, high=LARGEST_EXPANSION),
                 "target": tables.whole(source, number, fields[TARGET], "target"),
                 "duration_ticks": ticks,
                 "permanent": permanent,
@@ -403,6 +430,7 @@ def read_beneficial(path: str | os.PathLike[str], level: int) -> dict[str, Any]:
             }
         )
     tables.enough_rows(source, rows)
+    check_expansion_column(source, pinned, rows)
     if rows >= 100 and rows_with_effects == 0:
         raise ValueError(f"{source.name}: no spell row has effect slots in its last column; has the layout changed?")
     spells.sort(key=lambda spell: spell["id"])
@@ -416,20 +444,27 @@ def read_beneficial(path: str | os.PathLike[str], level: int) -> dict[str, Any]:
 # ---- the command line -----------------------------------------------------------------------
 
 
-def known_at(document: Mapping[str, Any], cap: int) -> dict[str, Any]:
-    """The spells of a level's file (:func:`read_beneficial`) that are learned at level ``cap`` or below: each class kept only at a level up to ``cap``, and a spell that no class has left dropped.
+def known_at(document: Mapping[str, Any], cap: int, expansions: Any = None) -> dict[str, Any]:
+    """The spells of a level's file (:func:`read_beneficial`) that a character knows: each class kept only at a level up to ``cap`` (the learn limit), and, when ``expansions`` is given (the rule ``level.spell_expansions`` as
+    :func:`trioforge.rules.spell_expansions` reads it), only at a level below its ``from_level`` or for a spell whose expansion is one the game has; a spell that no class has left is dropped.
 
     The numbers of a spell are those of the file, worked out for a caster of the file's own level (``level`` stays the file's): a character of that level who knows only the spells of an earlier level casts them
-    as a caster of its own. A ``cap`` at or above the level of the file changes nothing. ``ValueError`` for a ``cap`` that is not a whole number of at least 1. The result is a copy.
+    as a caster of its own. ``ValueError`` for a ``cap`` that is not a whole number of at least 1, and, where ``expansions`` asks the expansion of a spell learned at a level that the limit reaches, for a spell whose file
+    has none (a file made before the column: made it again with ``python -m trioforge.sources.client_spells``). The result is a copy.
     """
     if type(cap) is not int or cap < 1:
         raise ValueError(f"the learn limit must be a whole number of at least 1, not {cap!r}")
     result = copy.deepcopy(dict(document))
-    if cap >= document["level"]:
+    asked = expansions is not None and cap >= expansions.from_level  # (a limit below the line asks no spell for its expansion: the files of the frozen world have none)
+    if cap >= document["level"] and not asked:
         return result
     kept = []
     for spell in result["spells"]:
-        classes = {code: learned for code, learned in spell["classes"].items() if learned <= cap}
+        if asked:
+            expansion = spell.get("expansion")
+            if type(expansion) is not int:
+                raise ValueError(f"spell {spell.get('id')!r} of the level-{document['level']} file has no expansion (a whole number), which the rule level.spell_expansions asks for: make the file again (python -m trioforge.sources.client_spells)")
+        classes = {code: learned for code, learned in spell["classes"].items() if learned <= cap and (not asked or expansions.counts(expansion, learned))}
         if classes:
             kept.append({**spell, "classes": classes})
     result["spells"] = kept
@@ -438,7 +473,7 @@ def known_at(document: Mapping[str, Any], cap: int) -> dict[str, Any]:
 
 def known_spells(client_dir: str | os.PathLike[str], rules: Any, level: int | None = None) -> dict[str, Any]:
     """**The one function that gives the spells a character knows**: the client's spell file of ``level`` (None: the level of ``rules``) in ``client_dir`` (``derived/client`` of a tables root), kept to the spells
-    learned at the learn limit of ``rules`` (:func:`trioforge.rules.learn_limit`); the file must hold the level its name says (a ``ValueError`` names the file, the level asked and the level found). Every reader of a per-level spell file in the package reads it through this (the precompute, the service, the bundle writer, Upgrade,
+    learned at the learn limit of ``rules`` (:func:`trioforge.rules.learn_limit`) and of an expansion the game has from the level its rule says (:func:`trioforge.rules.spell_expansions`); the file must hold the level its name says (a ``ValueError`` names the file, the level asked and the level found). Every reader of a per-level spell file in the package reads it through this (the precompute, the service, the bundle writer, Upgrade,
     the checks, the benchmark, the exporters); a test scans the package for any other."""
     from trioforge import rules as rules_module
     from trioforge.data.jsonio import load_strict
@@ -449,7 +484,7 @@ def known_spells(client_dir: str | os.PathLike[str], rules: Any, level: int | No
     found = document.get("level")
     if type(found) is not int or found != level:  # (the name says the level: a file that holds another one, a copy of the level-50 file under the level-55 name, would be read as the level asked for; and a whole number: 55.0 equals 55 and is not a level)
         raise ValueError(f"{path.name}: asked for level {level}, but the file holds level {found!r}")
-    return known_at(document, rules_module.learn_limit(rules, level))
+    return known_at(document, rules_module.learn_limit(rules, level), rules_module.spell_expansions(rules))
 
 
 def generate(client_dir: str | os.PathLike[str], out_dir: str | os.PathLike[str], generated: str) -> list[str]:

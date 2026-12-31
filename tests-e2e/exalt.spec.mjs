@@ -42,7 +42,8 @@ async function openSection(page) {
 
 /** What the plan of a role must be for the kit of a scenario, by the matcher on the data read here. */
 function expectedPlan({ effects, exalt }, shard, table, { race, role, tier }) {
-  const scenario = shard.scenario(race, role, tier, shard.best(race, role, tier));
+  const setup = shard.best(race, role, tier);
+  const scenario = shard.scenario(race, role, tier, setup);
   const kit = scenario.kit.map((item, index) => (item ? { place: PLACES[index], key: item[0] } : null)).filter(Boolean);
   const donors = new Map();
   for (const [key, entry] of Object.entries(effects.items)) {
@@ -58,6 +59,7 @@ function expectedPlan({ effects, exalt }, shard, table, { race, role, tier }) {
     mass: effects.mass,
     classes: exalt.classes,
     tier,
+    setup,
   });
   const byId = new Map(effects.effects.map((row) => [row.id, row]));
   return { plan, rows: plan.rows.map((row) => ({ slot: row.p, host: names.get(row.h), effect: byId.get(row.e).n })), names };

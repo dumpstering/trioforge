@@ -32,7 +32,7 @@ def test_each_page_has_its_scenes_in_a_frame_as_decoration_in_the_order_picked(s
     out, _ = site
     for name, keys in SCENES.items():
         html = page(out, NOT_FOUND if name == "notfound" else PAGES[name])
-        figures = html.find_all("figure", cls="shot")
+        figures = [f for f in html.find_all("figure", cls="shot") if not any(c.startswith("shot-yule-") for c in f.classes)]  # (the festive pictures, where the site has them, are the festive art's: tests/test_site_season_pages.py)
         assert [[c for c in f.classes if c.startswith("shot-")] for f in figures] == [[f"shot-{k}"] for k in keys], name
         for figure, key in zip(figures, keys):
             spans = figure.find_all("span")
@@ -128,13 +128,13 @@ def rule_in_media(css: str, query: str, selector: str) -> str:
 # ---- the menu ----------------------------------------------------------------------------------------------------------------------------------------
 
 
-def test_the_menu_has_trios_about_and_changelog_and_the_pages_left_out_of_it_are_still_there_and_linked(site):  # noqa: F811
+def test_the_menu_has_trios_zones_about_and_changelog_and_the_pages_left_out_of_it_are_still_there_and_linked(site):  # noqa: F811
     """Rules and Sources are not in the menu (the user's choice), but both pages are built and reachable: the footer's "Sources and licences" link carries the CC BY-SA attribution, and the trio pages link into /rules/."""
     out, _ = site
     for name in [*PAGES.values(), NOT_FOUND]:
         html = page(out, name)
         header = html.find("header")
-        assert [(a.get("href"), a.text()) for a in header.find("nav").find_all("a")] == [("/", "Trios"), ("/about/", "About"), ("/changelog/", "Changelog")], name
+        assert [(a.get("href"), a.text()) for a in header.find("nav").find_all("a")] == [("/", "Trios"), ("/zones/", "Zones"), ("/about/", "About"), ("/changelog/", "Changelog")], name
     assert page(out, PAGES["rules"]).find("h1").text() and page(out, PAGES["sources"]).find("h1").text()
     for name in [*PAGES.values(), NOT_FOUND]:
         footer = page(out, name).find("footer")
@@ -182,7 +182,7 @@ def test_the_item_pages_carry_the_icon_of_their_item_or_else_of_their_slot_besid
 def test_the_home_page_has_the_archway_beside_its_words_and_no_plains_and_the_404_page_the_hyena_people_beside_the_village(site):  # noqa: F811
     out, _ = site
     home = page(out, PAGES["home"])
-    keys = [[c[5:] for c in f.classes if c.startswith("shot-")][0] for f in home.find_all("figure", cls="shot")]
+    keys = [[c[5:] for c in f.classes if c.startswith("shot-")][0] for f in home.find_all("figure", cls="shot") if not any(c.startswith("shot-yule-") for c in f.classes)]  # (not the festive pictures, if the site has them)
     assert keys == ["hero-trio"]  # (the plains above the list of the trios and the dragon below it are not on the page: the files stay in the art, and the 404 page and the others have their own)
     main = home.find("main")
     order = [n for n in main.iter() if n.tag in ("figure", "section")]
@@ -190,9 +190,10 @@ def test_the_home_page_has_the_archway_beside_its_words_and_no_plains_and_the_40
     picker = next(n for n in order if n.tag == "section" and n.get("id") == "picker")
     assert order.index(archway) < order.index(picker)
     lost = page(out, NOT_FOUND)
-    assert [[c[5:] for c in f.classes if c.startswith("shot-")][0] for f in lost.find_all("figure", cls="shot")] == ["treetop-village", "hyenamen"]
+    plain = [f for f in lost.find_all("figure", cls="shot") if not any(c.startswith("shot-yule-") for c in f.classes)]
+    assert [[c[5:] for c in f.classes if c.startswith("shot-")][0] for f in plain] == ["treetop-village", "hyenamen"]
     rows = lost.find_all("div", cls="scene-row")
-    assert len(rows) == 1 and len(rows[0].find_all("figure")) == 2
+    assert len(rows) == 1 and len([f for f in rows[0].find_all("figure") if not any(c.startswith("shot-yule-") for c in f.classes)]) == 2
 
 
 def test_the_footer_has_two_small_characters_beside_its_badges_as_decoration_and_the_sources_page_credits_the_art(site):  # noqa: F811
@@ -214,15 +215,44 @@ def c_all(node) -> set[str]:
     return node.classes
 
 
-def test_the_moving_things_of_every_page_are_at_most_three(site):  # noqa: F811
-    from trioforge.site import art as art_module  # noqa: F401
+def moving_spans(html, moving: set[str], *, in_season: bool) -> list[str]:
+    """The art spans of a page that move in one look of it. Out of the weeks (the plain look) the strips of the festival draw nothing; in the weeks they are drawn, and each candle takes the place of the torch it replaces (its
+    brand row has the mark ``has-yule-candle-teal`` for the left torch and ``has-yule-candle-gold`` for the right one, which is the mirrored). The mail moves only while its link is hovered or has the focus."""
+    row = html.find(cls="brand-row")
+    replaced = {"torch": set()}
+    if in_season:
+        if "has-yule-candle-teal" in row.classes:
+            replaced["torch"].add(False)
+        if "has-yule-candle-gold" in row.classes:
+            replaced["torch"].add(True)
+    found = []
+    for node in html.find("body").iter():
+        if node.tag != "span" or "art" not in node.classes:
+            continue
+        for key in (c[4:] for c in node.classes if c.startswith("art-")):
+            if key not in moving - {"mail"} or (key.startswith("yule-") and not in_season):
+                continue
+            if key == "torch" and ("art-mirror" in node.classes) in replaced["torch"]:
+                continue
+            found.append(key)
+    return found
 
+
+def test_the_moving_things_of_every_page_are_at_most_three_out_of_the_weeks_and_at_most_four_in_them_five_on_the_home_page(site):  # noqa: F811
+    """DECISIONS 2026-10-19: at most three things move on a page. The festival's strips are counted too (the candles in place of the two torches they replace, the string of lights as one, the title banner's lights as one),
+    and the limit of the weeks, set by the decision of 2026-12-14, is four things, and five on the home page (not counting an effect that the visitor turned on, which is no span of the page)."""
     out, _ = site
     manifest = __import__("json").loads((STATIC / "art" / "manifest.json").read_text(encoding="utf-8"))["assets"]
-    moving = {key for key, entry in manifest.items() if entry["kind"] == "strip" and len(entry["frames"]) > 1}
-    for name in [*PAGES.values(), NOT_FOUND, "item/w90001/index.html"]:  # (an item page of the fixture: the page must be there, or the test reads nothing of it)
-        path = out / name
-        assert path.is_file(), f"{name} is not in the build: the test would read nothing of it"
-        html = parse(path.read_text(encoding="utf-8"))
-        counted = [n for n in html.find("body").iter() if n.tag == "span" and "art" in n.classes and any(c[4:] in moving - {"mail"} for c in n.classes if c.startswith("art-"))]  # (the mail moves only while its link is hovered or has the focus)
-        assert len(counted) <= 3, (name, len(counted))
+    moving = {key for key, entry in manifest.items() if entry["kind"] == "strip" and len(entry["frames"]) > 1 and entry.get("animate", True)}
+    assert {"yule-candle-teal", "yule-candle-gold", "yule-lights-flames", "yule-banner-lights"} <= moving and "yule-wolf" not in moving, "the festival's strips are counted, and the wolf does not move"
+    assert "yule-mistletoe" not in moving and manifest["yule-mistletoe"]["animate"] is False, "the mistletoe's two mouths are two states of one piece, which a hover slides to: it is no moving thing"
+    pages = {**{name: path for name, path in PAGES.items()}, "notfound": NOT_FOUND, "item": "item/w90001/index.html"}  # (an item page of the fixture: the page must be there, or the test reads nothing of it)
+    for name, path in pages.items():
+        assert (out / path).is_file(), f"{path} is not in the build: the test would read nothing of it"
+        html = parse((out / path).read_text(encoding="utf-8"))
+        plain = moving_spans(html, moving, in_season=False)
+        weeks = moving_spans(html, moving, in_season=True)
+        assert len(plain) <= 3, (name, plain)
+        assert len(weeks) <= (5 if name == "home" else 4), (name, weeks)
+        assert {"yule-candle-teal", "yule-candle-gold", "yule-lights-flames"} <= set(weeks), (name, weeks)  # (the test sees the festive strips: with none of them it would count nothing)
+        assert "torch" not in weeks, (name, weeks)  # (the two candles are where the two torches were)

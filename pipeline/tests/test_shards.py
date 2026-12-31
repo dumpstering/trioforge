@@ -1,12 +1,13 @@
 """The CI job of the Python tests is a matrix of shards over the test files (Part Q, Q2).
 
 The job ran the whole suite in one go, and with the tests that need Node (which CI skipped until Part L) it could not finish in the 30 minutes that the hardening test allows. The suite is now cut by test FILE
-(``shards.py``: a file is in exactly one shard, a few heavy ones are placed by hand and the rest by a hash of the name), the job runs one shard in each cell of a matrix (``python -m pytest --shard I/N``), and
+(``shards.py``: a file is in exactly one shard, a few heavy ones are placed by hand and the rest by a hash of the name), the job runs one shard in each cell of a matrix (``python -m pytest pipeline/tests --shard I/N``), and
 these tests hold the cut: the shards together cover every test file exactly once, none is empty, the option keeps exactly the files of its shard, and the workflow's matrix is the one the code has.
 """
 
 from __future__ import annotations
 
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -95,6 +96,16 @@ def test_a_shard_that_is_not_i_over_n_is_a_usage_error_and_runs_nothing():
     assert done.returncode == 4 and "--shard" in done.stderr
 
 
+def test_the_command_the_workflow_runs_is_one_that_pytest_accepts():
+    """The option is added by pipeline/tests/conftest.py, and pytest reads the conftest.py of a folder before it reads the command line only when the command names a path in that folder (the ``testpaths``
+    of pyproject.toml are looked at later): ``python -m pytest --shard 1/5`` is 'unrecognized arguments: --shard', which failed every cell of the matrix. The workflow's own command, with one cell's shard and
+    ``--collect-only --ignore-glob=*`` (which reads the arguments and collects nothing: ``--help`` would answer before it looks at them), must be accepted (exit code 5: no tests collected). This holds that pytest takes the arguments here, and no more: the two tests that pin the text of the line hold the rest."""
+    step = next(step for step in workflow()["jobs"]["python"]["steps"] if "pytest" in str(step.get("run", "")))
+    words = [sys.executable if word == "python" else f"1/{shards.SHARDS}" if word == "$SHARD" else word for word in shlex.split(step["run"])]
+    done = subprocess.run([*words, "--collect-only", "--ignore-glob=*", "-p", "no:cacheprovider"], cwd=ROOT, capture_output=True, text=True, timeout=120, check=False)
+    assert done.returncode in (0, 5), done.stdout + done.stderr
+
+
 # ---- the workflow runs the shards --------------------------------------------------------------------------------------------------------------------------
 
 
@@ -109,7 +120,7 @@ def test_the_python_job_is_a_matrix_of_exactly_the_shards_the_code_has_and_runs_
     assert job["strategy"].get("fail-fast") is False, "one shard that fails does not cancel the others: a run shows every failure"
     steps = [step for step in job["steps"] if isinstance(step, dict)]
     run = next(step for step in steps if "pytest" in str(step.get("run", "")))
-    assert run["run"] == 'python -m pytest --shard "$SHARD"'
+    assert run["run"] == 'python -m pytest pipeline/tests --shard "$SHARD"'
     assert run["env"]["SHARD"] == "${{ matrix.shard }}", "the cell's shard reaches the command through the environment (a run script has no expression: the hardening test)"
     assert run["env"]["TRIOFORGE_REQUIRE_NODE"] == "1", "each shard needs Node set up the same, and requires it"
     assert job["timeout-minutes"] <= 30

@@ -299,7 +299,7 @@ def test_the_stylesheet_has_no_long_rule_for_a_picture_of_the_sheet():
     assert css.count("background-image:var(--art-icons)") == 1
     for name in cells:
         assert f".art-{name}{{background" not in css, name  # (the position is all that a cell sets)
-    assert len(css) < 17398  # (art.css was 17.4 KB with fifteen long rules; fifty-six cells with a short one each are less)
+    assert len(css.split(":root[data-season=")[0]) < 17398  # (art.css was 17.4 KB with fifteen long rules; fifty-six cells with a short one each are less; the festive art's rules, if the site has any, are at the end and are not the sheet's)
 
 
 #: the thirteen pictures the maintainer drew for the held things, then the pouch, in the order they were added to the sheet: after the 55 that were there, so that no cell moved

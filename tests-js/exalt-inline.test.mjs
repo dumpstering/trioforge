@@ -220,8 +220,12 @@ describe("the lines under the places of Wear this", () => {
 
   it("are put after the name of the item in its cell, before the stats, and are made with the DOM (a name is text, never markup)", async () => {
     await shown();
-    const cell = ROW("RANGE").cells[1];
-    expect(lineText(cell.querySelector(".exalt-hint"))).toContain("Earthquake (proc, +4) from Short Bow of the Fallen");
+    const range = ROW("RANGE").cells[1]; // (the item called <b>x</b>: a name, and no proc goes on an item of the range place, which swings nothing)
+    expect(range.textContent).toContain("<b>x</b>");
+    expect(range.querySelector("b")).toBeNull();
+    expect(range.querySelector(".exalt-hint")).toBeNull();
+    const cell = ROW("BACK").cells[1];
+    expect(lineText(cell.querySelector(".exalt-hint"))).toContain("Superior Healing (click, +2) from Mossgrey Wrap");
     expect(cell.querySelector("b")).toBeNull();
     const position = (node) => [...cell.querySelectorAll("*")].indexOf(node);
     expect(position(cell.querySelector(".exalt-hints"))).toBeLessThan(position(cell.querySelector('[data-f="more"]')));
@@ -279,7 +283,7 @@ describe("the lines follow the kit that is drawn", () => {
     ]),
   );
   const infos = (key) => (records.has(key) ? itemInfo(records.get(key), ITEMS.defaults) : (donors.get(key) ?? null));
-  const matched = (role, kit, tier) => planKit({ options: EXALT.roles[role], kit, items: infos, effects: new Map(EFFECTS.effects.map((row) => [row.id, row])), mass: EFFECTS.mass, classes: EXALT.classes, tier });
+  const matched = (role, kit, tier, setup) => planKit({ options: EXALT.roles[role], kit, items: infos, effects: new Map(EFFECTS.effects.map((row) => [row.id, row])), mass: EFFECTS.mass, classes: EXALT.classes, tier, setup });
 
   it("change with the role: the plan of the other role, from the file", async () => {
     await shown();
@@ -300,7 +304,7 @@ describe("the lines follow the kit that is drawn", () => {
     const shard = read(resolve(CONTRACT, "data/strict-own.json"));
     const row = shard.rows.find((r) => r[0] === "OGR" && r[1] === "tank" && r[2] === 10 && r[3] === app.shown.scenario.setup);
     const kit = shard.kits[row[4]].map((index, place) => (index < 0 ? null : { place: PLACES[place], key: shard.items[index][0] })).filter(Boolean);
-    const want = matched("tank", kit, 10).rows.filter((r) => r.d !== r.h);
+    const want = matched("tank", kit, 10, app.shown.scenario.setup).rows.filter((r) => r.d !== r.h);
     expect(want.length).toBeGreaterThan(0);
     expect(allHints().map((node) => node.querySelector(".exalt-eff button").textContent).sort()).toEqual(want.map((r) => effectName.get(r.e)).sort());
     for (const r of want) expect(hints(r.p).some((text) => text.includes(effectName.get(r.e)))).toBe(true);
@@ -366,7 +370,7 @@ describe("the lines follow the kit that is drawn", () => {
     const shard = read(resolve(CONTRACT, "data/strict-own.json"));
     const row = shard.rows.find((r) => r[0] === "TRL" && r[1] === "tank" && r[2] === 4 && r[3] === made.app.shown.scenario.setup);
     const kit = shard.kits[row[4]].map((index, place) => (index < 0 ? null : { place: PLACES[place], key: shard.items[index][0] })).filter(Boolean);
-    const want = matched("tank", kit, 4).rows.filter((r) => r.d !== r.h);
+    const want = matched("tank", kit, 4, made.app.shown.scenario.setup).rows.filter((r) => r.d !== r.h);
     await waitFor(() => (runIdle(), expect(allHints()).toHaveLength(want.length)));
   });
 });
@@ -430,8 +434,7 @@ describe("the donor items to farm", () => {
       "Pauldrons of the Vanguard: Drop, no level needed",
       "Choker of Seven Pebbles: Quest or crafted, needs +3",
       "Breastplate of Warding: Drop, no level needed",
-      "Short Bow of the Fallen: Drop, no level needed",
-    ]);
+    ]); // (the Short Bow of the Fallen was a donor for a proc that went on the item of the range place: nothing swings there, so that proc has no host and the bow no line)
     const heading = $("#exalt-donors-h");
     expect(heading.textContent).toBe("Donor items to farm");
     expect($("#exalt-plan").firstElementChild.id).toBe("exalt-donors-h"); // (at the top of the plan)
@@ -731,7 +734,7 @@ describe("the link of a line when the section shows another kit", () => {
     const hosts = [...new Set(EXALT.roles.tank.plan.map((row) => row.h))];
     const kit = Array.from({ length: 22 }, () => null);
     hosts.forEach((key, index) => (kit[index] = { key, name: `Mine ${index}`, tier: 4 }));
-    app.setEquipKit({ kit, record: (key) => records.get(key) ?? null, defaults: ITEMS.defaults });
+    app.setEquipKit({ kit, record: (key) => records.get(key) ?? null, defaults: ITEMS.defaults, setup: app.displayed.setup });
     await waitFor(() => expect($(".exalt-source").hidden).toBe(false));
     $('input[name="exalt-source"][value="equip"]').click();
     await waitFor(() => expect($("#exalt-plan-lead").textContent).toContain("Equip now"));
@@ -758,7 +761,7 @@ describe("the donor list when the item table could not be had", () => {
     await waitFor(() => expect($("#exalt-plan-lead").textContent).toContain("Couldn't load the item list"));
     const donors = [...document.querySelectorAll("#exalt-donors li")].map((li) => li.textContent);
     expect(donors.some((text) => text.startsWith("w90033"))).toBe(true); // (the plan on show needs it, and the default kit does not have it)
-    expect(donors).toHaveLength(7);
+    expect(donors).toHaveLength(6);
   });
 });
 
@@ -777,9 +780,9 @@ describe("the lines and the plan for the kit in the table when nothing works the
     ]),
   );
   const infos = (key) => (records.has(key) ? itemInfo(records.get(key), ITEMS.defaults) : (donors.get(key) ?? null));
-  const matched = (role, kit, tier) => planKit({ options: EXALT.roles[role], kit, items: infos, effects: new Map(EFFECTS.effects.map((row) => [row.id, row])), mass: EFFECTS.mass, classes: EXALT.classes, tier });
+  const matched = (role, kit, tier, setup) => planKit({ options: EXALT.roles[role], kit, items: infos, effects: new Map(EFFECTS.effects.map((row) => [row.id, row])), mass: EFFECTS.mass, classes: EXALT.classes, tier, setup });
   /** The matcher's rows for a kit that an item has to be put on (the rows of the plan that are not on the item already), made here from the data and not by the page. */
-  const rowsFor = (role, kit, tier) => matched(role, kit, tier).rows.filter((row) => row.d !== row.h);
+  const rowsFor = (role, kit, tier, setup) => matched(role, kit, tier, setup).rows.filter((row) => row.d !== row.h);
   /** The kit of a view of a shard of the page's own data (the one the page draws for the settings that no shard answers), in the shape the matcher takes. */
   const shardKit = (file, race, role, tier, setup) => {
     const shard = read(resolve(CONTRACT, `data/${file}.json`));
@@ -845,13 +848,13 @@ describe("the lines and the plan for the kit in the table when nothing works the
     sayNo(t.engine);
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await waitFor(() => (runIdle(), expect($("#exalt-plan-table")).not.toBeNull()));
-    expectHints(rowsFor("tank", standIn(t), 4));
+    expectHints(rowsFor("tank", standIn(t), 4, t.app.shown.scenario.setup));
     const lead = $("#exalt-plan-lead").textContent;
     expect(lead).not.toContain("Waiting");
     expect(lead).toContain("matched in your browser");
     expect(lead).toContain(NOT_FOR_SETTINGS);
     const planned = [...document.querySelectorAll("#exalt-plan-table tbody tr")].map((tr) => tr.cells[1].querySelector(".exalt-name").textContent);
-    expect(planned.sort()).toEqual(matched("tank", standIn(t), 4).rows.map((row) => effectName.get(row.e)).sort());
+    expect(planned.sort()).toEqual(matched("tank", standIn(t), 4, t.app.shown.scenario.setup).rows.map((row) => effectName.get(row.e)).sort());
   });
 
   it("after Stop: the same", async () => {
@@ -860,7 +863,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     stop.click();
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await idleHints();
-    expectHints(rowsFor("tank", standIn(t), 4));
+    expectHints(rowsFor("tank", standIn(t), 4, t.app.shown.scenario.setup));
     expect($("#solve .solve-text").textContent).toContain("Stopped");
   });
 
@@ -874,7 +877,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     t.engine.runs[0].fail(Object.assign(new Error(message), { code }));
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await idleHints();
-    expectHints(rowsFor("tank", standIn(t), 4));
+    expectHints(rowsFor("tank", standIn(t), 4, t.app.shown.scenario.setup));
     expect($("#solve .solve-text").textContent).toMatch(/Couldn't work out the kit/);
   });
 
@@ -883,7 +886,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     t.engine.runs[0].finish({ ...answer(), kit: null, status: "infeasible" });
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await idleHints();
-    expectHints(rowsFor("tank", standIn(t), 4));
+    expectHints(rowsFor("tank", standIn(t), 4, t.app.shown.scenario.setup));
     expect($("#solve .solve-text").textContent).toContain("The optimizer found no kit");
   });
 
@@ -899,7 +902,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     t.engine.runs[1].finish(answer());
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await idleHints();
-    expectHints(rowsFor("tank", identKit(AC2.kit), 4)); // (the kit the optimizer drew, not the stand-in)
+    expectHints(rowsFor("tank", identKit(AC2.kit), 4, t.app.shown.scenario.setup)); // (the kit the optimizer drew, not the stand-in)
   });
 
   it("is hidden again when the visitor loads the optimizer after a no, and comes back for the kit the optimizer drew", async () => {
@@ -920,7 +923,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     t.engine.runs[1].finish(answer());
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await idleHints();
-    expectHints(rowsFor("tank", identKit(AC2.kit), 4));
+    expectHints(rowsFor("tank", identKit(AC2.kit), 4, t.app.shown.scenario.setup));
   });
 
   it("stays hidden while the optimizer works, and while the question is open", async () => {
@@ -949,13 +952,13 @@ describe("the lines and the plan for the kit in the table when nothing works the
     sayNo(t.engine);
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await idleHints();
-    expectHints(rowsFor("tank", standIn(t), 4));
+    expectHints(rowsFor("tank", standIn(t), 4, t.app.shown.scenario.setup));
     change("#sw-tier", "10");
     await waitFor(() => expect(t.app.exaltShown.tier).toBe(10));
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false)); // (the request the new tier makes is refused at once, as the real client refuses it)
     await idleHints();
     expect(t.app.shown.state.buffs).toBe("own+haste"); // (the setting is still on)
-    expectHints(rowsFor("tank", shardKit("strict-own", "OGR", "tank", 10, t.app.shown.scenario.setup), 10));
+    expectHints(rowsFor("tank", shardKit("strict-own", "OGR", "tank", 10, t.app.shown.scenario.setup), 10, t.app.shown.scenario.setup));
   });
 
   it("after Resists first and a no to the question (the visitor's report): the lines are for the kit in the table, and Reset priorities puts back those of the page's own kit", async () => {
@@ -972,7 +975,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await idleHints();
     expect(t.app.shown.state.priorities).not.toBe(t.app.ownP); // (the steps are still chosen)
-    expectHints(rowsFor("tank", standIn(t), 4));
+    expectHints(rowsFor("tank", standIn(t), 4, t.app.shown.scenario.setup));
     $("#prio-reset").click();
     await waitFor(() => expect(t.app.exaltShown.standIn).toBe(false));
     await idleHints();
@@ -1018,7 +1021,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await idleHints();
     expect(t.app.shown.scenario.setup).toBe("2h");
-    expectHints(rowsFor("tank", shardKit("strict-own", "OGR", "tank", 4, "2h"), 4));
+    expectHints(rowsFor("tank", shardKit("strict-own", "OGR", "tank", 4, "2h"), 4, "2h"));
     expect(status()).toContain("A two-hander fills the main hand"); // (still said)
     expect(t.engine.runs).toHaveLength(0); // (nothing was asked of the optimizer)
   });
@@ -1044,7 +1047,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     sayNo(t.engine);
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await waitFor(() => (runIdle(), expect($("#exalt-plan-table")).not.toBeNull()));
-    expectHints(rowsFor("tank", standIn(t), 4));
+    expectHints(rowsFor("tank", standIn(t), 4, t.app.shown.scenario.setup));
     $("#solve button").click(); // Load the optimizer: the question is open again
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(true));
     await waitFor(() => expect($("#exalt-plan-lead").textContent).toBe(NO_PLAN_YET));
@@ -1056,7 +1059,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     resolveAsk(false); // no again
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await waitFor(() => (runIdle(), expect($("#exalt-plan-table")).not.toBeNull()));
-    expectHints(rowsFor("tank", standIn(t), 4));
+    expectHints(rowsFor("tank", standIn(t), 4, t.app.shown.scenario.setup));
     expect($("#exalt-plan-lead").textContent).toContain(NOT_FOR_SETTINGS);
     expect($("#solve .solve-text").textContent).toContain("The optimizer was not loaded"); // (and the line of a no is back, with its button)
     expect([...document.querySelectorAll("#solve button")].map((button) => button.textContent)).toEqual(["Load the optimizer"]);
@@ -1071,7 +1074,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     t.engine.runs[1].finish(answer());
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await idleHints();
-    expectHints(rowsFor("tank", identKit(AC2.kit), 4));
+    expectHints(rowsFor("tank", identKit(AC2.kit), 4, t.app.shown.scenario.setup));
   });
 
   /** The page after a no, with the question asked again and not yet answered: `resolve(answer)` answers it. */
@@ -1110,7 +1113,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     await waitFor(() => expect($("#solve h3")?.textContent).toBe("Solved for your settings"));
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await idleHints();
-    expectHints(rowsFor("tank", identKit(AC2.kit), 10));
+    expectHints(rowsFor("tank", identKit(AC2.kit), 10, t.app.shown.scenario.setup));
   });
 
   it("a change of view while the question is asked again: a no shows the lines of the view that is shown, and says it once, naming that view", async () => {
@@ -1123,7 +1126,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     door.resolve(false); // no
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await idleHints();
-    expectHints(rowsFor("tank", shardKit("strict-own", "OGR", "tank", 10, t.app.shown.scenario.setup), 10));
+    expectHints(rowsFor("tank", shardKit("strict-own", "OGR", "tank", 10, t.app.shown.scenario.setup), 10, t.app.shown.scenario.setup));
     expect($("#solve .solve-text").textContent).toContain("The optimizer was not loaded");
     expect([...document.querySelectorAll("#solve button")].map((button) => button.textContent)).toEqual(["Load the optimizer"]);
     expect(aloud).toHaveLength(1);
@@ -1141,7 +1144,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     await waitFor(() => expect($("#status").textContent).toContain("precomputed answer")); // (the status line says the table is the precomputed one)
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await idleHints();
-    expectHints(rowsFor("tank", standIn(t), 4));
+    expectHints(rowsFor("tank", standIn(t), 4, t.app.shown.scenario.setup));
     $("#assume-weights").open = true; // a later use of the control asks for the chunk again, and it comes
     $("#assume-weights").dispatchEvent(new Event("toggle"));
     await requests(t, 1);
@@ -1151,7 +1154,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     t.engine.runs[0].finish(answer());
     await waitFor(() => expect(t.app.exaltShown.pending).toBe(false));
     await idleHints();
-    expectHints(rowsFor("tank", identKit(AC2.kit), 4));
+    expectHints(rowsFor("tank", identKit(AC2.kit), 4, t.app.shown.scenario.setup));
   });
 
   it("a view drawn while the chunk of the weights is on its way waits for it, whatever the last view ended in", async () => {
@@ -1195,7 +1198,7 @@ describe("the lines and the plan for the kit in the table when nothing works the
     expect(aloud[0]).toContain("The optimizer was not loaded");
     expect(aloud.concat(solveTexts).filter((text) => text.includes("Working out"))).toEqual([]);
     await idleHints();
-    expectHints(rowsFor("tank", shardKit("strict-own", "OGR", "tank", 10, t.app.shown.scenario.setup), 10));
+    expectHints(rowsFor("tank", shardKit("strict-own", "OGR", "tank", 10, t.app.shown.scenario.setup), 10, t.app.shown.scenario.setup));
   });
 
   it("says something true while the plan for the kit in the table is being matched: not that the kit is waited for", async () => {

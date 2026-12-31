@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The section "Get these first" of the trio page (trio.js and static/ui/common-items.js), run in jsdom against the baked page of the contract fixture (fixtures/site/contract/): a closed
+// The section "Shared by the builds" of the trio page (trio.js and static/ui/common-items.js), run in jsdom against the baked page of the contract fixture (fixtures/site/contract/): a closed
 // details with a static summary and an empty container. Nothing is fetched for it before it is asked for: opening it loads the shard of the default view (the baked answer has none), and
 // any change of view that loads a shard draws it, closed or open; it is drawn again whenever the shard, the race or the tier changes. The shards the tests need to say something
 // specific are made by hand (tests-js/common-items.mjs); the fixture's own are read the plain way to say what the page must show for them.
@@ -20,7 +20,7 @@ const PAGE = text("trio-main.html");
 
 const $ = (selector) => document.querySelector(selector);
 const SUMMARY = () => $("#common > summary").textContent;
-const STATIC_SUMMARY = "Get these first";
+const STATIC_SUMMARY = "Shared by the builds";
 const headings = () => [...document.querySelectorAll("#common-body h3")].map((h) => h.textContent);
 const rows = (group) => [...document.querySelectorAll(`#common-body ul[data-group="${group}"] > li`)];
 const names = (group) => rows(group).map((li) => li.querySelector("a, .common-name").textContent);
@@ -106,7 +106,7 @@ describe("the baked page", () => {
 
 // ---- what it says, for the shards of the fixture ------------------------------------------------------------------------------------
 
-/** What the page must show for a fixture shard, read the plain way: the best setup of each role, the items by role, in order of first place then name. */
+/** What the page must show for a fixture shard, read the plain way: the best setup of each role, the items by role, in order of the place most builds use, then name. */
 function expected(name, race, tier) {
   const file = dataFile(name);
   const best = new Map();
@@ -120,12 +120,13 @@ function expected(name, race, tier) {
   for (const [role, row] of best) {
     file.kits[row[4]].forEach((index, place) => {
       if (index < 0) return;
-      const entry = wearers.get(index) ?? { name: file.items[index][1], key: file.items[index][0], place, roles: new Set() };
-      entry.place = Math.min(entry.place, place);
+      const entry = wearers.get(index) ?? { name: file.items[index][1], key: file.items[index][0], places: new Map(), roles: new Set() };
+      if (!entry.roles.has(role)) entry.places.set(place, (entry.places.get(place) ?? 0) + 1); // (the first place a build puts it in, counted once for the build)
       entry.roles.add(role);
       wearers.set(index, entry);
     });
   }
+  for (const entry of wearers.values()) entry.place = [...entry.places].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0]; // (the place most of the builds use; the earlier of two used as often)
   const sorted = (list) => list.sort((a, b) => a.place - b.place || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const every = [...wearers.values()].filter((e) => e.roles.size === roles.length);
   const most = [...wearers.values()].filter((e) => e.roles.size < roles.length && e.roles.size * 2 > roles.length);
@@ -146,10 +147,10 @@ describe("the section drawn from the shard of the fixture", () => {
     const want = wanted("strict-own", "OGR", 4);
     expect(want.every.length).toBeGreaterThan(0);
     expect(want.most).toEqual([]); // (the fixture trio has two builds, the Tank and Melee damage: an item is worn by both or by one, and "most" needs more than half and not all; the hand-made shards below have three roles)
-    expect(SUMMARY()).toBe(`Get these first: ${want.every.length} items every role wears`);
+    expect(SUMMARY()).toBe(`Shared by the builds: ${want.every.length} items every build wears`);
     expect(names("every")).toEqual(want.every);
     expect(names("most")).toEqual(want.most);
-    expect(headings()).toEqual(["Every role"]);
+    expect(headings()).toEqual(["Every build"]);
     expect($("#common").hidden).toBe(false);
     expect($("#common").open).toBe(true); // (the visitor's own opening is left as it is)
   });
@@ -161,10 +162,10 @@ describe("the section drawn from the shard of the fixture", () => {
     for (const heading of body.querySelectorAll("h3")) {
       const list = heading.nextElementSibling;
       expect(list.tagName).toBe("UL");
-      expect(list.getAttribute("data-group")).toBe(heading.textContent === "Every role" ? "every" : "most");
+      expect(list.getAttribute("data-group")).toBe(heading.textContent === "Every build" ? "every" : "most");
     }
     expect(body.querySelector("p").textContent).toBe(
-      "The items each role's best kit has in common at this race and tier. Exalt advice differs by role: see Wear this. Each role uses its own best weapon setup.",
+      "The items the best kit of each build has in common at this race and tier: a list of what the builds share, not an order to get them in. Exalt advice differs by build: see Wear this. Each build uses its own best weapon setup.",
     );
   });
 
@@ -180,7 +181,7 @@ describe("the section drawn from the shard of the fixture", () => {
     const elf = wanted("strict-own", "ELF", 10);
     expect(names("every")).toEqual(elf.every);
     expect(names("most")).toEqual(elf.most);
-    expect(SUMMARY()).toBe(`Get these first: ${elf.every.length} items every role wears`);
+    expect(SUMMARY()).toBe(`Shared by the builds: ${elf.every.length} items every build wears`);
     expect(calls).toEqual(["/data/pal-mnk-ber/strict-own.json"]);
   });
 
@@ -195,7 +196,7 @@ describe("the section drawn from the shard of the fixture", () => {
     expect(names("every")).toEqual(["veil", "stud"]);
     expect(names("every")).not.toEqual(before);
     expect(names("most")).toEqual([]);
-    expect(SUMMARY()).toBe("Get these first: 2 items every role wears");
+    expect(SUMMARY()).toBe("Shared by the builds: 2 items every build wears");
   });
 
   it("is drawn through the path of Wear this when the address asks for another view, closed, and opening it fetches nothing more", async () => {
@@ -205,7 +206,7 @@ describe("the section drawn from the shard of the fixture", () => {
     const want = wanted("strict-own", "TRL", 10);
     expect(names("every")).toEqual(want.every);
     expect($("#common").open).toBe(false);
-    expect(SUMMARY()).toContain("every role wears");
+    expect(SUMMARY()).toContain("every build wears");
     await settle(app);
     expect(calls).toEqual(["/data/pal-mnk-ber/strict-own.json"]);
     expect(names("every")).toEqual(want.every);
@@ -218,7 +219,7 @@ describe("the section drawn from the shard of the fixture", () => {
     const at10 = wanted("strict-own", "OGR", 10);
     expect($("#common").open).toBe(false);
     expect(names("every")).toEqual(at10.every);
-    expect(SUMMARY()).toBe(`Get these first: ${at10.every.length} items every role wears`);
+    expect(SUMMARY()).toBe(`Shared by the builds: ${at10.every.length} items every build wears`);
     const list = document.querySelector("#common-body ul");
     await settle(app);
     expect(document.querySelector("#common-body ul")).toBe(list); // (opening it draws nothing again)
@@ -258,7 +259,7 @@ describe("the shard of the baked view arriving late", () => {
     await new Promise((go) => setTimeout(go, 0));
     await app.whenIdle();
     expect(names("every")).toEqual(["veil", "stud"]); // (the late shard is of a view that is not shown)
-    expect(SUMMARY()).toBe("Get these first: 2 items every role wears");
+    expect(SUMMARY()).toBe("Shared by the builds: 2 items every build wears");
   });
 });
 
@@ -266,26 +267,26 @@ describe("the shard of the baked view arriving late", () => {
 
 describe("the words of the summary and the rows", () => {
   it("leaves out a half that is zero, and says item for one", async () => {
-    // every role wears two items, and two of three wear a third: both halves
+    // every build wears two items, and two of three wear a third: both halves
     const both = doc({ 4: { balanced: { 0: "helm", 1: "cap", 2: "stud" }, tank: { 0: "helm", 1: "cap", 2: "stud" }, melee: { 0: "helm", 1: "cap", 2: "hood" } } });
     let made = mount({ custom: { "strict-own": both } });
     await settle(made.app);
-    expect(SUMMARY()).toBe("Get these first: 2 items every role wears, 1 most roles wear");
+    expect(SUMMARY()).toBe("Shared by the builds: 2 items every build wears, 1 most builds wear");
     // only the first half
     made = mount({ custom: { "strict-own": doc({ 4: trio({ 1: "veil", 2: "stud" }) }) } });
     await settle(made.app);
-    expect(SUMMARY()).toBe("Get these first: 2 items every role wears");
+    expect(SUMMARY()).toBe("Shared by the builds: 2 items every build wears");
     // only the second
     const second = doc({ 4: { balanced: { 0: "helm", 1: "cap" }, tank: { 0: "helm", 1: "cap" }, melee: { 0: "hood", 1: "veil" } } });
     made = mount({ custom: { "strict-own": second } });
     await settle(made.app);
-    expect(SUMMARY()).toBe("Get these first: 2 items most roles wear");
-    expect(headings()).toEqual(["Most roles"]); // (a group with nothing in it has no heading and no list)
+    expect(SUMMARY()).toBe("Shared by the builds: 2 items most builds wear");
+    expect(headings()).toEqual(["Most builds"]); // (a group with nothing in it has no heading and no list)
     expect(document.querySelectorAll("#common-body ul")).toHaveLength(1);
     // one item
     made = mount({ custom: { "strict-own": doc({ 4: trio({ 1: "veil" }) }) } });
     await settle(made.app);
-    expect(SUMMARY()).toBe("Get these first: 1 item every role wears");
+    expect(SUMMARY()).toBe("Shared by the builds: 1 item every build wears");
   });
 
   it("is hidden when nothing is in common, and when the trio has fewer than two roles", async () => {
@@ -363,7 +364,7 @@ describe("the words of the summary and the rows", () => {
     };
     const { app } = mount({ custom: { "strict-own": doc(kits, { stud: "Stud of Bashing", band: "Plain Band", helm: "Helm" }) } });
     await settle(app);
-    expect(SUMMARY()).toBe("Get these first: 3 items every role wears");
+    expect(SUMMARY()).toBe("Shared by the builds: 3 items every build wears");
     const byName = Object.fromEntries(rows("every").map((li) => [li.querySelector("a, .common-name").textContent, li]));
     expect(byName["Stud of Bashing"].querySelector(".common-n").textContent).toBe("2x");
     expect(byName["Plain Band"].querySelector(".common-n")).toBeNull();
@@ -457,7 +458,7 @@ describe("the section and the switches", () => {
     await app.whenIdle();
     expect(names("every")).toEqual(["stud"]);
     expect(document.querySelector("#common-body ul")).not.toBe(list);
-    expect(SUMMARY()).toBe("Get these first: 1 item every role wears");
+    expect(SUMMARY()).toBe("Shared by the builds: 1 item every build wears");
   });
 
   it("is emptied while another shard is loading, so that a list of the old one is never shown, and drawn from the new one when it comes", async () => {
@@ -477,7 +478,7 @@ describe("the section and the switches", () => {
     release();
     await app.whenIdle();
     expect(names("every")).toEqual(["veil"]);
-    expect(SUMMARY()).toBe("Get these first: 1 item every role wears");
+    expect(SUMMARY()).toBe("Shared by the builds: 1 item every build wears");
   });
 
   it("does not empty a section that is hidden, nor show it, while another shard is loading", async () => {
@@ -663,7 +664,7 @@ describe("the load that opening the section starts", () => {
     expect(calls).toEqual(["/data/pal-mnk-ber/strict-own.json"]);
     expect($("#common").open).toBe(true);
     expect(rows("every").length).toBeGreaterThan(0);
-    expect(SUMMARY()).toContain("every role wears");
+    expect(SUMMARY()).toContain("every build wears");
   });
 
   it("a late failure of it does not close a section that has been drawn from another shard since", async () => {
@@ -681,6 +682,6 @@ describe("the load that opening the section starts", () => {
     await tick();
     expect($("#common").open, "the good section was not shut").toBe(true);
     expect(names("every")).toEqual(["veil", "stud"]);
-    expect(SUMMARY()).toBe("Get these first: 2 items every role wears");
+    expect(SUMMARY()).toBe("Shared by the builds: 2 items every build wears");
   });
 });

@@ -32,8 +32,14 @@ Manifest, one entry for each asset (its key is the name of its file and of its c
       "trim": [1, 1, 1, 0],                    still and tile only: columns and rows to cut off the edges, [left, top, right, bottom], before any crop
       "grid": [4, 4],                          strip only: columns and rows of the sheet
       "frames": [0, 1, 2],                     strip only: the frames to keep, counted along the rows from 0
+      "stack": "column",                       strip only, optional: the frames are written one under another (the animation moves the picture up) instead of side by side, so that the strip can
+                                               repeat across (a string of lights, whose flames layer repeats along the page and must show one frame everywhere)
       "crop": "auto",                          or [left, top, width, height] in true pixels, or left out
       "duration_ms": 900,                      strip only: one run through the frames
+      "animate": false,                        strip only, optional (true by default): false for frames that are states of one piece and not an animation (a mouth shut and open): the element is
+                                               one frame wide and keeps the size of the whole strip, and the stylesheet moves its background-position (by --art-<key>-w, the width of one frame) when the
+                                               state changes. The tool writes no animation for it, and it does not make the site offer the visitor movement. One picture is swapped for another by no rule: a swapped-in file is
+                                               decoded when it is first shown, which an HDR display has been seen to draw several times too bright
       "slice": 8,                              still only: the border of a plate in true pixels (border-image-slice): one number, or [top, right, bottom, left]
       "opaque": true,                          optional: the picture has no transparent pixel, and is written as an RGB PNG (no alpha channel: a scene is a fifth smaller); a transparent pixel is an error
       "scale": 2,                              the scale the classes show it at, 2 to 4 (the stylesheet multiplies it by --art-m on a big screen)
@@ -41,6 +47,14 @@ Manifest, one entry for each asset (its key is the name of its file and of its c
                                                bytes of the same pixels as RGBA. A picture with no more colours than that is the same picture; one with more is cut to them
       "tolerance": 12,                         with a palette: the most that any pixel may be off in any channel (of 255) once the colours are cut; the tool refuses a cut that
                                                is over it (0, the default, allows no cut at all)
+      "switch": "snow",                        optional, with a season: the picture belongs to an effect of the festival (snow or motes), drawn only while the visitor has chosen that effect (effects are off until
+                                               chosen), so its rules are under the season's attribute and the effect's both and its file is fetched only then; the names are the keys of trioforge.site.season.SWITCHES
+      "repeat": "round",                       optional, with a slice: how the edges of the plate repeat when the border-image draws them (stretch, repeat, round or space), written as --art-<key>-repeat
+      "season": "yule",                        optional: the picture belongs to a festival (a name from pipeline/trioforge/site/static/season.json): its rules are written under that season's
+                                               attribute (:root[data-season="yule"]), the one the browser sets in the weeks of the festival while the visitor has not turned the art off, so
+                                               that a browser fetches the file then and at no other time; its bytes count against SEASON_BUDGET_BYTES, not BUDGET_BYTES. Not for a sheet
+      "png_level": 8,                          optional: the zlib level (a whole number from 1 to 9) at which this one picture is written, in place of the tool's own setting (the smallest file). A picture's
+                                               compressed bytes can by chance contain a sequence that the repository's commit scan refuses, and writing it at another level changes the bytes and not the picture
       "use": "what it is for"                  documentation only
     }
 
@@ -57,6 +71,12 @@ A ``sheet`` is one picture for a set of small ones that share a size, so that a 
     }
 
 It writes one PNG, ``icons.png``, and no file for a cell; ``art.css`` has the properties of the whole sheet and, for the cells, one shared rule and a column and a row for each.
+
+**Festive art** is an entry that names a ``season``: the same entry as any other (a still, a strip or a tile, with its true size, scale, crop, frames and duration), made the same way. Its rules are written at the end
+of ``art.css``, each under ``:root[data-season="<name>"]`` (the properties with the url of the file, and the class ``.art-<key>``, whose specificity beats the plain rules, so the stylesheet needs no more
+than the class to show it), and the class draws nothing anywhere else. A page has a slot for each picture the site is ready for and draws it only where its asset is part of the site (``art.has``), so adding the
+art is adding its entries to the manifest and running this script once. If any entry names a season, ``art.css`` also has the two rules that show the button that turns the festive art off and on
+(``.season-toggle``, which is in every page and hidden): a site with no festive art has no such button.
 """
 
 from __future__ import annotations
@@ -78,7 +98,8 @@ ART_DIR = REPO / "pipeline" / "trioforge" / "site" / "static" / "art"
 KINDS = ("still", "tile", "strip", "sheet")
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # the key of an asset and the name of a cell of a sheet: small letters, digits and hyphens
 sys.path.insert(0, str(REPO / "pipeline"))  # (the package is not installed: the tool reads the one budget of the art from it)
-from trioforge.site.art import BUDGET_BYTES  # noqa: E402  the most the art of the site may weigh on the wire together; it is the build's limit too
+from trioforge.site import season as seasons  # noqa: E402  the festive seasons: the names an entry's ``season`` may have, and the selector its rules are written under
+from trioforge.site.art import BUDGET_BYTES, SEASON_BUDGET_BYTES, art_bytes  # noqa: E402  the most the plain art and the festive art of the site may weigh on the wire, each together; they are the build's limits too
 
 
 class ArtError(Exception):
@@ -210,7 +231,11 @@ def make_asset(entry: dict[str, Any], source: Any) -> tuple[Any, dict[str, int]]
     keyed = key_out(small, parse_colour(colour, small) if colour is not None else None)
     if entry.get("trim") is not None and kind == "strip":
         raise ArtError("trim is for a still or a tile (a strip's frames are cut from the sheet whole)")
+    if "stack" in entry and not (kind == "strip" and entry["stack"] in ("row", "column")):
+        raise ArtError(f"stack is 'row' or 'column', and for a strip only, not {entry['stack']!r}")
     keyed = trim_edges(keyed, entry.get("trim"))
+    if "animate" in entry and not (kind == "strip" and isinstance(entry["animate"], bool)):
+        raise ArtError(f"animate is true or false, and for a strip only, not {entry['animate']!r}")
     if kind != "strip":
         box = _crop_box(entry, [keyed], keyed.size)
         done = keyed.crop(box) if box else keyed
@@ -229,6 +254,11 @@ def make_asset(entry: dict[str, Any], source: Any) -> tuple[Any, dict[str, int]]
     if box:
         cells = [cell.crop(box) for cell in cells]
     cw, ch = cells[0].size
+    if entry.get("stack") == "column":
+        strip = Image.new("RGBA", (cw, ch * len(cells)), (0, 0, 0, 0))
+        for i, cell in enumerate(cells):
+            strip.paste(cell, (0, i * ch))
+        return strip, {"w": cw, "h": ch, "frames": len(cells), "scale": scale}
     strip = Image.new("RGBA", (cw * len(cells), ch), (0, 0, 0, 0))
     for i, cell in enumerate(cells):
         strip.paste(cell, (i * cw, 0))
@@ -326,50 +356,169 @@ def slice_of(entry: dict[str, Any]) -> tuple[int, int, int, int]:
     return sides[0], sides[1], sides[2], sides[3]
 
 
+def season_of(entry: dict[str, Any]) -> str | None:
+    """The season an entry belongs to (``"season": "yule"``), or None for plain art. A name that the definition of the seasons (``static/season.json``) does not have, a value that is no name and a sheet are refused."""
+    if "season" not in entry:
+        return None
+    name = entry["season"]
+    if not (isinstance(name, str) and name):
+        raise ArtError(f"season is the name of one of the seasons ({', '.join(seasons.names())}), not {name!r}")
+    if name not in seasons.SEASONS:
+        raise ArtError(f"no season called {name!r} (the seasons are {', '.join(seasons.names())}: pipeline/trioforge/site/static/season.json)")
+    if entry.get("kind") == "sheet":
+        raise ArtError("a sheet is no festive art: the pictures of a festival are stills, strips and tiles of their own")
+    return name
+
+
+def _asset_css(key: str, entry: dict[str, Any], f: dict[str, int]) -> tuple[list[str], list[str]]:
+    """The custom properties and the rules of one asset, each rule beginning with its selector (``.art-<key>``) or ``@keyframes``: what :func:`render_css` writes for it, plain or festive."""
+    props = [f'--art-{key}:url("{key}.png");--art-{key}-w:{f["w"]};--art-{key}-h:{f["h"]}']
+    rules: list[str] = []
+    if entry.get("slice") is not None:
+        top, right, bottom, left = slice_of(entry)
+        props.append(f"--art-{key}-slice:{top} {right} {bottom} {left};--art-{key}-st:{top};--art-{key}-sr:{right};--art-{key}-sb:{bottom};--art-{key}-sl:{left}")
+    repeat = repeat_of(entry)
+    if repeat is not None:
+        props.append(f"--art-{key}-repeat:{repeat}")
+    if entry["kind"] == "tile":
+        return props, rules
+    scale = entry.get("scale", 2)
+    s = f"var(--art-s,{scale})*var(--art-m,1)"
+    w, h, n = f["w"], f["h"], f["frames"]
+    if entry["kind"] == "sheet":  # one rule for all the cells, which differ only in where they are: a cell sets its column and its row, and the shared rule turns them into a position
+        cell_w, cell_h = entry["size"]
+        pitch_w, pitch_h = cell_w + entry.get("gap", 0), cell_h + entry.get("gap", 0)
+        names = list(entry["cells"])
+        rules.append(
+            ",".join(f".art-{name}" for name in names)
+            + f"{{display:inline-block;flex:none;width:calc({cell_w}px*{s});height:calc({cell_h}px*{s});"
+            f"background-image:var(--art-{key});background-repeat:no-repeat;background-size:calc({w}px*{s}) calc({h}px*{s});"
+            f"background-position:calc(var(--art-cx,0)*-{pitch_w}px*{s}) calc(var(--art-cy,0)*-{pitch_h}px*{s});image-rendering:crisp-edges;image-rendering:pixelated}}"
+        )
+        rules.extend(f".art-{name}{{--art-cx:{index % entry['columns']};--art-cy:{index // entry['columns']}}}" for index, name in enumerate(names))
+        return props, rules
+    animated = entry["kind"] == "strip" and n > 1 and entry.get("animate", True)
+    column = entry.get("stack") == "column"
+    duration = int(entry.get("duration_ms", 1000))
+    rules.append(
+        f".art-{key}{{display:inline-block;flex:none;width:calc({w}px*{s});height:calc({h}px*{s});"
+        f"background:var(--art-{key}) 0 0/calc({w}px*{s}) calc({h * n}px*{s}) no-repeat;image-rendering:crisp-edges;image-rendering:pixelated"
+        + (f";animation:art-{key} {duration}ms steps({n}) infinite" if animated else "")
+        + "}"
+        if column
+        else f".art-{key}{{display:inline-block;flex:none;width:calc({w}px*{s});height:calc({h}px*{s});"
+        f"background:var(--art-{key}) 0 0/calc({w * n}px*{s}) calc({h}px*{s}) no-repeat;image-rendering:crisp-edges;image-rendering:pixelated"
+        + (f";animation:art-{key} {duration}ms steps({n}) infinite" if animated else "")
+        + "}"
+    )
+    if animated:
+        rules.append(f"@keyframes art-{key}{{to{{background-position:0 calc({-h * n}px*{s})}}}}" if column else f"@keyframes art-{key}{{to{{background-position:calc({-w * n}px*{s}) 0}}}}")
+    return props, rules
+
+
+#: the two rules that show the button that turns the festive art off and on, which every page has (twice: the header's and the footer's, of which ``static/site.css`` shows the one that has the room) and which the stylesheet gives no
+#: box (``.season-toggle``): it is given its box in the weeks of a season (the root has ``data-season-window``, whether the art is on or off), and keeps it from the first frame while the script that makes it work has not run,
+#: out of sight (``visibility``) until that script has marked it ``data-live``, so that showing it moves nothing. They are written only when the site has festive art, so that a site without it never shows a button that turns nothing off.
+SEASON_CONTROL_RULES = (
+    ":root[data-season-window] .season-toggle{display:inline-block}",
+    ":root[data-season-window] .season-toggle:not([data-live]){visibility:hidden}",
+)
+
+#: the same for the button that chooses an effect (``.effects-toggle``: off, snow or motes), written only when some festive entry belongs to an effect. It is shown only where an effect can be drawn: while the festive art is on
+#: (the root has ``data-season``), and, for a visitor whose system asks for less motion, only when the visitor has chosen movement (``data-motion="on"``): a choice that cannot be drawn is kept, and not offered. Until then the
+#: button keeps its room and is out of sight (``visibility``, so that it cannot be focused, pressed or read), so that pressing the movement button, which comes before it, shows it in place and moves nothing.
+EFFECTS_CONTROL_RULES = (
+    ":root[data-season] .effects-toggle{display:inline-block}",
+    '@media (prefers-reduced-motion:reduce){:root[data-season]:not([data-motion="on"]) .effects-toggle{visibility:hidden}}',
+    ":root[data-season-window] .effects-toggle:not([data-live]){visibility:hidden}",
+)
+
+#: and for the button that lets the festive art move (``.motion-toggle``: "Movement: off" or "on"), written when something festive moves (an effect, or a strip of more than one frame). It is shown only to a visitor whose system
+#: asks for less motion, while the festive art is on: for anyone else it is not there at all.
+MOTION_CONTROL_RULES = (
+    "@media (prefers-reduced-motion:reduce){:root[data-season] .motion-toggle{display:inline-block}}",
+    ":root[data-season-window] .motion-toggle:not([data-live]){visibility:hidden}",
+)
+
+
+def png_level_of(entry: dict[str, Any]) -> int | None:
+    """The zlib level at which the entry's PNG is written (``"png_level": 8``, a whole number from 1 to 9), or None for the tool's own setting (the smallest file). The picture's pixels are the same at every level."""
+    if "png_level" not in entry:
+        return None
+    level = entry["png_level"]
+    if not (isinstance(level, int) and not isinstance(level, bool) and 1 <= level <= 9):
+        raise ArtError(f"png_level is a whole number from 1 to 9, not {level!r}")
+    return level
+
+
+def switch_of(entry: dict[str, Any]) -> str | None:
+    """The switch an entry belongs to (``"switch": "snow"``), or None. A switch belongs to a festive entry (one that names a season); a name that :data:`trioforge.site.season.SWITCHES` does not have is refused."""
+    if "switch" not in entry:
+        return None
+    name = entry["switch"]
+    if not (isinstance(name, str) and name in seasons.SWITCHES):
+        raise ArtError(f"switch is the name of one of the switches ({', '.join(seasons.SWITCHES)}), not {name!r}")
+    if "season" not in entry:
+        raise ArtError("a switch belongs to a festive entry: it needs a season")
+    return name
+
+
+REPEATS = ("stretch", "repeat", "round", "space")
+
+
+def repeat_of(entry: dict[str, Any]) -> str | None:
+    """How the edges of a plate repeat (``"repeat": "round"``), or None; only a plate (an entry with a slice) has edges."""
+    if "repeat" not in entry:
+        return None
+    value = entry["repeat"]
+    if value not in REPEATS:
+        raise ArtError(f"repeat is one of {', '.join(REPEATS)}, not {value!r}")
+    if entry.get("slice") is None:
+        raise ArtError("repeat is for a plate: an entry with a slice")
+    return value
+
+
 def render_css(manifest: dict[str, Any], facts: dict[str, dict[str, int]]) -> str:
     """``art.css``: for each asset the custom properties ``--art-<key>`` (its url), ``-w`` and ``-h`` (one frame, in true pixels, no unit), and for a plate ``-slice`` (the four sides, for ``border-image-slice``) and ``-st``, ``-sr``, ``-sb``, ``-sl`` (each side alone, no unit); for each still
     and strip the class ``.art-<key>``, sized in whole multiples of the true size (the manifest's ``scale`` or ``--art-s`` where a rule of the stylesheet sets it, times ``--art-m``, which the stylesheet raises on a big screen), and for a strip its animation.
     A sheet has no class of its own: its properties give the url and the size of the whole sheet, one rule (a list of the classes of its cells) draws the picture of a cell at the sheet's scale,
-    and each cell's class sets only its column and its row (``--art-cx``, ``--art-cy``), which that rule turns into the position."""
+    and each cell's class sets only its column and its row (``--art-cx``, ``--art-cy``), which that rule turns into the position.
+    **The festive assets** (an entry with a ``season``) come after all the others, a block for each season: the same properties and rules, each written under the season's attribute
+    (``:root[data-season="<name>"]``, which the browser sets before the first paint in the weeks of the festival, unless the visitor turned the art off), so that no festive file is named, and no festive
+    class draws, anywhere else; a keyframes rule names no file, and is used only by a rule that is under the attribute. A site with festive art also has :data:`SEASON_CONTROL_RULES` at the end, and the rules of the controls of the effects and of the movement where it has an effect or something that moves."""
     props, rules = [], []
+    festive: dict[tuple[str, str | None], tuple[list[str], list[str]]] = {}  # (by season and switch: the rules of a switch's pictures are under the switch's attribute too)
     for key, entry in manifest["assets"].items():
-        f = facts[key]
-        props.append(f'--art-{key}:url("{key}.png");--art-{key}-w:{f["w"]};--art-{key}-h:{f["h"]}')
-        if entry.get("slice") is not None:
-            top, right, bottom, left = slice_of(entry)
-            props.append(f"--art-{key}-slice:{top} {right} {bottom} {left};--art-{key}-st:{top};--art-{key}-sr:{right};--art-{key}-sb:{bottom};--art-{key}-sl:{left}")
-        if entry["kind"] == "tile":
-            continue
-        scale = entry.get("scale", 2)
-        s = f"var(--art-s,{scale})*var(--art-m,1)"
-        w, h, n = f["w"], f["h"], f["frames"]
-        if entry["kind"] == "sheet":  # one rule for all the cells, which differ only in where they are: a cell sets its column and its row, and the shared rule turns them into a position
-            cell_w, cell_h = entry["size"]
-            pitch_w, pitch_h = cell_w + entry.get("gap", 0), cell_h + entry.get("gap", 0)
-            names = list(entry["cells"])
-            rules.append(
-                ",".join(f".art-{name}" for name in names)
-                + f"{{display:inline-block;flex:none;width:calc({cell_w}px*{s});height:calc({cell_h}px*{s});"
-                f"background-image:var(--art-{key});background-repeat:no-repeat;background-size:calc({w}px*{s}) calc({h}px*{s});"
-                f"background-position:calc(var(--art-cx,0)*-{pitch_w}px*{s}) calc(var(--art-cy,0)*-{pitch_h}px*{s});image-rendering:crisp-edges;image-rendering:pixelated}}"
-            )
-            rules.extend(f".art-{name}{{--art-cx:{index % entry['columns']};--art-cy:{index // entry['columns']}}}" for index, name in enumerate(names))
-            continue
-        animated = entry["kind"] == "strip" and n > 1
-        duration = int(entry.get("duration_ms", 1000))
-        rules.append(
-            f".art-{key}{{display:inline-block;flex:none;width:calc({w}px*{s});height:calc({h}px*{s});"
-            f"background:var(--art-{key}) 0 0/calc({w * n}px*{s}) calc({h}px*{s}) no-repeat;image-rendering:crisp-edges;image-rendering:pixelated"
-            + (f";animation:art-{key} {duration}ms steps({n}) infinite" if animated else "")
-            + "}"
-        )
-        if animated:
-            rules.append(f"@keyframes art-{key}{{to{{background-position:calc({-w * n}px*{s}) 0}}}}")
+        name, switch = season_of(entry), switch_of(entry)
+        more_props, more_rules = _asset_css(key, entry, facts[key])
+        if name is None:
+            props.extend(more_props)
+            rules.extend(more_rules)
+        else:
+            found = festive.setdefault((name, switch), ([], []))
+            found[0].extend(more_props)
+            found[1].extend(more_rules)
     lines = [
         "/* Made by scripts/art_process.py from manifest.json. Do not edit by hand: change the manifest and run the script again. */",
         ":root{" + ";".join(props) + "}" if props else "",
         *rules,
     ]
+    for name in seasons.names():  # (the order of the definition of the seasons, then of the switches, not of the manifest)
+        for switch in (None, *seasons.SWITCHES):
+            if (name, switch) not in festive:
+                continue
+            under = seasons.selector(name, switch)
+            festive_props, festive_rules = festive[(name, switch)]
+            lines.append(under + "{" + ";".join(festive_props) + "}")
+            lines.extend(rule if rule.startswith("@") else f"{under} {rule}" for rule in festive_rules)
+    if festive:
+        lines.extend(SEASON_CONTROL_RULES)
+        has_effects = any(used is not None for _, used in festive)
+        if has_effects:
+            lines.extend(EFFECTS_CONTROL_RULES)
+        moves = any(season_of(entry) is not None and entry["kind"] == "strip" and facts[key]["frames"] > 1 and entry.get("animate", True) for key, entry in manifest["assets"].items())
+        if has_effects or moves:
+            lines.extend(MOTION_CONTROL_RULES)
     return "\n".join(line for line in lines if line) + "\n"
 
 
@@ -416,6 +565,7 @@ def process(manifest_path: Path, source_dir: Path, out_dir: Path | None = None) 
         if NAME.fullmatch(key) is None:
             raise ArtError(f"{key}: the key is small letters, digits and hyphens")
         try:
+            season_of(entry), switch_of(entry), repeat_of(entry), png_level_of(entry)  # (a festival, a switch, a repeat or a level that is not one of the definitions is refused before any picture is made)
             if entry.get("kind") == "sheet":
                 made[key], facts[key] = make_sheet(entry, _cell_sources(entry, source_dir, key))
             else:
@@ -434,12 +584,22 @@ def process(manifest_path: Path, source_dir: Path, out_dir: Path | None = None) 
         except ArtError as error:
             raise ArtError(f"{key}: {error}") from None
     for key, image in made.items():
-        image.save(out_dir / f"{key}.png", format="PNG", optimize=True)
+        level = png_level_of(manifest["assets"][key])
+        if level is None:
+            image.save(out_dir / f"{key}.png", format="PNG", optimize=True)
+        else:  # (a level of its own: the same pixels, other bytes)
+            image.save(out_dir / f"{key}.png", format="PNG", compress_level=level)
     with open(out_dir / "art.css", "w", encoding="utf-8", newline="\n") as handle:  # (LF on Windows too, so that the file is the same everywhere)
         handle.write(render_css(manifest, facts))
     for stale in sorted(made_before - set(made)):  # the pictures of an asset that left the manifest: only files this tool made (art.css of the last run names them), never another file of the folder
         (out_dir / f"{stale}.png").unlink(missing_ok=True)
     return facts
+
+
+def totals(out: Path, manifest: dict[str, Any]) -> tuple[int, int]:
+    """The weight of the PNGs in ``out`` as two sums, the plain art and the festive art (the entries of ``manifest`` that name a season): a PNG that is none of the manifest's counts as plain art, for it would be sent."""
+    festive = {key for key, entry in manifest["assets"].items() if isinstance(entry, dict) and "season" in entry}
+    return art_bytes({path.stem: path.stat().st_size for path in out.glob("*.png")}, festive)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -454,11 +614,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"art_process: {error}", file=sys.stderr)
         return 1
     out = args.out or args.manifest.parent
-    total = sum(path.stat().st_size for path in out.glob("*.png"))
+    plain, festive = totals(out, json.loads(args.manifest.read_text(encoding="utf-8")))
     for key, f in facts.items():
         print(f"{key}: {f['w']}x{f['h']}, {f['frames']} frame(s), source scale {f['scale']}")
-    print(f"{len(facts)} assets, {total} bytes of PNG (budget {BUDGET_BYTES})")
-    return 0 if total <= BUDGET_BYTES else 1
+    print(f"{len(facts)} assets, {plain} bytes of PNG (budget {BUDGET_BYTES})")
+    print(f"festive art: {festive} bytes of PNG (budget {SEASON_BUDGET_BYTES})")
+    return 0 if plain <= BUDGET_BYTES and festive <= SEASON_BUDGET_BYTES else 1
 
 
 if __name__ == "__main__":

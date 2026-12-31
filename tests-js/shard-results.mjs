@@ -36,6 +36,7 @@ import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { bestKit, poolRecords } from "../pipeline/trioforge/site/static/engine/bestkit.js";
 import { CONSTANTS } from "../pipeline/trioforge/site/static/engine/evaluate.js";
+import { NOT_DEFAULT_SETUPS } from "../pipeline/trioforge/site/static/shard.js";
 import { readItemTable } from "../pipeline/trioforge/site/static/engine/items.js";
 import { readBundle } from "../pipeline/trioforge/site/static/engine/profile.js";
 
@@ -438,14 +439,15 @@ function checkDefaults({ level, shard, document, chunks }, seen) {
   const found = [];
   const values = new Map();
   for (const row of document.races) {
-    // the best setup of the race: the highest value, the first of the role's setups (in the order of the shard) on a tie
+    // the best setup of the race: the highest value, the first of the role's setups (in the order of the shard) on a tie; the Bow setup of Tank and Melee damage is never the best (`NOT_DEFAULT_SETUPS`), though every setup must have its value
     let top = null;
     for (const setup of shard.setups[view.role] ?? []) {
       const chunk = chunks.find((candidate) => candidate.setup === setup);
       const value = chunk === undefined ? undefined : seen.get(seenKey(level, shard, chunk, row.race));
       if (value === undefined) return null;
       const number = value.toNumber();
-      if (top === null || number > top.number) top = { number, setup };
+      const left = (shard.setups[view.role] ?? []).filter((name) => !(NOT_DEFAULT_SETUPS[view.role] ?? []).includes(name));
+      if ((left.length === 0 || left.includes(setup)) && (top === null || number > top.number)) top = { number, setup };
     }
     if (top === null) return null;
     values.set(row.race, top.number);

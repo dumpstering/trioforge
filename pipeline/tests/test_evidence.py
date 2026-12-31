@@ -657,6 +657,56 @@ def test_committed_hand_list_ids_exist_in_the_client_extract(real_hand, client_z
     assert real_hand.exists_unflagged_ids <= {i for i, z in client_zones.items() if not z["flagged"]}
 
 
+# The client of 2026-12-14 lost the flag of Veeshan's Peak (zone 108), but the zone is open: the hand list says it exists, and a drop there is a live source of every spelling of its name.
+VEESHANS_PEAK = 108
+VEESHANS_PEAK_SPELLINGS = ["Veeshan's Peak", "Veeshan`s Peak", "Veeshan\u2019s Peak", "Veeshans Peak", "veeshan's peak"]
+
+
+def test_veeshans_peak_is_unflagged_in_the_real_client_table_and_is_on_the_hand_list_as_a_zone_that_exists(client_zones, real_hand, real_aliases):
+    assert client_zones[VEESHANS_PEAK]["name"] == "Veeshan's Peak" and not client_zones[VEESHANS_PEAK]["flagged"]
+    assert VEESHANS_PEAK in real_hand.exists_unflagged_ids and zkey("Veeshan's Peak") in real_hand.exists_unflagged_names
+    entry = real_hand.exists_unflagged_by_id[VEESHANS_PEAK]
+    assert entry["seal"] == "developer" and entry["ids"] == [VEESHANS_PEAK] and entry["date"] == "2026-12-15"
+    assert any(source["kind"] == "url" and source["ref"].startswith("https://www.everquestlegends.com/patch-notes/") for source in entry["source"])  # (the developers' own notes)
+    assert real_hand.exists_unflagged_by_name[zkey("Veeshan's Peak")] is entry
+    for spelling in VEESHANS_PEAK_SPELLINGS:
+        assert zkey(spelling) in real_hand.exists_unflagged_names, spelling
+        assert real_aliases[zkey(spelling)] == (VEESHANS_PEAK,), spelling
+
+
+def test_the_two_other_rows_of_the_client_table_that_are_named_veeshans_peak_are_unflagged_and_reached_by_nothing(client_zones, real_hand, real_aliases, real_context):
+    twins = sorted(i for i, zone in client_zones.items() if zone["name"] == "Veeshan's Peak" and i != VEESHANS_PEAK)
+    assert twins == [508, 816]  # (rows of the client table with the same name, and 0 and 0 for the flag as well)
+    assert not any(client_zones[i]["flagged"] for i in twins)
+    assert not set(twins) & (real_hand.exists_unflagged_ids | real_hand.unreleased_ids | real_hand.eql_only_ids)  # (the entry is for zone 108 alone)
+    assert not any(set(twins) & set(ids) for ids in real_aliases.values())  # (no wiki spelling reaches them: an item's zone is zone 108 or nothing)
+    for spelling in VEESHANS_PEAK_SPELLINGS:
+        assert ladder_module._zone_status(spelling, real_context) == ("exists", (VEESHANS_PEAK,)), spelling
+
+
+def test_a_drop_in_veeshans_peak_is_a_live_source_with_the_real_zone_table_and_the_real_hand_list(real_context):
+    for spelling in VEESHANS_PEAK_SPELLINGS:
+        result = classify(make_item(drops=[(spelling, ["Venril Sathir"])]), real_context)
+        assert result["level"] == "wiki" and codes(result) == [f"live-source:{spelling}"], spelling  # (not hidden by "zones-not-in-eql")
+        (reason,) = result["reasons"]
+        assert reason["seal"] == "developer" and "exists in EQL although the client does not flag it" in reason["text"]
+    other = classify(make_item(drops=[("Veeshan's Peak", ["Venril Sathir"]), ("Karnor's Castle", ["Drusella Sathir"])]), real_context)
+    assert other["level"] == "wiki" and set(codes(other)) == {"live-source:Veeshan's Peak", "live-source:Karnor's Castle"}
+    assert ladder_module.is_known_zone("Veeshan's Peak", real_context)  # (a bullet that names it is a zone, not a creature)
+
+
+def test_every_item_of_the_committed_catalog_that_drops_in_veeshans_peak_has_it_as_a_live_source():
+    catalog = json.loads((REPO / "derived" / "catalog.json").read_text(encoding="utf-8"))["items"]
+    droppers = [item for item in catalog if any(drop.get("zone") == "Veeshan's Peak" for drop in item["sources"]["drops"])]
+    assert len(droppers) > 50  # (the zone's drops: not a handful)
+    kinds = {"quest", "vendor", "foraged", "craft"}
+    for item in droppers:  # (an item with five live zones of its own, a gem, names five of them and no more: MAX_LIVE_ZONE_REASONS)
+        zones = [code for code in codes(item["evidence"]) if code.startswith("live-source:") and code.split(":", 1)[1] not in kinds]
+        assert "live-source:Veeshan's Peak" in zones or len(zones) == ladder_module.MAX_LIVE_ZONE_REASONS, item["key"]
+    hidden_for_the_zone = [item["key"] for item in droppers if "zones-not-in-eql" in codes(item["evidence"])]
+    assert hidden_for_the_zone == []
+
+
 # ---- the quest table -------------------------------------------------------------------------------
 
 
@@ -1330,6 +1380,17 @@ def test_the_removed_note_hides_an_item_with_its_own_reason():
     assert verdict(both) == ("hidden", ["wiki-marked-not-in-eql", "wiki-marked-removed"])
 
 
+def test_a_bullet_that_says_the_item_is_not_confirmed_puts_a_wiki_item_at_disputed_and_leaves_the_others_as_they_were():
+    plain = make_item(drops=[("Plane of Hate", ["Innoruuk"])])
+    unconfirmed = make_item(drops=[("Plane of Hate", ["Innoruuk"])], flags=["unconfirmed_note"])
+    assert verdict(plain) == ("wiki", ["live-source:Plane of Hate"])
+    assert verdict(unconfirmed) == ("disputed", ["live-source:Plane of Hate", "wiki-marked-unconfirmed"])
+    assert {r["code"]: r["seal"] for r in classify(unconfirmed, ctx())["reasons"]}["wiki-marked-unconfirmed"] == "player"
+    assert verdict(make_item(flags=["unconfirmed_note"])) == ("hidden", ["no-known-source"])  # (an item that was out already is as it was)
+    seen = ctx(seen_keys={"w1"})
+    assert verdict(unconfirmed, seen)[0] == "strict"  # (a sighting is strict evidence and outranks the note)
+
+
 def test_a_revamped_banner_only_adds_a_note_and_changes_neither_level_nor_other_reasons():
     plain = make_item(drops=[("Plane of Hate", ["Innoruuk"])])
     revamped = make_item(drops=[("Plane of Hate", ["Innoruuk"])], flags=["wiki_banner_revamped"])
@@ -1771,3 +1832,60 @@ def test_the_developer_exists_zones_read_exactly_as_before():
     ]
     vendor = classify(make_item(sold_by=[("Tutorial", "V")]), ctx())
     assert vendor["reasons"][0]["text"] == "Sold by a vendor in a zone that is part of EQL."
+
+
+# ---- the list of items that cannot be upgraded --------------------------------------------------------------
+
+PAGE_SAYS = [{"kind": "url", "ref": "https://eqlegendstools.com/items/zorblax-trinket/"}]
+
+
+def no_upgrade_entry(key="w9301", name="Zorblax Trinket", **changes):
+    entry = {
+        "key": key,
+        "name": name,
+        "note": "The page of the item says it cannot be upgraded beyond base rank 0.",
+        "seal": "developer",
+        "source": PAGE_SAYS,
+        "date": "2026-12-14",
+    }
+    entry.update(changes)
+    return entry
+
+
+def test_hand_lists_without_the_no_upgrade_section_still_load():
+    assert dict(HandLists.from_data(hand_data()).no_upgrade) == {}
+
+
+def test_the_no_upgrade_section_is_read_by_item_key():
+    hand = HandLists.from_data(hand_data(no_upgrade=[no_upgrade_entry("w1", "Zorblax Trinket"), no_upgrade_entry("w2", "Quuxen Trinket")]))
+    assert list(hand.no_upgrade) == ["w1", "w2"] and hand.no_upgrade["w2"]["name"] == "Quuxen Trinket"
+    assert dict(HandLists.from_data(hand_data(no_upgrade=[])).no_upgrade) == {}
+
+
+@pytest.mark.parametrize(
+    ("edit", "mention"),
+    [
+        (lambda e: e.update(key="x1"), "key"),
+        (lambda e: e.update(name=" "), "name"),
+        (lambda e: e.pop("note"), "note"),
+        (lambda e: e.update(seal="judgment"), "seal"),
+        (lambda e: e.update(date="2026-02-30"), "date"),
+        (lambda e: e.update(source=[]), "source"),
+        (lambda e: e.update(extra=1), "extra"),
+    ],
+)
+def test_a_bad_no_upgrade_entry_is_refused_with_the_problem_named(edit, mention):
+    data = hand_data(no_upgrade=[no_upgrade_entry("w1")])
+    edit(data["no_upgrade"][0])
+    found = problems_of(data)
+    assert any(problem.startswith("no_upgrade[0]") and mention in problem for problem in found), found
+
+
+def test_a_key_listed_twice_in_the_no_upgrade_section_is_refused():
+    assert any("twice" in problem and problem.startswith("no_upgrade[1]") for problem in problems_of(hand_data(no_upgrade=[no_upgrade_entry("w1"), no_upgrade_entry("w1", "Quuxen Trinket")])))
+
+
+def test_the_committed_list_of_items_that_cannot_be_upgraded_is_empty_because_the_pages_of_the_catalog_carry_the_sentence_of_every_such_item(real_hand):
+    # (the one item that had an entry, whose page was not among the pages the catalog was made from, is read from its page now: the section stays, for an item whose pages do not say it)
+    assert dict(real_hand.no_upgrade) == {}
+    assert json.loads((RULES / "hand-lists.json").read_text(encoding="utf-8"))["no_upgrade"] == []

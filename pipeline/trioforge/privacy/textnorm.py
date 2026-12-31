@@ -97,6 +97,12 @@ def generic_spans(line: str) -> Iterator[tuple[int, int, str]]:
     for run in ALNUM_RUN.finditer(line):
         base = run.start()
         text = run.group()
+        if text.isascii():  # a run of ASCII letters and digits is cut where ASCII_PARTS finds its parts (what ``_split_run`` finds, but in one pass of the pattern and not one step for each character)
+            for part in ASCII_PARTS.finditer(text):
+                start, end = part.span()
+                if end - start >= MIN_TOKEN:
+                    yield base + start, base + end, part.group().casefold()
+            continue
         for start, end in _split_run(text):
             token = text[start:end].casefold()
             if len(token) >= MIN_TOKEN:
@@ -133,6 +139,12 @@ def capital_run_extras(line: str) -> list[tuple[int, int, str]]:
     for run in ALNUM_RUN.finditer(line):
         base = run.start()
         text = run.group()
+        if text.isascii():  # a run of ASCII letters and digits: the pattern finds the runs of capitals and lower case that the loop below walks to
+            for match in CAPITALS_THEN_LOWER.finditer(text):
+                start, end = match.span()
+                capitals = len(match.group()) - len(match.group().lstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+                found.extend(_capital_run_pieces(line, base + start, base + start + capitals, base + end))
+            continue
         size = len(text)
         index = 0
         while index < size:

@@ -151,8 +151,10 @@ def build_context(effects: list[dict[str, Any]], book: sp.SpellBook, j: Judgment
 
 
 def offerable(effect: dict[str, Any], j: Judgment) -> bool:
-    """Whether some copy of an effect can be a donor in the lists: it can be worn (it has a slot) and its required level is within the level of the character."""
-    return any(d["eligible"] and not (d["req_level"] and d["req_level"] > j.level) for d in effect["items"])
+    """Whether some copy of an effect can be a donor in the lists: it can be worn (it has a slot), its required level is within the level of the character and, but for a carried click (its item is carried as it
+    is, and moves nothing), it can be moved (an item that cannot be upgraded gives up no effect)."""
+    carried = dn.kind_of(effect) == "click" and effect.get("mode") == "carry"
+    return any(d["eligible"] and (carried or dn.movable(d)) and not (d["req_level"] and d["req_level"] > j.level) for d in effect["items"])
 
 
 # ---- roles ----------------------------------------------------------------------------------------------------------
@@ -293,7 +295,7 @@ def layer(classes: list[str], role: str, ctx: Context, *, top: bool = True) -> d
         per = {c: focus_score(effect, c, ctx, mana_rel) for c in classes}
         for donor in effect["items"]:
             ok = dn.usable_by(donor, classes)
-            if not ok or not donor["eligible"]:
+            if not ok or not donor["eligible"] or not dn.movable(donor):  # (an item that cannot be upgraded gives up no effect)
                 continue
             if donor["req_level"] and donor["req_level"] > j.level:
                 continue  # (a copy nobody of the character's level can use is no donor: as for the other kinds)
@@ -331,6 +333,8 @@ def layer(classes: list[str], role: str, ctx: Context, *, top: bool = True) -> d
             ok = dn.usable_by(donor, classes)
             if not ok or not donor["eligible"]:  # a potion, poison or scroll cannot be equipped, so it is not a source
                 continue
+            if kind != "carry" and not dn.movable(donor):
+                continue  # (an item that cannot be upgraded gives up no effect; a carried click moves nothing, its item is carried as it is)
             if donor["req_level"] and donor["req_level"] > j.level:
                 continue
             if kind == "proc":
@@ -352,15 +356,20 @@ def layer(classes: list[str], role: str, ctx: Context, *, top: bool = True) -> d
             if current is None or (_by_ease(option[2]), -option[0]) < (_by_ease(current[2]), -current[0]):
                 best_of[option[1]["id"]] = option
         chosen = [
-            _option(o[0], o[1], o[2], o[3], sorted((d for d in donors_of[o[1]["id"]] if d["key"] != o[2]["key"]), key=_by_ease))
+            (_option(o[0], o[1], o[2], o[3], sorted((d for d in donors_of[o[1]["id"]] if d["key"] != o[2]["key"]), key=_by_ease)), _tie_value(o[1], kind, classes, ctx))
             for o in best_of.values()
         ]
-        chosen.sort(key=lambda o: (-o["score"], o["effect"]))
-        result[kind] = chosen
+        chosen.sort(key=lambda pair: (-pair[0]["score"], -pair[1], pair[0]["effect"]))  # (every proc worth a full proc or more has the score 1: the ties go to the proc that the kit's value counts for more)
+        result[kind] = [pair[0] for pair in chosen]
     if top:
         for kind in result:
             result[kind] = result[kind][: j.rows_kept[kind]]
     return result
+
+
+def _tie_value(effect: dict[str, Any], kind: str, classes: list[str], ctx: Context) -> Fraction:
+    """What orders two options of one score: for a proc the value the solver's table gives it (what the kit evaluator counts), for the other kinds nothing (they are ordered by the effect's id)."""
+    return effect_value(effect, ctx, ctx.book, ctx.j, classes) if kind == "proc" else Fraction(0)
 
 
 def _option(score: float, effect: dict[str, Any], donor: dict[str, Any], member: str, others: list[dict[str, Any]]) -> dict[str, Any]:

@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { LISTED_FIRST, SETUP_ORDER, parseRunnerups, parseShard } from "../pipeline/trioforge/site/static/shard.js";
+import { LISTED_FIRST, NOT_DEFAULT_SETUPS, SETUP_ORDER, parseRunnerups, parseShard } from "../pipeline/trioforge/site/static/shard.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CONTRACT = resolve(HERE, "../fixtures/site/contract/data");
@@ -303,5 +303,41 @@ describe("the order of the setups of a build", () => {
 
   it("has the builds that list a setup first that model/weapons.py has (a test of the pipeline holds the two lists equal)", () => {
     expect(LISTED_FIRST).toEqual({ caster: "stick" });
+  });
+});
+
+describe("the best setup of a build", () => {
+  /** The fixture's rows with one more for the Tank and for Melee damage, the Bow setup of the Ogre at +4, worth far more than their others (the Archer's own row too). */
+  function withTheBow() {
+    const doc = fixture("strict-own");
+    for (const role of ["tank", "melee"]) {
+      const cell = doc.rows.filter((row) => row[0] === "OGR" && row[1] === role && row[2] === 4);
+      expect(cell.length).toBeGreaterThan(0);
+      doc.rows.push(["OGR", role, 4, "ranged", ...cell[0].slice(4, 5), 10_000_000, ...cell[0].slice(6)]);
+    }
+    const tank = doc.rows.find((row) => row[0] === "OGR" && row[1] === "tank" && row[2] === 4);
+    doc.rows.push(["OGR", "ranged", 4, "ranged", ...tank.slice(4, 5), 5, ...tank.slice(6)]);
+    return parseShard(doc);
+  }
+
+  it("is never the Bow setup for Tank and Melee damage, which still offer it, as the pipeline's choice is (a test holds the two lists equal)", () => {
+    const shard = withTheBow();
+    for (const role of ["tank", "melee"]) {
+      expect(shard.setupsFor(role).at(-1)).toBe("ranged");
+      expect(shard.scenario("OGR", role, 4, "ranged").value).toBe(10_000_000); // (computed, published and selectable)
+      expect(shard.bestSetup("OGR", role, 4)).not.toBe("ranged");
+    }
+    expect(NOT_DEFAULT_SETUPS).toEqual({ melee: ["ranged"], tank: ["ranged"] });
+  });
+
+  it("is the Bow setup for the Archer, whose only setup it is", () => {
+    expect(withTheBow().bestSetup("OGR", "ranged", 4)).toBe("ranged");
+  });
+
+  it("keeps the highest value, the earlier setup on a tie, among the setups that are left", () => {
+    const shard = withTheBow();
+    const left = shard.setupsFor("tank").filter((setup) => setup !== "ranged");
+    const top = Math.max(...left.map((setup) => shard.scenario("OGR", "tank", 4, setup).value));
+    expect(shard.scenario("OGR", "tank", 4, shard.bestSetup("OGR", "tank", 4)).value).toBe(top);
   });
 });

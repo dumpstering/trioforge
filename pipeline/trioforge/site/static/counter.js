@@ -44,7 +44,7 @@ export const SITE_ANCHORS = Object.freeze(["search"]);
  * reincarnations, stab for the backstab weapon, w for the sliders and p for the priorities). A page is counted only with an empty query or a query that has these keys and no other; a test reads trio.js and holds this list to the keys it uses. (`ev`, which addresses
  * written before there was one evidence level carry, is read by nothing and is not here: such an address is not counted.)
  */
-export const SITE_QUERY_KEYS = Object.freeze(["race", "role", "tier", "setup", "buffs", "haste", "reinc", "stab", "w", "p"]);
+export const SITE_QUERY_KEYS = Object.freeze(["race", "role", "tier", "setup", "buffs", "haste", "reinc", "reinc55", "stab", "w", "p"]);
 
 /**
  * The shape of the value of each of those keys, the one the page code takes for it (trio.js parseQuery: a race is the three capitals of a race code, a role and a weapon setup are words of lower-case letters,
@@ -60,6 +60,7 @@ export const SITE_QUERY_SHAPES = Object.freeze({
   buffs: /^[a-z]{1,16}(?: [a-z]{1,16})?$/,
   haste: /^1$/,
   reinc: /^(?:[1-9]|[1-4][0-9])$/,
+  reinc55: /^(?:[1-9]|[1-4][0-9])$/,
   stab: /^(?:any|main)$/,
   // (these two are built from text: written as literals, the minified script reads `w:/` and `p:/`, which the release check for a path of the maintainer's computer takes for a drive letter)
   w: new RegExp("^[h12]{1,32}$"),

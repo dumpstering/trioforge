@@ -136,9 +136,9 @@ describe("the committed sample", () => parityTests(SAMPLE));
 describeFull("the full set", (full) => {
   parityTests(full);
 
-  it("has 5,000 evaluations", () => {
+  it("has 5,000 evaluations, and 250 more of the bow setup (one for every twenty: RANGED_EVERY of fixture_plan.py)", () => {
     const total = full.paths("evaluate-kits").reduce((sum, path) => sum + full.read(path).evaluations.length, 0);
-    expect(total).toBe(5000);
+    expect(total).toBe(5000 + 250);
   });
 });
 
@@ -160,7 +160,13 @@ function assembledTests(set) {
         const assembled = assembleProfile(bundle, { race: entry.race, role: entry.role, buffs: entry.buffs, ...entry.options });
         const plain = clone(entry.profile);
         const buffset = Object.freeze(buffsetOf(bundle, entry.buffs)); // (a twin of a buff set reads the table of the haste spells)
-        const chosen = bundle.buffs[entry.buffs].set.optional.slice(0, 3);
+        // (the first three optional buffs that do not exclude each other: the first three of the "own" buffs of a Wizard, Magician and Enchanter trio do)
+        const { optional, conflicts } = bundle.buffs[entry.buffs].set;
+        const chosen = [];
+        for (const id of optional) {
+          if (chosen.length < 3 && !conflicts.some(([a, b]) => (a === id && chosen.includes(b)) || (b === id && chosen.includes(a)))) chosen.push(id);
+        }
+        expect(chosen.length, `${entry.buffs}: the optional buffs that can be chosen together`).toBeGreaterThanOrEqual(Math.min(optional.length, 2)); // (the first buff is always taken, so "at least one" would hold nothing: two are chosen wherever the set has two)
         for (const [index, kit] of kits.entries()) {
           const options = { setup: entry.profile.setups[index % entry.profile.setups.length], hasteAssumed: 25, monkBins: bundle.monk_bins ?? undefined, buffset };
           for (const buffs of [null, chosen]) {

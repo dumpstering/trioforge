@@ -322,16 +322,15 @@ test("a beacon that the host puts into the 404 page cannot load, even where the 
 
 // ---- a visitor who is lost ----------------------------------------------------------------------------------------------------------------
 
-test("an item that has no page offers the search, and the search is ready for the visitor on the home page @once", async ({ page, watch }) => {
+test("an item that has no page offers the search of the site, which opens its page @once", async ({ page, watch }) => {
   await staysOn404(page, "/item/no-such-item/");
   const hint = page.locator("#notfound-hint");
   await expect(hint).toBeVisible();
   await expect(hint).toContainText("There is no page for this item.");
   await expect(page.locator("main")).not.toContainText("no-such-item"); // what was typed is not put back into the page
-  await hint.getByRole("link", { name: "Search for a trio" }).click();
-  await expect(page).toHaveURL(/\/#search$/);
-  await expect(page.locator("main")).toHaveAttribute("data-page", "home");
-  await expect(page.locator("#trio-search")).toBeFocused();
+  await hint.getByRole("link", { name: "Search the site" }).click();
+  await expect(page).toHaveURL(/\/search\/$/);
+  await expect(page.locator("main")).toHaveAttribute("data-page", "search");
   expect(watch.problems().filter((line) => !line.includes("no-such-item"))).toEqual([]);
 });
 

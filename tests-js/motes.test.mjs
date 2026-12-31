@@ -9,10 +9,12 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { SLOT_INSTANCES } from "../pipeline/trioforge/site/static/engine/evaluate.js";
 import { atTier, readItemTable } from "../pipeline/trioforge/site/static/engine/items.js";
 import { bestBuffsOfKit, moteWalkOf } from "../pipeline/trioforge/site/static/engine/kitvalue.js";
 import { MOVED_ORDER, MoteError, collect, createMoteWalk } from "../pipeline/trioforge/site/static/engine/motes.js";
 import { assembleProfile, readBundle } from "../pipeline/trioforge/site/static/engine/profile.js";
+import { gear, profileWith, q } from "./engine-hand.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const RESULTS = resolve(ROOT, "fixtures/site/results");
@@ -187,5 +189,76 @@ describe("the walk refuses what the reference refuses (motes.py), with a MoteErr
     expect(valued).toBeGreaterThan(0);
     // and the error is of the kit, at its start: not a step that fails when the walk is half way
     expect(() => moteWalkOf({ bundle, records: new Map(), race: "OGR", role: "tank", buffs: "own", evidence: "wiki", setup: "dw", places: [{ slotIndex: 0, key: head.key, tier: head.tier }] })).toThrow(MoteError);
+  });
+});
+
+describe("an item that cannot be upgraded in the mote order (the tier rule `never`)", () => {
+  // motes.py never offers one a step and does not count it in what is left: its vector has `no_upgrade` (as ItemVec does), which the walk reads.
+  const row = cases.find((one) => one.name.startsWith("the whole order of a small kit: an Ogre with few items"));
+  const stuck = "w90001"; // the first item of that kit (at +4): the other two are a hoop of haste at +0 and a ring at +4
+  const records = new Map(table.records);
+  records.set(stuck, { ...table.records.get(stuck), tier_rule: "never" });
+  const walkWith = (kit, changes = {}) => {
+    const { race, role, buffs, evidence, setup, deity } = row.scenario;
+    return moteWalkOf({ bundle, records, race, role, buffs, evidence, deity: deity ?? null, setup, chosen: row.buffs, motes: null, places: placesOf(kit), ...changes });
+  };
+
+  it("is offered no step, in a kit with others, and is no part of what is left", () => {
+    const others = row.steps.filter((step) => step.key !== stuck);
+    const motes = others.reduce((total, step) => total + step.motes, 0);
+    expect(row.steps.some((step) => step.key === stuck)).toBe(true); // (the order of the kit as it is, with the item that can be upgraded, does raise it)
+    expect(walkWith(row.kit).left()).toBe(motes); // (before any step: the tiers left under +10 of the others alone)
+    const whole = collect(walkWith(row.kit));
+    expect(whole.steps.some((step) => step.key === stuck)).toBe(false);
+    expect(whole.steps.length).toBe(others.length);
+    expect(whole).toMatchObject({ ending: "top", left: 0, spent: motes });
+  });
+
+  it("leaves a kit of such items with nothing to spend a mote on: the order is at its top before it starts, which is not 'no gain'", () => {
+    const kit = row.kit.map((ident) => (ident !== null && split(ident)[0] === stuck ? ident : null));
+    expect(kit.filter((ident) => ident !== null)).toHaveLength(1);
+    expect(collect(walkWith(kit))).toMatchObject({ steps: [], ending: "top", left: 0, spent: 0, nextRun: null });
+  });
+
+  it("has the field on the vector of such an item alone, and the item table that does not say so is the order that the fixture records", () => {
+    expect(atTier(records.get(stuck), 4, bundle).no_upgrade).toBe(true);
+    expect(atTier(table.records.get(stuck), 4, bundle).no_upgrade).toBe(undefined);
+    expect(collect(walkOf(row)).steps.map(shown)).toEqual(row.steps);
+  });
+});
+
+describe("the arrow of a bow in the mote order (the rule `archery.arrow`: the arrow has the tier of the bow), as motes.py has it", () => {
+  // (a bow of 30 damage and delay 22: at ten percent 30 * n * 10 // 100 more damage at the tier n; the arrow is 12 + 12 * n * 10 // 100, Shardwing Arrow; a bow of 8 damage has 8 until +12, so only its arrow rises)
+  const SHARDWING = [12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 24, 25];
+  const RANGE = SLOT_INSTANCES.indexOf("RANGE");
+  const profile = profileWith({ weights: { HP: 1, DMG: 600 }, arrow_dmg: 12, arrow_tiers: SHARDWING, quiver_cut: 0.15 });
+  const bowAt = (dmg, tier) => gear("it-bow", ["RANGE"], { classes: ["RNG"], weapon: { skill: "Archery", dmg: dmg + Math.floor((dmg * tier * 10) / 100), delay: 22, bonus: null, two_handed: false }, tier });
+  const walk = (dmg, tier, changes = {}, profiled = profile) => {
+    const kit = new Array(SLOT_INSTANCES.length).fill(null);
+    kit[RANGE] = bowAt(dmg, tier);
+    return createMoteWalk({ profile: profiled, kit, itemAt: (key, at) => bowAt(dmg, at), setup: "ranged", motes: 1, ...changes });
+  };
+  const named = (step) => step.moved.map(([name, amount]) => [name, amount.toString()]);
+  const one = q(1);
+
+  it("names the arrow among the stats that moved, before the damage of the bow", () => {
+    expect(MOVED_ORDER.slice(-2)).toEqual(["ARROW", "DMG"]);
+    const step = walk(30, 9).step(); // (the bow 57 -> 60 and the arrow 22 -> 24)
+    expect(named(step)).toEqual([["ARROW", q(2).toString()], ["DMG", q(3).toString()]]);
+  });
+
+  it("names a step that only raises the arrow (the bow's own damage does not move)", () => {
+    const step = walk(8, 0).step();
+    expect(step.gain.sign()).toBe(1);
+    expect(named(step)).toEqual([["ARROW", one.toString()]]);
+  });
+
+  it("names no arrow for a profile that counts none, for a table that does not move, or for a bow that is not shot", () => {
+    const flat = profileWith({ weights: { HP: 1, DMG: 600 }, arrow_dmg: 12, quiver_cut: 0.15 });
+    expect(named(walk(30, 9, {}, flat).step())).toEqual([["DMG", q(3).toString()]]);
+    expect(named(walk(30, 9, {}, profileWith({ weights: { HP: 1, DMG: 600 }, arrow_dmg: 12, arrow_tiers: [12], quiver_cut: 0.15 })).step())).toEqual([["DMG", q(3).toString()]]);
+    const dw = walk(30, 9, { setup: "dw" }); // (the range place scores nothing under another setup: nothing to name, and nothing to gain)
+    expect(dw.step()).toBe(null);
+    expect(dw.ending()).toBe("no-gain");
   });
 });

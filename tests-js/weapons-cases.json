@@ -1,0 +1,1549 @@
+{
+ "cases": [
+  {
+   "id": "a tank: one setup is clearly best",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "1h-shield",
+     "value": 10000,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    },
+    {
+     "setup": "2h",
+     "value": 10416,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10740,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "dw",
+   "default": "dw",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "Dual wield is best here: 3.1% ahead of a two-hander and 7.4% ahead of a one-hander and shield in kit value.",
+    "names": "Showing dual wield: Aldryn, Blade of the Ocean and Katana of Endurance.",
+    "keys": [
+     "w101",
+     "w102"
+    ],
+    "best": "dw",
+    "tied": [
+     "dw"
+    ],
+    "shown": "dw"
+   }
+  },
+  {
+   "id": "the table shows a setup that is behind: the line says by how much the best is ahead",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "1h-shield",
+     "value": 10000,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    },
+    {
+     "setup": "2h",
+     "value": 10416,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10740,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "2h",
+   "default": "dw",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "Dual wield is best here: 3.1% ahead of a two-hander and 7.4% ahead of a one-hander and shield in kit value.",
+    "names": "Showing a two-hander (dual wield is 3.1% ahead): Bo Staff of Trorsmang.",
+    "keys": [
+     "w103"
+    ],
+    "best": "dw",
+    "tied": [
+     "dw"
+    ],
+    "shown": "2h"
+   }
+  },
+  {
+   "id": "a setup that is not among the options is read as the best",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "1h-shield",
+     "value": 10000,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    },
+    {
+     "setup": "2h",
+     "value": 10416,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10740,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "stick",
+   "default": "dw",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "Dual wield is best here: 3.1% ahead of a two-hander and 7.4% ahead of a one-hander and shield in kit value.",
+    "names": "Showing dual wield: Aldryn, Blade of the Ocean and Katana of Endurance.",
+    "keys": [
+     "w101",
+     "w102"
+    ],
+    "best": "dw",
+    "tied": [
+     "dw"
+    ],
+    "shown": "dw"
+   }
+  },
+  {
+   "id": "a melee build says no more than the figure",
+   "role": "melee",
+   "options": [
+    {
+     "setup": "2h",
+     "value": 10120,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10000,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "2h",
+   "default": "2h",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "A two-hander is best here: 1.2% ahead of dual wield in kit value.",
+    "names": "Showing a two-hander: Bo Staff of Trorsmang.",
+    "keys": [
+     "w103"
+    ],
+    "best": "2h",
+    "tied": [
+     "2h"
+    ],
+    "shown": "2h"
+   }
+  },
+  {
+   "id": "two setups within half a percent are as good as each other",
+   "role": "melee",
+   "options": [
+    {
+     "setup": "2h",
+     "value": 10000,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 9960,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "dw",
+   "default": "2h",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "A two-hander and dual wield are as good as each other here: within half a percent in kit value.",
+    "names": "Showing dual wield: Aldryn, Blade of the Ocean and Katana of Endurance.",
+    "keys": [
+     "w101",
+     "w102"
+    ],
+    "best": "2h",
+    "tied": [
+     "2h",
+     "dw"
+    ],
+    "shown": "dw"
+   }
+  },
+  {
+   "id": "a gap that shows as 0.5% is a gap",
+   "role": "melee",
+   "options": [
+    {
+     "setup": "2h",
+     "value": 10049,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10000,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "2h",
+   "default": "2h",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "A two-hander is best here: 0.5% ahead of dual wield in kit value.",
+    "names": "Showing a two-hander: Bo Staff of Trorsmang.",
+    "keys": [
+     "w103"
+    ],
+    "best": "2h",
+    "tied": [
+     "2h"
+    ],
+    "shown": "2h"
+   }
+  },
+  {
+   "id": "a gap that shows as 0.4% is none",
+   "role": "melee",
+   "options": [
+    {
+     "setup": "2h",
+     "value": 10044,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10000,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "2h",
+   "default": "2h",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "A two-hander and dual wield are as good as each other here: within half a percent in kit value.",
+    "names": "Showing a two-hander: Bo Staff of Trorsmang.",
+    "keys": [
+     "w103"
+    ],
+    "best": "2h",
+    "tied": [
+     "2h",
+     "dw"
+    ],
+    "shown": "2h"
+   }
+  },
+  {
+   "id": "a tie and a setup behind both: they are at least so far ahead of it",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "1h-shield",
+     "value": 9000,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    },
+    {
+     "setup": "2h",
+     "value": 9970,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10000,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "dw",
+   "default": "dw",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "Dual wield and a two-hander are as good as each other here: within half a percent in kit value. Both are at least 10.8% ahead of a one-hander and shield.",
+    "names": "Showing dual wield: Aldryn, Blade of the Ocean and Katana of Endurance.",
+    "keys": [
+     "w101",
+     "w102"
+    ],
+    "best": "dw",
+    "tied": [
+     "dw",
+     "2h"
+    ],
+    "shown": "dw"
+   }
+  },
+  {
+   "id": "three setups as good as each other, and the one behind",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "1h-shield",
+     "value": 10000,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    },
+    {
+     "setup": "2h",
+     "value": 10010,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10020,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    },
+    {
+     "setup": "ranged",
+     "value": 9000,
+     "main": {
+      "name": "Blood's Unity",
+      "key": "w107"
+     },
+     "off": {
+      "name": "Shield of the Stalwart Seas",
+      "key": "w108"
+     },
+     "range": {
+      "name": "Drolvarg Warbow",
+      "key": "w106"
+     }
+    }
+   ],
+   "shown": "dw",
+   "default": "dw",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "Dual wield, a one-hander and shield and a two-hander are as good as each other here: within half a percent in kit value. All are at least 11.1% ahead of a bow.",
+    "names": "Showing dual wield: Aldryn, Blade of the Ocean and Katana of Endurance.",
+    "keys": [
+     "w101",
+     "w102"
+    ],
+    "best": "dw",
+    "tied": [
+     "dw",
+     "1h-shield",
+     "2h"
+    ],
+    "shown": "dw"
+   }
+  },
+  {
+   "id": "a rounded gap: 3.14% is 3.1%",
+   "role": "melee",
+   "options": [
+    {
+     "setup": "2h",
+     "value": 10314,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10000,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "2h",
+   "default": "2h",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "A two-hander is best here: 3.1% ahead of dual wield in kit value.",
+    "names": "Showing a two-hander: Bo Staff of Trorsmang.",
+    "keys": [
+     "w103"
+    ],
+    "best": "2h",
+    "tied": [
+     "2h"
+    ],
+    "shown": "2h"
+   }
+  },
+  {
+   "id": "a rounded gap: 3.16% is 3.2%",
+   "role": "melee",
+   "options": [
+    {
+     "setup": "2h",
+     "value": 10316,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10000,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "2h",
+   "default": "2h",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "A two-hander is best here: 3.2% ahead of dual wield in kit value.",
+    "names": "Showing a two-hander: Bo Staff of Trorsmang.",
+    "keys": [
+     "w103"
+    ],
+    "best": "2h",
+    "tied": [
+     "2h"
+    ],
+    "shown": "2h"
+   }
+  },
+  {
+   "id": "the Bow setup of a tank, shown while it is behind",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "1h-shield",
+     "value": 10000,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    },
+    {
+     "setup": "2h",
+     "value": 10416,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10740,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    },
+    {
+     "setup": "ranged",
+     "value": 9000,
+     "main": {
+      "name": "Blood's Unity",
+      "key": "w107"
+     },
+     "off": {
+      "name": "Shield of the Stalwart Seas",
+      "key": "w108"
+     },
+     "range": {
+      "name": "Drolvarg Warbow",
+      "key": "w106"
+     }
+    }
+   ],
+   "shown": "ranged",
+   "default": "dw",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "Dual wield is best here: 3.1% ahead of a two-hander, 7.4% ahead of a one-hander and shield and 19.3% ahead of a bow in kit value.",
+    "names": "Showing a bow (dual wield is 19.3% ahead): Drolvarg Warbow, with Blood's Unity and Shield of the Stalwart Seas in the hands.",
+    "keys": [
+     "w107",
+     "w108",
+     "w106"
+    ],
+    "best": "dw",
+    "tied": [
+     "dw"
+    ],
+    "shown": "ranged"
+   }
+  },
+  {
+   "id": "a build with one setup",
+   "role": "melee",
+   "options": [
+    {
+     "setup": "2h",
+     "value": 10000,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    }
+   ],
+   "shown": "2h",
+   "default": "2h",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "This build has one weapon setup: a two-hander.",
+    "names": "Showing a two-hander: Bo Staff of Trorsmang.",
+    "keys": [
+     "w103"
+    ],
+    "best": "2h",
+    "tied": [
+     "2h"
+    ],
+    "shown": "2h"
+   }
+  },
+  {
+   "id": "the Archer: its one setup is a bow, and the line says which",
+   "role": "ranged",
+   "options": [
+    {
+     "setup": "ranged",
+     "value": 10000,
+     "main": {
+      "name": "Blood's Unity",
+      "key": "w107"
+     },
+     "off": {
+      "name": "Shield of the Stalwart Seas",
+      "key": "w108"
+     },
+     "range": {
+      "name": "Drolvarg Warbow",
+      "key": "w106"
+     }
+    }
+   ],
+   "shown": "ranged",
+   "default": "ranged",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "This build plays one weapon setup, a bow.",
+    "names": "The bow is Drolvarg Warbow, with Blood's Unity and Shield of the Stalwart Seas in the hands.",
+    "keys": [
+     "w107",
+     "w108",
+     "w106"
+    ],
+    "best": "ranged",
+    "tied": [
+     "ranged"
+    ],
+    "shown": "ranged"
+   }
+  },
+  {
+   "id": "the Archer with empty hands",
+   "role": "ranged",
+   "options": [
+    {
+     "setup": "ranged",
+     "value": 10000,
+     "main": null,
+     "off": null,
+     "range": {
+      "name": "Drolvarg Warbow",
+      "key": "w106"
+     }
+    }
+   ],
+   "shown": "ranged",
+   "default": "ranged",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "This build plays one weapon setup, a bow.",
+    "names": "The bow is Drolvarg Warbow.",
+    "keys": [
+     "w106"
+    ],
+    "best": "ranged",
+    "tied": [
+     "ranged"
+    ],
+    "shown": "ranged"
+   }
+  },
+  {
+   "id": "the Archer whose bow is missing",
+   "role": "ranged",
+   "options": [
+    {
+     "setup": "ranged",
+     "value": 10000,
+     "main": null,
+     "off": null,
+     "range": null
+    }
+   ],
+   "shown": "ranged",
+   "default": "ranged",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "This build plays one weapon setup, a bow.",
+    "names": "The bow is no bow.",
+    "keys": [],
+    "best": "ranged",
+    "tied": [
+     "ranged"
+    ],
+    "shown": "ranged"
+   }
+  },
+  {
+   "id": "a shield build scores no weapon damage: the setups tie, and the page says why",
+   "role": "shield",
+   "options": [
+    {
+     "setup": "1h-shield",
+     "value": 5000,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    },
+    {
+     "setup": "stick",
+     "value": 5000,
+     "main": {
+      "name": "Rod of Quiet Thought",
+      "key": "w109"
+     },
+     "off": null,
+     "range": null
+    }
+   ],
+   "shown": "1h-shield",
+   "default": "1h-shield",
+   "noMelee": true,
+   "exact": true,
+   "expect": {
+    "text": "A one-hander and shield and a stat stick are as good as each other here: within half a percent in kit value. This build scores no weapon damage or haste, so only the stats on the items count.",
+    "names": "Showing a one-hander and shield: Mace of Ward and Shield of Elders.",
+    "keys": [
+     "w104",
+     "w105"
+    ],
+    "best": "1h-shield",
+    "tied": [
+     "1h-shield",
+     "stick"
+    ],
+    "shown": "1h-shield"
+   }
+  },
+  {
+   "id": "a caster: the stat stick is a little ahead",
+   "role": "caster",
+   "options": [
+    {
+     "setup": "stick",
+     "value": 5065,
+     "main": {
+      "name": "Rod of Quiet Thought",
+      "key": "w109"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "1h-shield",
+     "value": 5000,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    }
+   ],
+   "shown": "stick",
+   "default": "stick",
+   "noMelee": true,
+   "exact": true,
+   "expect": {
+    "text": "A stat stick is best here: 1.3% ahead of a one-hander and shield in kit value. This build scores no weapon damage or haste, so only the stats on the items count.",
+    "names": "Showing a stat stick: Rod of Quiet Thought.",
+    "keys": [
+     "w109"
+    ],
+    "best": "stick",
+    "tied": [
+     "stick"
+    ],
+    "shown": "stick"
+   }
+  },
+  {
+   "id": "a setup the data has no row for is left out: one is left",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "2h",
+     "value": 10416,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    }
+   ],
+   "shown": "2h",
+   "default": "2h",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "This build has one weapon setup: a two-hander.",
+    "names": "Showing a two-hander: Bo Staff of Trorsmang.",
+    "keys": [
+     "w103"
+    ],
+    "best": "2h",
+    "tied": [
+     "2h"
+    ],
+    "shown": "2h"
+   }
+  },
+  {
+   "id": "a setup with no value above zero is not compared",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "dw",
+     "value": 0,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    },
+    {
+     "setup": "2h",
+     "value": 10416,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "1h-shield",
+     "value": -5,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    }
+   ],
+   "shown": "dw",
+   "default": "2h",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "This build has one weapon setup: a two-hander.",
+    "names": "Showing a two-hander: Bo Staff of Trorsmang.",
+    "keys": [
+     "w103"
+    ],
+    "best": "2h",
+    "tied": [
+     "2h"
+    ],
+    "shown": "2h"
+   }
+  },
+  {
+   "id": "no setup at all: nothing is said",
+   "role": "tank",
+   "options": [],
+   "shown": "dw",
+   "default": null,
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "",
+    "names": "",
+    "keys": [],
+    "best": null,
+    "tied": [],
+    "shown": null
+   }
+  },
+  {
+   "id": "no setup with a value: nothing is said",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "dw",
+     "value": 0,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "dw",
+   "default": "dw",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "",
+    "names": "",
+    "keys": [],
+    "best": null,
+    "tied": [],
+    "shown": null
+   }
+  },
+  {
+   "id": "the table holds the precomputed answer for settings that no shard answers",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "1h-shield",
+     "value": 10000,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    },
+    {
+     "setup": "2h",
+     "value": 10416,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10740,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "dw",
+   "default": "dw",
+   "noMelee": false,
+   "exact": false,
+   "expect": {
+    "text": "Dual wield is best here: 3.1% ahead of a two-hander and 7.4% ahead of a one-hander and shield in kit value.",
+    "names": "Showing dual wield: Aldryn, Blade of the Ocean and Katana of Endurance. This is the precomputed answer, not for your settings.",
+    "keys": [
+     "w101",
+     "w102"
+    ],
+    "best": "dw",
+    "tied": [
+     "dw"
+    ],
+    "shown": "dw"
+   }
+  },
+  {
+   "id": "an empty hand is not named",
+   "role": "melee",
+   "options": [
+    {
+     "setup": "2h",
+     "value": 10120,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10000,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": null,
+     "range": null
+    }
+   ],
+   "shown": "dw",
+   "default": "2h",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "A two-hander is best here: 1.2% ahead of dual wield in kit value.",
+    "names": "Showing dual wield (a two-hander is 1.2% ahead): Aldryn, Blade of the Ocean.",
+    "keys": [
+     "w101"
+    ],
+    "best": "2h",
+    "tied": [
+     "2h"
+    ],
+    "shown": "dw"
+   }
+  },
+  {
+   "id": "hands that are both empty",
+   "role": "melee",
+   "options": [
+    {
+     "setup": "2h",
+     "value": 10120,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10000,
+     "main": null,
+     "off": null,
+     "range": null
+    }
+   ],
+   "shown": "dw",
+   "default": "2h",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "A two-hander is best here: 1.2% ahead of dual wield in kit value.",
+    "names": "Showing dual wield (a two-hander is 1.2% ahead): nothing.",
+    "keys": [],
+    "best": "2h",
+    "tied": [
+     "2h"
+    ],
+    "shown": "dw"
+   }
+  },
+  {
+   "id": "the page's own setup is called best where a bow has the higher value: the bow is said in a second sentence",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "1h-shield",
+     "value": 10000,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    },
+    {
+     "setup": "2h",
+     "value": 9900,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "ranged",
+     "value": 10810,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": {
+      "name": "Bow of Winds",
+      "key": "w110"
+     }
+    }
+   ],
+   "shown": "1h-shield",
+   "default": "1h-shield",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "A one-hander and shield is best here: 1.0% ahead of a two-hander in kit value. A bow scores 8.1% higher in kit value, but the page opens on a one-hander and shield.",
+    "names": "Showing a one-hander and shield: Mace of Ward and Shield of Elders.",
+    "keys": [
+     "w104",
+     "w105"
+    ],
+    "best": "1h-shield",
+    "tied": [
+     "1h-shield"
+    ],
+    "shown": "1h-shield"
+   }
+  },
+  {
+   "id": "a higher value that is not the page's own, for a setup the build is not played with, says why, and a shown bow is no one's runner-up",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "1h-shield",
+     "value": 10000,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    },
+    {
+     "setup": "2h",
+     "value": 9900,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "ranged",
+     "value": 10810,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": {
+      "name": "Bow of Winds",
+      "key": "w110"
+     }
+    }
+   ],
+   "shown": "ranged",
+   "default": "1h-shield",
+   "notPlayed": [
+    "ranged"
+   ],
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "A one-hander and shield is best here: 1.0% ahead of a two-hander in kit value. A bow scores 8.1% higher in kit value, but this build is not played with a bow.",
+    "names": "Showing a bow: Bow of Winds, with Mace of Ward and Shield of Elders in the hands.",
+    "keys": [
+     "w104",
+     "w105",
+     "w110"
+    ],
+    "best": "1h-shield",
+    "tied": [
+     "1h-shield"
+    ],
+    "shown": "ranged"
+   }
+  },
+  {
+   "id": "a setup within half a percent above the page's own is as good as it, and both are ahead of the rest",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "1h-shield",
+     "value": 10000,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    },
+    {
+     "setup": "2h",
+     "value": 10040,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 9000,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "1h-shield",
+   "default": "1h-shield",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "A one-hander and shield and a two-hander are as good as each other here: within half a percent in kit value. Both are at least 11.1% ahead of dual wield.",
+    "names": "Showing a one-hander and shield: Mace of Ward and Shield of Elders.",
+    "keys": [
+     "w104",
+     "w105"
+    ],
+    "best": "1h-shield",
+    "tied": [
+     "1h-shield",
+     "2h"
+    ],
+    "shown": "1h-shield"
+   }
+  },
+  {
+   "id": "a setup that is no further than half a percent from the lowest of the tied is not one they are ahead of: no 'at least' is said of it",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "1h-shield",
+     "value": 10000,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    },
+    {
+     "setup": "2h",
+     "value": 9960,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 9940,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "1h-shield",
+   "default": "1h-shield",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "A one-hander and shield and a two-hander are as good as each other here: within half a percent in kit value.",
+    "names": "Showing a one-hander and shield: Mace of Ward and Shield of Elders.",
+    "keys": [
+     "w104",
+     "w105"
+    ],
+    "best": "1h-shield",
+    "tied": [
+     "1h-shield",
+     "2h"
+    ],
+    "shown": "1h-shield"
+   }
+  },
+  {
+   "id": "the only other setup has the higher value: the page's own is best, and the second sentence says what the other scores",
+   "role": "melee",
+   "options": [
+    {
+     "setup": "2h",
+     "value": 10000,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10500,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "2h",
+   "default": "2h",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "A two-hander is best here. Dual wield scores 5.0% higher in kit value, but the page opens on a two-hander.",
+    "names": "Showing a two-hander: Bo Staff of Trorsmang.",
+    "keys": [
+     "w103"
+    ],
+    "best": "2h",
+    "tied": [
+     "2h"
+    ],
+    "shown": "2h"
+   }
+  },
+  {
+   "id": "the table shows a setup that is not the page's own: it says who is ahead, as it did",
+   "role": "tank",
+   "options": [
+    {
+     "setup": "1h-shield",
+     "value": 10000,
+     "main": {
+      "name": "Mace of Ward",
+      "key": "w104"
+     },
+     "off": {
+      "name": "Shield of Elders",
+      "key": "w105"
+     },
+     "range": null
+    },
+    {
+     "setup": "2h",
+     "value": 9500,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    }
+   ],
+   "shown": "2h",
+   "default": "1h-shield",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "A one-hander and shield is best here: 5.3% ahead of a two-hander in kit value.",
+    "names": "Showing a two-hander (a one-hander and shield is 5.3% ahead): Bo Staff of Trorsmang.",
+    "keys": [
+     "w103"
+    ],
+    "best": "1h-shield",
+    "tied": [
+     "1h-shield"
+    ],
+    "shown": "2h"
+   }
+  },
+  {
+   "id": "the page's own setup is not among those that have a value: the highest value stands in for it",
+   "role": "melee",
+   "options": [
+    {
+     "setup": "2h",
+     "value": 10000,
+     "main": {
+      "name": "Bo Staff of Trorsmang",
+      "key": "w103"
+     },
+     "off": null,
+     "range": null
+    },
+    {
+     "setup": "dw",
+     "value": 10500,
+     "main": {
+      "name": "Aldryn, Blade of the Ocean",
+      "key": "w101"
+     },
+     "off": {
+      "name": "Katana of Endurance",
+      "key": "w102"
+     },
+     "range": null
+    }
+   ],
+   "shown": "dw",
+   "default": "1h-shield",
+   "noMelee": false,
+   "exact": true,
+   "expect": {
+    "text": "Dual wield is best here: 5.0% ahead of a two-hander in kit value.",
+    "names": "Showing dual wield: Aldryn, Blade of the Ocean and Katana of Endurance.",
+    "keys": [
+     "w101",
+     "w102"
+    ],
+    "best": "dw",
+    "tied": [
+     "dw"
+    ],
+    "shown": "dw"
+   }
+  }
+ ]
+}

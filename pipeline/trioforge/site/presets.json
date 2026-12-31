@@ -1,0 +1,61 @@
+{
+  "version": "2026-12-14",
+  "seal": "model",
+  "source": "TrioForge judgment",
+  "notes": [
+    "A preset moves how much each stat counts when a kit is chosen, and nothing else. It sets the same priorities that the trio page offers under \"Adjust the weights yourself\" and the same sliders that it offers under Assumptions, Weights, so a link to a preset is an ordinary weights link, and the kit is worked out as for any other weights. The button \"Resists first\" under \"Adjust the weights yourself\" is another choice of the same kind: it puts resists at Top and armor class at Low, which is stronger than Hard-instance resists, and it is not a preset.",
+    "A number such as x2 means that the stat counts twice what the build's own weight gives it, and a stat that is not named stays at x1. A stat that a build does not weigh at all (haste for a caster, mana for a trio with no mana pool) stays as it is, whatever a preset says, so only the multipliers that the page really sets for a build are listed here, and a preset that would move only such stats is not offered there.",
+    "Presets are judgments, not measurements: nobody knows how much a player wants resists in a hard instance, so these are starting points to move from.",
+    "A preset is offered only for the builds where it changes the kit enough to show. Each was tried on the builds of four trios (PAL/MNK/BER, CLR/SHD/SHM, RNG/ROG/BST and WIZ/MAG/ENC, at +11 and level 55), and a build that a preset left alone, or changed too little in the stat it is for, does not list it. The tries were made with the kits from before the fifth that +11 adds to plain values, and the page still leaves out a preset that cannot change the kit it shows. Where a build's own weights are far from the others' (the Shield caster weighs resists at 1.5 and a melee build at 0.2) the build has a multiplier of its own."
+  ],
+  "presets": [
+    {
+      "id": "balanced",
+      "label": "Balanced",
+      "says": "The published kit: each build's own weights, with nothing moved.",
+      "builds": ["tank", "shield", "melee", "ranged", "castertank", "caster"]
+    },
+    {
+      "id": "survive",
+      "label": "Survive hard hits",
+      "says": "Counts hit points and armor class twice as much and attack and haste half as much: a kit that takes hits better and deals less.",
+      "builds": ["tank", "shield", "castertank"],
+      "priorities": {"hp": 2, "ac": 2, "atk": 0.5, "haste": 0.5}
+    },
+    {
+      "id": "resists",
+      "label": "Hard-instance resists",
+      "says": "Counts all five resists far more, for content where spells decide the fight. It gives up some hit points, armor class and mana to get them.",
+      "builds": ["tank", "shield", "castertank", "caster"],
+      "priorities": {"resists": 4},
+      "by_build": {
+        "shield": {"priorities": {"resists": 2}}
+      }
+    },
+    {
+      "id": "harder",
+      "label": "Hit harder",
+      "says": "Counts attack four times and haste twice as much, and armor class half as much: a kit that hits harder and takes hits worse. Weapons may change.",
+      "builds": ["tank", "melee", "ranged"],
+      "priorities": {"atk": 4, "haste": 2, "ac": 0.5}
+    },
+    {
+      "id": "mana",
+      "label": "More mana",
+      "says": "Counts maximum mana, and the mana a kit gets back, twice as much: a bigger pool for a build that casts as well as fights.",
+      "builds": ["tank", "shield", "melee", "ranged"],
+      "priorities": {"mana": 2},
+      "by_build": {
+        "shield": {"priorities": {"mana": 4}}
+      }
+    }
+  ],
+  "left_out": [
+    {
+      "id": "long-fights",
+      "label": "Long fights",
+      "says": "Counts hit point, mana and endurance regeneration over a longer stretch of fighting.",
+      "why": "It was tried before a point of hit point or endurance regeneration was valued over one minute in place of three, and it has not been tried again since. The kits of that time sat at the regeneration caps, so doubling the weight of all three regenerations changed no slot of any build that was tried, and the longest stretch of fighting the page can set (the regeneration slider, at most twice the build's own) is too short to show an effect. Counting regeneration over ten minutes of fighting or more changed one or two slots of a tank and a caster, and the page has no setting for how long a fight lasts."
+    }
+  ]
+}

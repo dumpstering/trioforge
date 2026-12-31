@@ -1997,3 +1997,7 @@ def test_the_real_catalog_gives_the_pool_the_design_expects_for_the_milestone_tr
     assert config.default_evidence == ("strict" if strict_pool else "wiki") and meta.data_release.startswith("data-")  # (the strict view is the default once its pool is not empty)
     ctx = grid.Context(config)
     assert len(ctx.pool("wiki", 4)) == len(wiki) and len(ctx.pool("strict", 4)) == len(strict_pool)
+
+
+def test_an_item_that_cannot_be_upgraded_arrives_at_plus_zero_in_the_item_table():
+    assert shards.arrival_tier("never", RULES) == 0 and type(shards.arrival_tier("never", RULES)) is int

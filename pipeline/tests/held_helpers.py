@@ -50,6 +50,19 @@ def flagged_of(path: Path) -> frozenset[int]:
     return frozenset(zone["id"] for zone in load_strict(path)["zones"] if zone["flagged"])
 
 
+def zones_open_by_the_hand_lists(zone_ids) -> frozenset[int]:
+    """The ids of ``zone_ids`` (the held zones) that the LIVE hand lists say exist although the client does not flag them: the zones that the live table lost the flag of and the game still has (Veeshan's Peak since the client of
+    2026-12-14: its row reads 0 and 0). The ladder reads such a zone as live, whichever way it learns it, so the tests of the mechanism, which are about the table of the patch (the 27 flagged), read the live table with these
+    put back."""
+    return frozenset(ev.load_hand_lists(REPO / "rules" / "hand-lists.json").exists_unflagged_ids & frozenset(zone_ids))
+
+
+def table_with_the_open_zones_flagged(rows, zone_ids) -> list[dict]:
+    """The rows of a zone table with the flag of the zones of ``zone_ids`` that the live hand lists say exist put back (see :func:`zones_open_by_the_hand_lists`); the rows are copies."""
+    open_ids = zones_open_by_the_hand_lists(zone_ids)
+    return [{**row, "flagged": True} if row["id"] in open_ids else dict(row) for row in rows]
+
+
 def hand_data_of(data, *, era_in=(), era_out=()) -> dict:
     """The hand lists ``data`` (as a file says them) with the tags of ``era_in`` read as in era and those of ``era_out`` as out of era, in memory."""
     data = copy.deepcopy(data)

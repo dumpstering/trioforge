@@ -15,12 +15,15 @@ past ``k = 1``, so the common case costs one evaluation for each item. The kit i
 (:func:`trioforge.model.formulas.evaluate_truthful`: the weapons are paid the haste the kit counts; the profile's role, race and weights, the weapon setup, and the optional buffs the kit was
 made with, all held fixed). A step takes the run with the highest rate; of equal rates the shorter run, then the place that comes first in the kit's order (the order of
 :data:`trioforge.model.items.SLOT_INSTANCES`, the page's own), and applies the whole run: one line of the list, ``k`` motes spent. With a limit of motes a run longer than the motes left
-is not eligible. In this model a one-tier raise never lowers the value (every stat of an item only rises with its tier and its weight only falls, and the value falls with neither a
-stat nor a lighter kit), so every gain is at least nothing; the definition says "more than nothing" all the same, and a loss on the way to a gain is passed over.
+is not eligible. For most items a one-tier raise never lowers the value (every stat of an item only rises with its tier and its weight only falls, and the value falls with neither a
+stat nor a lighter kit), but not for an item whose negative stats grow with its tier (the catalog's ``negatives``, the rule ``tier.negatives_grow``): its raise can cost value, and the definition says "more than nothing" for
+that reason: a raise that costs is never a step, and a loss on the way to a gain is passed over. An item that loses at every length has no run.
+
+**An item that cannot be upgraded** (``ItemVec.no_upgrade``, the catalog's tier rule ``never``) is never raised: it has no mote to spend and is not counted in ``left``, whatever tier the kit is at, and no step names it.
 
 **The end.** The order ends when every item is at +10 or higher (``"top"``: there is nothing to spend a mote on; an empty kit ends so too), when the motes asked for are spent or no eligible run fits
 in what is left (``"motes"``: ``next_run`` is the length of the run that did not fit, or ``None`` when the limit was reached), or when no item has a run (``"no-gain"``: a stat past its
-cap, a haste that cannot pass the best worn one: nothing that is left gains anything, at any length). ``left`` is how many more motes could still be spent (the tiers left under +10 over
+cap, a haste that cannot pass the best worn one, an item whose negative stats grow and whose raise would cost value: nothing that is left gains anything, at any length). ``left`` is how many more motes could still be spent (the tiers left under +10 over
 every item below +10): after ``"no-gain"`` that many motes are possible and none of them gains anything. ``spent`` is the motes spent, which is more than the number of steps when a run is longer
 than one.
 
@@ -28,16 +31,19 @@ than one.
 
 **The stats that moved** (:attr:`MoteStep.moved`): the kit totals the evaluator counts (:data:`MOVED_ORDER`: the sheet armor class, the HP, mana and endurance pools, the
 seven attributes with the gear, the buffs and the race in them, the haste counted, the attack, the five resists as they count against the cap and the three regens) that
-changed by the step, each with its exact change, in that order; and ``DMG``, the weapon damage of the item itself, when the item is a weapon.
+changed by the step, each with its exact change, in that order; ``ARROW``, the damage of the assumed arrow that the shot of a bow counts, when the step raises a bow in the range place of a kit that shoots (its
+arrow has the tier of the bow, so a step can raise the arrow and nothing else of the bow: ``archery.arrow``); and ``DMG``, the weapon damage of the item itself, when the item is a weapon.
 """
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any
 
+from trioforge.model import archery
 from trioforge.model import formulas as fm
 from trioforge.model.items import SLOT_INSTANCES, ItemVec, at_tier
 from trioforge.solver.model import eval_buff_totals
@@ -47,10 +53,12 @@ __all__ = ["MOTE_TOP", "MOVED_ORDER", "MoteOrder", "MoteStep", "mote_order"]
 #: the highest tier a mote raises an item to (``tier.void_mote``): the world's top tier may be above it (+11, which a Void Fragment opens), and a mote never takes an item there
 MOTE_TOP = 10
 
-#: the stats a step may move, in the order they are listed: the totals of the evaluator, then the damage of a weapon
+#: the stats a step may move, in the order they are listed: the totals of the evaluator, then the damage of the arrow a bow shoots and the damage of a weapon
 MOVED_ORDER: tuple[str, ...] = (
-    "AC", "HP", "MANA", "END", *fm.ATTRIBUTES, "HASTE", "ATK", *fm.SCHOOLS, "HPREG", "MANAREG", "ENDREG", "DMG",
+    "AC", "HP", "MANA", "END", *fm.ATTRIBUTES, "HASTE", "ATK", *fm.SCHOOLS, "HPREG", "MANAREG", "ENDREG", "ARROW", "DMG",
 )  # fmt: skip
+_RANGE = SLOT_INSTANCES.index("RANGE")  # the place a bow stands in
+_BOW_SKILL = "archery"  # the skill of a bow (read without regard to case, as the evaluator reads it)
 ENDINGS = ("top", "motes", "no-gain")
 
 
@@ -90,7 +98,7 @@ class MoteOrder:
 
 
 def _totals(totals: Mapping[str, Any]) -> dict[str, Fraction]:
-    """The totals the order lists (everything of :data:`MOVED_ORDER` but the damage of a weapon), as exact numbers."""
+    """The totals the order lists (everything of :data:`MOVED_ORDER` but the arrow and the damage of a weapon), as exact numbers."""
     found = {
         "AC": totals["sheet"]["total"], "HP": totals["pools"]["HP"], "MANA": totals["pools"]["MANA"], "END": totals["pools"]["END"],
         "HASTE": totals["haste"]["counted"], "ATK": totals["atk"],
@@ -104,9 +112,23 @@ def _totals(totals: Mapping[str, Any]) -> dict[str, Fraction]:
     return {name: fm.fr(amount) for name, amount in found.items()}
 
 
-def _moved(before: Mapping[str, Any], after: Mapping[str, Any], old: ItemVec, new: ItemVec) -> tuple[tuple[str, Fraction], ...]:
+def _arrow(p: fm.EvalProfile, setup: str | None, place: int, item: ItemVec) -> Fraction | None:
+    """The damage of the arrow that the evaluator counts for ``item`` worn in ``place`` (:func:`trioforge.model.archery.arrow_at_tier`, at the item's own tier), or None where no arrow is counted: a place that is not
+    the range place, a setup that is not the bow's, an item that is no bow or has no damage or no delay (:func:`trioforge.model.formulas.weapon_index`)."""
+    weapon = item.weapon
+    if setup != "ranged" or place != _RANGE or weapon is None or (weapon.skill or "").casefold() != _BOW_SKILL or not weapon.dmg > 0 or not weapon.delay > 0:
+        return None
+    return fm.fr(archery.arrow_at_tier(p.arrow_dmg, p.arrow_tiers, item.tier))
+
+
+def _moved(
+    before: Mapping[str, Any], after: Mapping[str, Any], old: ItemVec, new: ItemVec, arrows: tuple[Fraction | None, Fraction | None] = (None, None),
+) -> tuple[tuple[str, Fraction], ...]:
+    """The stats a step moved (:data:`MOVED_ORDER`); ``arrows`` are the arrow's damage before and after (:func:`_arrow`), which only a bow in the range place of the bow setup has."""
     was, now = _totals(before), _totals(after)
     moved = [(name, now[name] - was[name]) for name in MOVED_ORDER if name in now and now[name] != was[name]]
+    if arrows[0] is not None and arrows[1] is not None and arrows[1] != arrows[0]:
+        moved.append(("ARROW", arrows[1] - arrows[0]))
     if old.weapon is not None and new.weapon is not None and new.weapon.dmg != old.weapon.dmg:
         moved.append(("DMG", Fraction(new.weapon.dmg - old.weapon.dmg)))
     return tuple(moved)
@@ -118,7 +140,7 @@ def mote_order(
 ) -> MoteOrder:
     """The order in which to spend ``motes`` motes (all that can be spent, when ``None``) on ``kit``, a list of 22 items or ``None`` (the places of
     :data:`trioforge.model.items.SLOT_INSTANCES`), each at its own tier. ``records`` are the catalog records by item key (an item at another tier is made from its record by
-    :func:`trioforge.model.items.at_tier`, under ``rules`` and the weapon rate ``weapon_pct``). ``profile``, ``setup`` and ``buffset`` are the evaluator's, and ``buffs`` the
+    :func:`trioforge.model.items.at_tier`, under ``rules`` and the weapon rate ``weapon_pct``: the arrow of a profile that has the tier of the bow has its table made again at that rate, as the robustness run makes it). ``profile``, ``setup`` and ``buffset`` are the evaluator's, and ``buffs`` the
     ids of the optional buffs of ``buffset`` that the kit is valued with (none by default); without a ``buffset`` the kit is valued under the profile's own buffs.
 
     ``procs`` is the :class:`~trioforge.model.procs.ProcTable` of the trio (None: no proc counts): the weapon term of every kit counts the proc each hand that swings has, with the Lore items
@@ -139,6 +161,8 @@ def mote_order(
         raise ValueError("buffs are chosen from a buffset: none was given")
     totals = eval_buff_totals(buffset.totals(chosen)) if buffset is not None else None
     p = fm.compile_profile(profile)
+    if weapon_pct is not None and p.arrow_tiers:  # (an arrow that has the tier of the bow takes the damage rate of the items as well, as the robustness run has it: Shardwing Arrow at +10 is 18 at 5 percent, not 24)
+        p = dataclasses.replace(p, arrow_tiers=archery.arrow_table(rules, weapon_pct=weapon_pct))
 
     def value(trial: list[ItemVec | None]) -> fm.Breakdown:
         return fm.evaluate_truthful(p, trial, totals, setup=setup, procs=procs)
@@ -149,7 +173,7 @@ def mote_order(
     spent = 0
     next_run: int | None = None
     while True:
-        left = sum(max(0, MOTE_TOP - item.tier) for item in slots if item is not None)  # (an item above +10, which a Fragment raised, has no mote to spend)
+        left = sum(max(0, MOTE_TOP - item.tier) for item in slots if item is not None and not item.no_upgrade)  # (an item above +10, which a Fragment raised, has no mote to spend, and nor has one that cannot be upgraded)
         if left == 0:
             ending = "top"
             break
@@ -160,7 +184,7 @@ def mote_order(
         best: tuple[Fraction, int, int, ItemVec, fm.Breakdown] | None = None  # (gain, k, place, raised, result) of the best run that fits
         shortest: int | None = None  # the fewest motes of any run, fitting or not
         for place, item in enumerate(slots):
-            if item is None or item.tier >= MOTE_TOP:
+            if item is None or item.tier >= MOTE_TOP or item.no_upgrade:
                 continue
             for k in range(1, MOTE_TOP - item.tier + 1):
                 raised = at_tier(records[item.key], item.tier + k, rules, weapon_pct=weapon_pct)
@@ -187,7 +211,7 @@ def mote_order(
         old = slots[place]
         assert old is not None
         spent += k
-        steps.append(MoteStep(len(steps) + 1, place, old.key, old.tier, raised.tier, gain, result.F, _moved(current.totals, result.totals, old, raised), spent))
+        steps.append(MoteStep(len(steps) + 1, place, old.key, old.tier, raised.tier, gain, result.F, _moved(current.totals, result.totals, old, raised, (_arrow(p, setup, place, old), _arrow(p, setup, place, raised))), spent))
         slots[place] = raised
         current = result
     return MoteOrder(start, tuple(steps), ending, left, spent, next_run)

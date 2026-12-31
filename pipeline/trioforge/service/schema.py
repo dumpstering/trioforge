@@ -97,7 +97,7 @@ MAX_BUFF_IDS = 1000
 MAX_IDENT_LENGTH = 110
 #: the key of an item of the item table (the pattern of the catalog's schema and of engine/protocol.js: a page id has no zero in front, so that w07 is not another way of writing w7), and an ident: the key, @, a tier from 0 to 11 (:data:`MAX_TIER`)
 ITEM_IDENT = re.compile(r"(?:w[1-9][0-9]{0,14}|r[a-z0-9][a-z0-9-]{0,99})@(?:0|[1-9]|1[01])")
-SCENARIO_FIELDS = ("race", "role", "buffs", "evidence", "setup", "deity", "reincarnations")
+SCENARIO_FIELDS = ("race", "role", "buffs", "evidence", "setup", "deity", "reincarnations", "reincarnations_55")
 UPGRADE_COMMON = ("mode", "trio", "level", "budget_ms", "expect_release", "scenario", "owned", "tier_mode", "weights")
 UPGRADE_FIELDS = {
     "farm-path": (*UPGRADE_COMMON, "steps"),
@@ -113,7 +113,7 @@ KIT_WORDS = f"The kit is {KIT_PLACES} places, each empty or an item as key@tier 
 #: keys (``w1234``, no tier), each once, in the order of the owned list. It is there only when some were left out, so that every answer that left nothing out is the answer it was; a page that does not know it ignores it,
 #: and a page that knows it takes its absence as none (a service that is older). The owned items named are not in the answer's kit, and count toward no value
 HELD_FIELD = "held"
-KIT_VIEW = ("trio", "level", "race", "role", "buffs", "evidence", "kit", "deity", "reincarnations", "expect_release")
+KIT_VIEW = ("trio", "level", "race", "role", "buffs", "evidence", "kit", "deity", "reincarnations", "reincarnations_55", "expect_release")
 KIT_FIELDS = {
     "value": ("want", *KIT_VIEW, "made_for"),
     "best_buffs": ("want", *KIT_VIEW, "setup", "weights"),
@@ -123,7 +123,7 @@ KIT_FIELDS = {
 EVIDENCE = ("strict", "wiki")
 BACKSTAB_MODES = weapons.BACKSTAB_MODES
 KEY_VERSION = "k1"
-FIELDS = ("trio", "level", "race", "role", "setup", "tier", "evidence", "buffs", "reincarnations", "backstab", "deity", "weights", "budget_ms", "expect_release")
+FIELDS = ("trio", "level", "race", "role", "setup", "tier", "evidence", "buffs", "reincarnations", "reincarnations_55", "backstab", "deity", "weights", "budget_ms", "expect_release")
 REQUIRED = ("trio", "level", "race", "role", "setup", "tier", "evidence", "buffs")
 WEIGHT_OPTIONS = ("multipliers", "custom", "regenT")
 TRIO = re.compile(r"[a-z]{3}-[a-z]{3}-[a-z]{3}")
@@ -334,6 +334,7 @@ class BestKitRequest:
     evidence: str
     buffs: str
     reincarnations: int = 0
+    reincarnations_55: int = 0
     backstab: str | None = None
     deity: str | None = None
     weights: Weights | None = None
@@ -345,7 +346,7 @@ class BestKitRequest:
         weights = None if self.weights is None else {"multipliers": dict(self.weights.multipliers), "custom": dict(self.weights.custom), "regenT": self.weights.regen_t}
         return {
             "trio": self.trio, "level": self.level, "race": self.race, "role": self.role, "setup": self.setup, "tier": self.tier, "evidence": self.evidence, "buffs": self.buffs,
-            "reincarnations": self.reincarnations, "backstab": self.backstab, "deity": self.deity, "weights": weights, "budget_ms": self.budget_ms, "expect_release": self.expect_release,
+            "reincarnations": self.reincarnations, "reincarnations_55": self.reincarnations_55, "backstab": self.backstab, "deity": self.deity, "weights": weights, "budget_ms": self.budget_ms, "expect_release": self.expect_release,
         }  # fmt: skip
 
     @property
@@ -398,6 +399,9 @@ def parse_request(document: Any) -> BestKitRequest:
     reincarnations = _whole(document.get("reincarnations", 0), 0, MOST_REINCARNATIONS)
     if reincarnations is None:
         raise RequestError("bad-reincarnations", "reincarnations")
+    reincarnations_55 = _whole(document.get("reincarnations_55", 0), 0, MOST_REINCARNATIONS)  # (the ones done at level 55: 11 points of cap each)
+    if reincarnations_55 is None:
+        raise RequestError("bad-reincarnations", "reincarnations_55")
     backstab = document.get("backstab")
     if backstab is not None and (backstab not in BACKSTAB_MODES or "rog" not in trio.split("-")):  # (the predicate is about the items a Rogue can use)
         raise RequestError("bad-backstab", "backstab")
@@ -412,7 +416,7 @@ def parse_request(document: Any) -> BestKitRequest:
     if expected is not None and not (isinstance(expected, str) and RELEASE.fullmatch(expected)):
         raise RequestError("bad-expect-release", "expect_release")
     return BestKitRequest(
-        trio=trio, level=level, race=race, role=role, setup=setup, tier=tier, evidence=document["evidence"], buffs=document["buffs"], reincarnations=reincarnations,
+        trio=trio, level=level, race=race, role=role, setup=setup, tier=tier, evidence=document["evidence"], buffs=document["buffs"], reincarnations=reincarnations, reincarnations_55=reincarnations_55,
         backstab=backstab, deity=deity, weights=weights, budget_ms=budget, expect_release=expected,
     )  # fmt: skip
 
@@ -464,6 +468,7 @@ class UpgradeRequest:
     tier_mode: Mapping[str, Any]
     deity: str | None = None
     reincarnations: int = 0
+    reincarnations_55: int = 0
     steps: int | None = None
     k: int | None = None
     limit: int = DEFAULT_SWAPS
@@ -478,7 +483,7 @@ class UpgradeRequest:
         weights = None if self.weights is None else {"multipliers": dict(self.weights.multipliers), "custom": dict(self.weights.custom), "regenT": self.weights.regen_t}
         document: dict[str, Any] = {
             "mode": self.mode, "trio": self.trio, "level": self.level,
-            "scenario": {"race": self.race, "role": self.role, "buffs": self.buffs, "evidence": self.evidence, "setup": self.setup, "deity": self.deity, "reincarnations": self.reincarnations},
+            "scenario": {"race": self.race, "role": self.role, "buffs": self.buffs, "evidence": self.evidence, "setup": self.setup, "deity": self.deity, "reincarnations": self.reincarnations, "reincarnations_55": self.reincarnations_55},
             "owned": [[name, count] for name, count in self.owned], "tier_mode": dict(self.tier_mode), "weights": weights, "budget_ms": self.budget_ms, "expect_release": self.expect_release,
         }  # fmt: skip
         if self.mode == "farm-path":
@@ -548,7 +553,15 @@ def _kit(document: Mapping[str, Any], owned: tuple[tuple[str, int], ...]) -> tup
         worn[place] = worn.get(place, 0) + 1
     have = dict(owned)
     if any(times > have.get(name, 0) for name, times in worn.items()):  # (a kit wears what is owned, as often as it is owned)
-        raise RequestError("bad-kit", "kit")
+        # an item that cannot be upgraded is owned, and worn, at +0 whatever tier is written, which only the engine's item table knows: here the kit is held to the copies of the keys it wears, and the engine to the items
+        owned_keys: dict[str, int] = {}
+        for name, count in owned:
+            owned_keys[name.rpartition("@")[0]] = owned_keys.get(name.rpartition("@")[0], 0) + count
+        worn_keys: dict[str, int] = {}
+        for name, times in worn.items():
+            worn_keys[name.rpartition("@")[0]] = worn_keys.get(name.rpartition("@")[0], 0) + times
+        if any(times > owned_keys.get(key, 0) for key, times in worn_keys.items()):
+            raise RequestError("bad-kit", "kit")
     if not isinstance(raw_buffs, list) or len(raw_buffs) > MAX_BUFF_IDS:
         raise RequestError("bad-kit", "buffs")
     ids = [_whole(buff, 0, 2**53 - 1) for buff in raw_buffs]
@@ -615,7 +628,7 @@ def parse_upgrade_request(document: Any) -> UpgradeRequest:
         kit, kit_buffs = _kit(document, owned)
     return UpgradeRequest(
         mode=mode, trio=base.trio, level=base.level, race=base.race, role=base.role, setup=base.setup, evidence=base.evidence, buffs=base.buffs, owned=owned, tier_mode=tier_mode,
-        deity=base.deity, reincarnations=base.reincarnations, steps=steps, k=k, limit=limit, kit=kit, kit_buffs=kit_buffs, weights=base.weights, budget_ms=base.budget_ms,
+        deity=base.deity, reincarnations=base.reincarnations, reincarnations_55=base.reincarnations_55, steps=steps, k=k, limit=limit, kit=kit, kit_buffs=kit_buffs, weights=base.weights, budget_ms=base.budget_ms,
         expect_release=base.expect_release,
     )  # fmt: skip
 
@@ -644,6 +657,7 @@ class KitRequest:
     kit: tuple[str | None, ...]
     deity: str | None = None
     reincarnations: int = 0
+    reincarnations_55: int = 0
     setup: str | None = None
     weights: Weights | None = None
     made_for: str | None = None
@@ -657,7 +671,7 @@ class KitRequest:
         weights = None if self.weights is None else {"multipliers": dict(self.weights.multipliers), "custom": dict(self.weights.custom), "regenT": self.weights.regen_t}
         document: dict[str, Any] = {
             "trio": self.trio, "level": self.level, "race": self.race, "role": self.role, "buffs": self.buffs, "evidence": self.evidence, "kit": list(self.kit), "deity": self.deity,
-            "reincarnations": self.reincarnations, "expect_release": self.expect_release,
+            "reincarnations": self.reincarnations, "reincarnations_55": self.reincarnations_55, "expect_release": self.expect_release,
         }  # fmt: skip
         if self.want == "value":
             return {"want": "value", **document, "made_for": self.made_for}
@@ -704,7 +718,7 @@ def parse_kit_request(document: Any, *, motes: bool = False) -> KitRequest:
     unknown = sorted(str(name) for name in document if name not in KIT_FIELDS[want])
     if unknown:
         raise RequestError("bad-request", None, f"The request has a field that is not allowed ({_safe(unknown[0])}).")
-    shared = ("trio", "level", "race", "role", "buffs", "evidence", "deity", "reincarnations", "expect_release", "weights", "setup")
+    shared = ("trio", "level", "race", "role", "buffs", "evidence", "deity", "reincarnations", "reincarnations_55", "expect_release", "weights", "setup")
     flat: dict[str, Any] = {"tier": 0, **{name: document[name] for name in shared if name in document}}
     if want == "value":
         flat["setup"] = "dw"  # (the setup is read from the kit's hands: the one place the limits of the view ask for one)
@@ -720,7 +734,7 @@ def parse_kit_request(document: Any, *, motes: bool = False) -> KitRequest:
         if spend is None:
             raise RequestError("bad-motes", "motes")
     return KitRequest(
-        want=want, trio=base.trio, level=base.level, race=base.race, role=base.role, buffs=base.buffs, evidence=base.evidence, kit=kit, deity=base.deity, reincarnations=base.reincarnations,
+        want=want, trio=base.trio, level=base.level, race=base.race, role=base.role, buffs=base.buffs, evidence=base.evidence, kit=kit, deity=base.deity, reincarnations=base.reincarnations, reincarnations_55=base.reincarnations_55,
         setup=None if want == "value" else base.setup, weights=base.weights, made_for=made_for, chosen=chosen, motes=spend, expect_release=base.expect_release,
     )  # fmt: skip
 
@@ -740,7 +754,7 @@ def key_document(request: BestKitRequest, versions: Mapping[str, Any]) -> dict[s
     return {
         "engine": {name: versions[name] for name in ("data_release", "rules_version", "engine_hash", "highs")} | {"canonical": False},
         "trio": request.trio, "level": request.level, "race": request.race, "role": request.role, "setup": request.setup, "tier": request.tier,
-        "evidence": request.evidence, "buffs": request.buff_set, "spell_haste": request.spell_haste, "reincarnations": request.reincarnations,
+        "evidence": request.evidence, "buffs": request.buff_set, "spell_haste": request.spell_haste, "reincarnations": request.reincarnations, **({"reincarnations_55": request.reincarnations_55} if request.reincarnations_55 else {}),
         "backstab": request.backstab, "deity": request.deity, "weapon_tier_rate": None, "weights": weights_key(request.weights),
     }  # fmt: skip
 

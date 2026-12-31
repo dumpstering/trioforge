@@ -8,6 +8,9 @@ together, and names with markup in them. The item table of the copy says the sam
 
     python pipeline/tests/preview_catalog.py OUT      writes OUT/results and OUT/catalog.json
 
+The results hold a second trio too, ``PET_TRIO``: a copy of the fixture's named for a trio that has a class with a pet, for the browser tests of the section Pet gear (``tests-e2e/pets.spec.mjs``; the fixture's own
+trio has none, and its page has no such section).
+
 The catalog also marks some of the fixture's items as new, for the spoiler filter (``NEW``: the class epic era tag, which the site's definition of what is new counts), and ``OUT/quests.json`` is the quest
 table that goes with it (the site build reads it beside the catalog, to place the quests of the items; the fixture has none).
 
@@ -30,6 +33,8 @@ from trioforge.export import browser  # noqa: E402
 from trioforge.site import build  # noqa: E402
 
 FIXTURE = REPO / "fixtures" / "site" / "results"
+#: the trio the results hold besides the fixture's: a copy of it named for a trio with a Shadow Knight, whose class has a pet (its shards, runner-ups and bundle are the fixture's, with the trio's name and classes changed)
+PET_TRIO = "pal-shd-ber"
 BUILD = REPO / "build"
 #: the fixture's armor, in the fashion category the catalog gives it (the build makes the pictures of the armor from the catalog, and stops when it gives none)
 ARMOR = {
@@ -62,6 +67,29 @@ def folder_under_build(out: Path) -> Path:
     if BUILD.resolve() not in folder.parents:
         raise ValueError(f"the generator writes and deletes only in a folder under {BUILD} (the repository's build directory), and {out} is not one")
     return folder
+
+
+def add_pet_trio(results: Path) -> None:
+    """Copy the fixture's trio in ``results`` as :data:`PET_TRIO`: every file of it says the new trio (its bundle names it as three class codes, the other files by the slug, and its list of classes), and the index
+    of its runner-up files holds their new sizes and hashes, as the files of a trio made by a precompute do."""
+    folder = results / PET_TRIO
+    shutil.copytree(results / "pal-mnk-ber", folder)
+    codes = [code.upper() for code in PET_TRIO.split("-")]
+    for path in sorted(folder.rglob("*.json")):
+        document = json.loads(path.read_text(encoding="utf-8"))
+        if path.name == "engine-l50.json":
+            document["trio"] = document["profile_common"]["trio"] = codes
+        else:
+            document["trio"] = PET_TRIO
+            if "classes" in document:
+                document["classes"] = codes
+        path.write_text(json.dumps(document), encoding="utf-8", newline="\n")
+    index_path = folder / "runnerups" / "index.json"
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    for entry in index["files"]:
+        body = (folder / "runnerups" / entry["file"]).read_bytes()
+        entry.update(bytes=len(body), sha256=hashlib.sha256(body).hexdigest())
+    index_path.write_text(json.dumps(index), encoding="utf-8", newline="\n")
 
 
 def make(out: Path) -> tuple[Path, Path]:
@@ -104,6 +132,7 @@ def make(out: Path) -> tuple[Path, Path]:
     text = bundle.read_text(encoding="utf-8")
     assert old in text
     bundle.write_text(text.replace(old, table["inputs"]), encoding="utf-8", newline="\n")
+    add_pet_trio(results)  # (after the fingerprint is in the bundle, so that the copy has the same)
     return results, catalog
 
 

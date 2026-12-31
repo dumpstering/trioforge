@@ -94,11 +94,11 @@ export class ProcTable {
     return this.memo.get(item)[hand];
   }
 
-  /** The keys of the donors of `effect` that `item` can host in `hand` (a donor of its slot and its classes, the primary hand only for a donor that fits only there), but for a Lore one in `worn`. */
+  /** The keys of the donors of `effect` that `item` can host in `hand` (a donor of its slot and its classes, the hand being a slot of the donor, the primary hand only for a donor that fits only there), but for a Lore one in `worn`. */
   donorKeys(item, hand, effect, worn = NO_KEYS) {
     const keys = (this.donorsOf.get(effect) ?? [])
       .filter((donor) => !(donor.lore && worn.has(donor.key)) && (!donor.primaryOnly || (hand === "PRIMARY" && holds(item.slots, "PRIMARY"))))
-      .filter((donor) => [...item.slots].some((slot) => donor.slots.has(slot)) && this.trio.some((code) => donor.classes.has(code) && holds(item.classes, code)))
+      .filter((donor) => donor.slots.has(hand) && [...item.slots].some((slot) => donor.slots.has(slot)) && this.trio.some((code) => donor.classes.has(code) && holds(item.classes, code)))
       .map((donor) => donor.key);
     return [...new Set(keys)].sort(byText);
   }
@@ -109,7 +109,7 @@ export class ProcTable {
     if (cell.every === undefined) {
       cell.every = [];
       for (const effect of this.effects) {
-        const keys = item.tier >= this.socketTier ? this.donorKeys(item, hand, effect.id) : [];
+        const keys = item.tier >= this.socketTier && !item.no_upgrade ? this.donorKeys(item, hand, effect.id) : []; // (an item that cannot be upgraded stays at +0 whatever the tier of the kit: it hosts nothing)
         const entry = { value: effect.value, effect: effect.id, name: effect.name, donor: this.natives(item).has(effect.id) ? item.key : keys[0], mode: this.natives(item).has(effect.id) ? "n" : "h" };
         if (entry.donor !== undefined) cell.every.push(entry);
       }
@@ -121,7 +121,7 @@ export class ProcTable {
   /** The item keys whose copy can supply `effect` to `item` in `hand`: the item's own key alone for its own proc, else the keys of the donors it can host that are not a worn Lore item. */
   sources(item, hand, effect, worn = NO_KEYS) {
     if (this.natives(item).has(effect)) return [item.key];
-    return item.tier >= this.socketTier ? this.donorKeys(item, hand, effect, worn) : [];
+    return item.tier >= this.socketTier && !item.no_upgrade ? this.donorKeys(item, hand, effect, worn) : [];
   }
 
   /**

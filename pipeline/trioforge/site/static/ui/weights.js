@@ -47,6 +47,11 @@
 // a view that has priorities, so that the request, and the Upgrade section, have the weights of the choice. While the kit is the optimizer's for a choice, the answer area says so in one line near
 // the kit, with a Reset, and the heading and the kit value say what they say for any other answer.
 //
+// The presets. A preset (ui/presets.js) is a view like any other: its sliders and priorities are in `settings`, and this code works it out the same way. The answers of presets are kept for the life of the page
+// (`answers`: the result of the request and the records of its items, by the settings that were asked), so that choosing a preset again, after Balanced or another, asks the server for nothing: the answer is drawn
+// at once, with no question, no Stop and no wait. `valueUnderOwn(answer)` is what the row of presets adds to an answer: the value of its kit under the role's own weights (one short call, a kit's value), which the
+// row sets against the balanced kit's.
+//
 // The exchange rates. `showRates()` is what the button under the control asks for: one line, under the control, of what one more point of stamina, strength, WIS or INT, armor class and a resist is worth
 // on the kit that Wear this draws now (the page says which kit: `kitForRates`), in the hit points the kit value is counted in. They are the evaluator's own (engine/kitvalue.js, `ratesOfKit`, the script a
 // shared kit is valued with: fetched by the path, size and SHA-256 of the manifest, checked before it is run) over the bundle and the item table, which the page has not loaded until the visitor asks, so
@@ -84,7 +89,7 @@ const WORKING = "Working out the kit for these settings…";
  * For a count of reincarnations, or a backstab requirement, the table holds the kit of a player who has none (the shard's: no shard has another) until the answer comes, or for good if it does not: the line says so, in the
  * words of what it lacks ("for no reincarnations", "with no requirement", or both).
  */
-const standsIn = (settings) => [...(settings.reinc > 0 ? ["for no reincarnations"] : []), ...(settings.stab !== "" ? ["with no requirement"] : [])].join(" and ");
+const standsIn = (settings) => [...(settings.reinc > 0 || settings.reinc55 > 0 ? ["for no reincarnations"] : []), ...(settings.stab !== "" ? ["with no requirement"] : [])].join(" and ");
 const untilThen = (settings) => ` Until then the table shows the kit ${standsIn(settings)}.`;
 const kitForNone = (settings) => ` The table shows the kit ${standsIn(settings)}.`;
 /** What the line says of an answer that has no kit because none meets the settings (a proof of it, not a time that ran out). */
@@ -210,7 +215,7 @@ export function initWeights(app, words) {
 
   /** The button of a solved answer: the settings that have a precomputed answer, the nearest to the visitor's (every slider at x1, no reincarnation, no backstab requirement; the common group buffs for the raid and for the Enchanter's). */
   function back() {
-    const desired = { ...app.desired(app.wantedSetup), weights: own, priorities: app.ownP, reinc: 0, stab: "" };
+    const desired = { ...app.desired(app.wantedSetup), weights: own, priorities: app.ownP, reinc: 0, reinc55: 0, stab: "" };
     desired.buffs = desired.buffs.replace(/\+haste$/, "") === "own" ? "own" : "group"; // (the haste of a spell is not in a shard: the own buffs with it go back to the own buffs, as the page's own shard choice does)
     app.track(app.apply(desired, { url: true, announce: "back" }));
     wearing?.focus(); // (the button goes with the answer)
@@ -296,6 +301,7 @@ export function initWeights(app, words) {
 
   // ---- what is wanted --------------------------------------------------------------------------------------------------------------------
   let wanted = null; // {key, settings, kind, stopped, over, attempt, ask, resent, parked}: the latest settings that no shard answers, while there are any
+  const answers = new Map(); // the answers of presets, by the settings asked: {result, records}
   let timer = null;
   let asking = false; // the question is asked again (Load the optimizer after a no) and not answered: a request made now would be refused, so one waits for the answer
   let looking = null; // the timer that looks at the answer to the question while the line says that it is awaited
@@ -304,14 +310,14 @@ export function initWeights(app, words) {
   let manifestPromise = null;
   let recordsPromise = null;
 
-  const keyOf = (settings) => [settings.race, settings.role, settings.tier, settings.setup, settings.ev, settings.buffs, settings.weights, settings.priorities, settings.reinc, settings.stab].join("|");
-  const nearest = (settings) => app.nearest(settings.buffs, settings.reinc, settings.stab);
+  const keyOf = (settings) => [settings.race, settings.role, settings.tier, settings.setup, settings.ev, settings.buffs, settings.weights, settings.priorities, settings.reinc, settings.reinc55, settings.stab].join("|");
+  const nearest = (settings) => app.nearest(settings.buffs, settings.reinc, settings.stab, settings.reinc55);
   /** What the line says while a request works (the stand-in kit is said to be the one for no reincarnations and with no requirement, for a view that has them). */
   const working = (one) => (standsIn(one.settings) === "" ? WORKING : WORKING + untilThen(one.settings));
   /** What the chunk works the answer out for, from the view of the page: the view shown, whether a shard answers it, and the sliders. */
   const settingsOf = (view) => {
     const s = view.scenario;
-    return { race: s.race, role: s.role, tier: s.tier, setup: s.setup, ev: view.state.ev, buffs: view.state.buffs, weights: view.state.weights, priorities: view.state.priorities, reinc: view.state.reinc, stab: view.state.stab, exact: view.exact };
+    return { race: s.race, role: s.role, tier: s.tier, setup: s.setup, ev: view.state.ev, buffs: view.state.buffs, weights: view.state.weights, priorities: view.state.priorities, reinc: view.state.reinc, reinc55: view.state.reinc55, stab: view.state.stab, exact: view.exact };
   };
 
   function settle(view, kind) {
@@ -342,6 +348,11 @@ export function initWeights(app, words) {
     root.classList.add("solving");
     setNote(settings.priorities !== app.ownP);
     app.setExaltStandIn(true); // (the kit in the table stands in for the one this request works out: the lines and the plan wait for it, whichever way this was started)
+    const kept = kind === "preset" ? answers.get(keyOf(settings)) : undefined;
+    if (kept !== undefined) {
+      show(one, kept.result, kept.records, kept.totals); // (an answer of this preset for this view was worked out before: it is drawn, and nothing is asked)
+      return;
+    }
     if (declined) {
       say(waitingText()); // (the question is open: this request is made when it is answered yes, in `load`)
       return;
@@ -478,6 +489,13 @@ export function initWeights(app, words) {
     return recordsPromise;
   }
 
+  /** The worn haste the Amplification adds to an item with haste at the tier that opens its slot (the page's `data-amp-haste` and `-tier`, from the rule `tier.amplification`; the engine's `atTier` has no Amplification), else 0. */
+  function amplifiedHaste(base, tier) {
+    const bonus = Number.isSafeInteger(app.ampHaste) ? app.ampHaste : 0;
+    const opens = Number.isSafeInteger(app.ampHasteTier) ? app.ampHasteTier : 0;
+    return base > 0 && bonus > 0 && opens > 0 && tier >= opens ? bonus : 0;
+  }
+
   /** An item of the kit in the shape the page draws a shard's items in (shard.js), from its record in the item table; `haste` is its worn haste at the tier of the answer (0 for none). */
   function itemOf(records, ident, tier) {
     const key = ident.slice(0, ident.lastIndexOf("@"));
@@ -495,7 +513,7 @@ export function initWeights(app, words) {
       source: sourceText(record),
       evidence: typeof record.evidence?.level === "string" ? record.evidence.level : "unknown",
       deity,
-      haste: wornHaste(base, tier, step),
+      haste: wornHaste(base, rule === "never" ? 0 : tier, step) + amplifiedHaste(base, rule === "never" ? 0 : tier), // (an item that cannot be upgraded has its +0 haste in a kit of any tier: nothing of the Amplification either)
       icon: typeof record.icon === "string" ? record.icon : null,
       pierce: record.pierce === true,
     };
@@ -509,7 +527,7 @@ export function initWeights(app, words) {
       trio,
       level,
       mode: BEST_KIT,
-      scenario: { race: settings.race, role: settings.role, buffs: settings.buffs, evidence: settings.ev, setup: settings.setup, ...(settings.reinc === 0 ? {} : { reincarnations: settings.reinc }), ...(settings.stab === "" ? {} : { backstab: settings.stab }) },
+      scenario: { race: settings.race, role: settings.role, buffs: settings.buffs, evidence: settings.ev, setup: settings.setup, ...(settings.reinc === 0 ? {} : { reincarnations: settings.reinc }), ...(settings.reinc55 > 0 ? { reincarnations_55: settings.reinc55 } : {}), ...(settings.stab === "" ? {} : { backstab: settings.stab }) },
       tier: settings.tier,
       budgetMs: BUDGET_MS,
     };
@@ -537,9 +555,13 @@ export function initWeights(app, words) {
       // while the visitor's answer to the question is awaited nothing is being worked out: no Stop for a request that has not begun, and a line that says what is awaited
       if (engine.consentState?.() === "unknown") waiting(one, attempt);
       else say(working(one), { label: "Stop", action: () => stop(one) });
+      let totals = null; // (the totals of the kit, which a remote client gives apart from the result: the row of presets says what a preset's kit gave up and gained with them)
       const result = await engine.runScenario(requestFor(one.settings), {
         replaceWaiting: true,
         signal: ask.controller.signal,
+        onTotals: (said) => {
+          totals = said;
+        },
         onSent: () => {
           ask.sent = true;
         },
@@ -551,7 +573,7 @@ export function initWeights(app, words) {
       if (result.kit === null) throw new Failure(result.status === "infeasible" && one.settings.stab !== "" ? NO_KIT_MEETS : `${optimizer} found no kit (${result.label ?? "not found in time"}).`); // (for a view with a requirement the proof is that none meets it; the words of a view with none are what they were)
       const records = await track(getRecords());
       if (!live()) return;
-      show(one, result, records);
+      show(one, result, records, totals);
     } catch (error) {
       if (!live()) return;
       if (!one.resent && cancelledByOthers(error, ask.controller)) {
@@ -569,13 +591,14 @@ export function initWeights(app, words) {
   }
 
   /** The answer, in the rows of Wear this and in the answer area. When the page cannot draw it now (another view is on its way) it is kept for `release()`. */
-  function show(one, result, records) {
+  function show(one, result, records, totals = null) {
     const items = result.kit.map((ident) => (ident === null ? null : itemOf(records, ident, one.settings.tier)));
-    if (app.drawSolved({ items, tier: one.settings.tier, hasteAssumed: result.hasteAssumed, value: result.value, kind: one.kind, stats: result.stats }) === false) {
-      one.parked = () => show(one, result, records);
+    if (app.drawSolved({ items, tier: one.settings.tier, hasteAssumed: result.hasteAssumed, value: result.value, kind: one.kind, stats: result.stats, totals }) === false) {
+      one.parked = () => show(one, result, records, totals);
       return;
     }
     one.over = true;
+    if (one.kind === "preset" && result.label === null) answers.set(keyOf(one.settings), { result, records, totals }); // (kept only when it is proven: an answer that ran out of time is not the answer to keep)
     root.classList.remove("solving");
     const label = result.label === null || result.label === undefined ? "" : ` (${result.label})`;
     say(`Kit value ${words.fmtInt(words.displayInt(result.value))}${label}. Exact value (F): ${result.F}.`, { title: true, label: BACK, action: back });
@@ -974,6 +997,25 @@ export function initWeights(app, words) {
     }
   }
 
+  /**
+   * The value of an answered kit under the role's own weights (the sliders and priorities left out), for the row of presets, which sets it against the balanced kit's value: `answer` is `{items, tier}` as the page
+   * drew it. The same evaluator as the rates (a short call in a remote build, after the visitor has agreed to the one that worked the kit out); null when it cannot be had or the visitor has not agreed (nothing is
+   * asked here: the line of the row simply goes without the figure).
+   */
+  async function valueUnderOwn(answer) {
+    const shown = app.displayed;
+    const places = answer.items.flatMap((item, slotIndex) => (item ? [{ slotIndex, key: item.key, tier: answer.tier }] : []));
+    if (places.length === 0) return null;
+    try {
+      const [bundle, engine, records] = await track(Promise.all([getBundle(), getEvaluator(), recordsFor(places)]));
+      if (!readGate(engine, remote).go) return null;
+      const done = await engine.valueOfKit({ bundle, records, race: shown.race, role: shown.role, buffs: shown.buffs, evidence: shown.ev, deity: null, places, ...(shown.setup === "ranged" ? { madeFor: "ranged" } : {}) });
+      return typeof done?.value === "number" && Number.isFinite(done.value) ? done.value : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** The button of the rates, a disclosure: the first press opens the line and works the rates out, the next closes it and stops following the kit. The focus stays on the button. */
   function showRates() {
     if (ratesOn) {
@@ -1003,5 +1045,5 @@ export function initWeights(app, words) {
   }
 
   sync(app.displayed.weights);
-  return { sync, text, settle, release, cancel, loadOwn, hasOwn: () => owns !== null, custom, counted, normalize, allOff, showRates, ratesChanged };
+  return { sync, text, settle, release, cancel, loadOwn, hasOwn: () => owns !== null, custom, counted, normalize, allOff, showRates, ratesChanged, valueUnderOwn };
 }

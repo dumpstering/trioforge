@@ -150,7 +150,7 @@ def test_the_script_of_the_404_page_has_no_code_that_takes_a_kit_link_out_of_the
     assert "replaceState" in app and "kitFragment" in app  # (the control: this is what the page script has, and the 404 page must not)
 
 
-def test_the_bundle_of_the_404_script_is_made_of_its_own_three_files_and_nothing_else(site):  # noqa: F811
+def test_the_bundle_of_the_404_script_is_made_of_its_own_files_and_nothing_else(site):  # noqa: F811
     need_node()
     meta: dict = {}
     build.bundle_assets(keep_notfound_metafile=meta)
@@ -158,7 +158,7 @@ def test_the_bundle_of_the_404_script_is_made_of_its_own_three_files_and_nothing
     assert len(outputs) == 1
     (info,) = outputs.values()
     held = sorted(Path(name.replace("\\", "/")).name for name in info["inputs"])
-    assert held == sorted(build.NOTFOUND_INPUTS) == ["canonical.js", "notfound.js", "theme.js"]
+    assert held == sorted(build.NOTFOUND_INPUTS) == ["canonical.js", "notfound.js", "season.js", "season.json", "theme.js"]  # (the festive season's script and its definition are for the button that turns the festive art off, which the 404 page has like every page)
     assert info.get("imports", []) == [], "nothing is loaded after it"
 
 
@@ -166,7 +166,7 @@ def test_a_404_bundle_that_holds_the_fragment_guard_or_the_page_code_is_refused(
     def bundle(*inputs: str) -> dict:
         return {"outputs": {"out/notfound-AAAAAAAA.js": {"entryPoint": "notfound.js", "imports": [], "inputs": {name: {"bytesInOutput": 10} for name in inputs}}}}
 
-    own = ("notfound.js", "canonical.js", "theme.js")
+    own = ("notfound.js", "canonical.js", "theme.js", "season.js", "season.json")
     build.check_notfound_script(bundle(*own))
     build.check_notfound_script(bundle(*[f"pipeline/trioforge/site/static/{name}" for name in own]))  # (named from the root of the repository)
     for extra, name in (("first.js", "first.js"), ("input/kitlocation.js", "kitlocation.js"), ("trio.js", "trio.js"), ("picker.js", "picker.js"), ("ui/share.js", "share.js")):
@@ -180,11 +180,11 @@ def test_a_404_bundle_that_holds_the_fragment_guard_or_the_page_code_is_refused(
         build.check_notfound_script(meta)
 
 
-def test_a_404_bundle_that_lacks_one_of_its_three_files_is_refused():
+def test_a_404_bundle_that_lacks_one_of_its_files_is_refused():
     def bundle(*inputs: str) -> dict:
         return {"outputs": {"out/notfound-AAAAAAAA.js": {"entryPoint": "notfound.js", "imports": [], "inputs": {name: {"bytesInOutput": 10} for name in inputs}}}}
 
-    own = ("notfound.js", "canonical.js", "theme.js")
+    own = ("notfound.js", "canonical.js", "theme.js", "season.js", "season.json")
     build.check_notfound_script(bundle(*own))
     for missing in own:
         with pytest.raises(build.BuildError, match=rf"does not hold {re.escape(missing)}"):
@@ -194,14 +194,14 @@ def test_a_404_bundle_that_lacks_one_of_its_three_files_is_refused():
 
 
 def test_a_notfound_script_that_drops_its_import_of_the_canonicalizer_is_refused_by_the_build(tmp_path, monkeypatch):
-    """The script that would canonicalize nothing: in a copy of the page code, notfound.js has stubs where it imports canonical.js, so the bundle is made, holds two of its three files, and
+    """The script that would canonicalize nothing: in a copy of the page code, notfound.js has stubs where it imports canonical.js, so the bundle is made, holds all but one of its files, and
     would ship a 404 page that moves no one."""
     need_node()
     copy = tmp_path / "static"
     shutil.copytree(STATIC, copy)
     monkeypatch.setattr(build, "STATIC", copy)
-    meta = build._bundle_notfound(tmp_path / "control")  # (the control: the page code as it is is made into the bundle, which holds its three files)
-    assert sorted(Path(name).name for info in meta["outputs"].values() for name in info.get("inputs", {})) == ["canonical.js", "notfound.js", "theme.js"]
+    meta = build._bundle_notfound(tmp_path / "control")  # (the control: the page code as it is is made into the bundle, which holds its files)
+    assert sorted(Path(name).name for info in meta["outputs"].values() for name in info.get("inputs", {})) == ["canonical.js", "notfound.js", "season.js", "season.json", "theme.js"]
     source = (copy / "notfound.js").read_text(encoding="utf-8")
     line = 'import { areaOf, canonicalUrl, isSafeTarget } from "./canonical.js";'
     assert line in source
@@ -233,7 +233,7 @@ def test_the_404_page_has_no_beacon_no_foreign_script_and_the_policy_names_no_an
     for node in [*html.find_all("script"), *html.find_all("link")]:
         loaded = node.get("src") or node.get("href") or ""
         assert loaded.startswith(("/", "data:")), loaded  # (an address for search engines is none of these, and the page has none)
-    assert html.find_all("iframe") == [] and html.find_all("img") == [] and html.find_all("object") == []
+    assert html.find_all("iframe") == [] and [n for n in html.find_all("img") if "foot-ogres" not in n.parent.classes] == [] and html.find_all("object") == []
     policy = header_blocks(read(out, "_headers"))["/*"]["Content-Security-Policy"]
     assert policy == CSP == build.CSP and "cloudflare" not in policy.lower()
 
@@ -361,10 +361,10 @@ def test_the_pages_are_held_to_their_own_limits_and_the_first_load_of_every_page
     files["404.html"] += os.urandom(6 * 1024)
     with pytest.raises(build.BudgetError, match=r"404 page 404\.html is \d\.\d KB gzip \(limit 5 KB\)"):
         check(files, first)
-    # the first load of a page, whatever is in it, is held to the budget of the first load: 60 KB gzip, with the scripts' 30 KB gzip and 100 KB raw
+    # the first load of a page, whatever is in it, is held to the budget of the first load: 68 KB gzip, with the scripts' 34 KB gzip and 100 KB raw
     files, first = first_load_files()
-    files["assets/notfound-DDDDDDDD.js"] = os.urandom(31 * 1024)
-    with pytest.raises(build.BudgetError, match=r"first-load JS of 404\.html is 31\.\d KB gzip \(limit 30 KB\)"):
+    files["assets/notfound-DDDDDDDD.js"] = os.urandom(35 * 1024)
+    with pytest.raises(build.BudgetError, match=r"first-load JS of 404\.html is 35\.\d KB gzip \(limit 34 KB\)"):
         check(files, first)
     files, first = first_load_files()
     files["assets/notfound-DDDDDDDD.js"] = b"let n=1;\n" * (101 * 1024 // 9)
@@ -389,7 +389,7 @@ def test_the_build_measures_the_404_page_and_reports_both_pages_on_the_command_l
     home = next(line for line in lines if line.startswith("home page:"))
     nope = next(line for line in lines if line.startswith("404 page:"))
     for line in (home, nope):
-        assert re.fullmatch(r"(?:home|404) page: \d+\.\d KB raw \(limit \d+ KB\), \d+\.\d KB gzip \(limit \d+ KB\); first load \d+\.\d KB gzip \(limit 60 KB\)", line), line
+        assert re.fullmatch(r"(?:home|404) page: \d+\.\d KB raw \(limit \d+ KB\), \d+\.\d KB gzip \(limit \d+ KB\); first load \d+\.\d KB gzip \(limit 68 KB\)", line), line
 
 
 def test_the_build_refuses_a_404_page_over_its_limit_and_writes_nothing(tmp_path, monkeypatch):
@@ -401,7 +401,7 @@ def test_the_build_refuses_a_404_page_over_its_limit_and_writes_nothing(tmp_path
 
 
 def test_the_assets_of_a_build_name_the_script_of_the_404_page_beside_the_others():
-    assert {"css", "boot", "app", "engine", "notfound"} == set(build.Assets.__dataclass_fields__)
+    assert {"css", "boot", "app", "engine", "notfound", "art"} == set(build.Assets.__dataclass_fields__)  # (art: the pictures that a page draws with an img of its own, by name: the pair of ogres in the footer)
 
 
 # ---- what DECISIONS says about the 404 page and the canonical address -----------------------------------------------------------------------------

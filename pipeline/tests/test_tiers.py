@@ -200,7 +200,7 @@ def test_the_constants_say_what_the_rules_file_says():
     assert T.MAX_DIFFICULTY == rules.get("tier.max_fresh_drop") == 4
     assert rules.get("tier.exp_needed") == "2^N - 1"
     assert T.MAX_TIER == 10 and T.READY_TIER == 4
-    assert set(T.TIER_RULES) == set(RULES) and set(T.MODES) == {"ready4", "arrives", "fixed"}
+    assert set(T.TIER_RULES) == set(RULES) | {"never"} and set(T.MODES) == {"ready4", "arrives", "fixed"}  # (the three the tests below loop over, and the rule of an item that cannot be upgraded, which test_never_upgrade.py holds)
 
 
 # ---- the real catalog ---------------------------------------------------------------------------------------------------------
@@ -212,12 +212,12 @@ def test_every_item_of_the_catalog_has_a_tier_rule_every_mode_scores_and_a_quest
     for raw in items:
         rule = raw["tier_rule"]
         counts[rule] = counts.get(rule, 0) + 1
-        assert rule in RULES, raw["key"]
+        assert rule in (*RULES, "never"), raw["key"]
         for difficulty in DIFFICULTIES:
-            assert tier_for_mode(raw, "ready4", D=difficulty) == 4
+            assert tier_for_mode(raw, "ready4", D=difficulty) == (0 if rule == "never" else 4)  # (an item that cannot be upgraded is scored at +0 in every mode)
             arrives = tier_for_mode(raw, "arrives", D=difficulty)
             assert arrives == (difficulty if rule == "drop" else 0)
-        assert tier_for_mode(raw, "fixed", N=7) == 7
+        assert tier_for_mode(raw, "fixed", N=7) == (0 if rule == "never" else 7)
     assert counts.get("drop", 0) > 0 and counts.get("fixed0", 0) > 0
     with capsys.disabled():
         print(f"\ncatalog tier rules: {dict(sorted(counts.items()))}")

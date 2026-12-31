@@ -182,7 +182,7 @@ describe("an address that is not a trio of the build", () => {
 });
 
 describe("a visitor who is lost is told where to look", () => {
-  it("is sent to the search on the home page from an item that has no page, without the address being repeated on the page", () => {
+  it("is sent to the search of the site from an item that has no page, without the address being repeated on the page", () => {
     const location = place("/item/w123/", "", "");
     run(location);
     expect(location.replace).not.toHaveBeenCalled();
@@ -190,8 +190,8 @@ describe("a visitor who is lost is told where to look", () => {
     expect(hint().textContent).toMatch(/no page for this item/i);
     const links = hint().querySelectorAll("a");
     expect(links).toHaveLength(1);
-    expect(links[0].getAttribute("href")).toBe("/#search");
-    expect(links[0].textContent).toBe("Search for a trio");
+    expect(links[0].getAttribute("href")).toBe("/search/");
+    expect(links[0].textContent).toBe("Search the site");
     expect(document.getElementById("main").textContent).not.toContain("w123"); // what was typed is not copied into the page
   });
 

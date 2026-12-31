@@ -29,7 +29,7 @@ test("the select is labelled, holds 0 to 49, and sits under the Buffs beside the
   expect(await select.locator("option").evaluateAll((options) => options.map((option) => option.value))).toEqual(Array.from({ length: 50 }, (_, n) => String(n)));
   const order = await page.locator("#assume-buffs fieldset").evaluate((fieldset) => [...fieldset.querySelectorAll("#buffs-haste, #sw-reinc, #reinc-note")].map((node) => node.id));
   expect(order).toEqual(["buffs-haste", "sw-reinc", "reinc-note"]);
-  await expect(page.locator("#reinc-note")).toContainText("raises the cap of every attribute (STR, STA, AGI, DEX, WIS, INT, CHA) by ten; past the cap an attribute counts for a fifth.");
+  await expect(page.locator("#reinc-note")).toContainText("raises the cap of every attribute (STR, STA, AGI, DEX, WIS, INT, CHA) by ten at level fifty and by eleven at level fifty-five, as a developer has stated; past the cap an attribute counts for a fifth.");
   await expect(select).toHaveAttribute("aria-describedby", "reinc-note");
   // on a phone the select is inside the width of the window (the page does not scroll sideways)
   const box = await select.boundingBox();

@@ -1,4 +1,4 @@
-// A small builder of shard files for the tests of the section "Get these first" (common-items.test.mjs and common-items-page.test.mjs): the shard of the fixture is too
+// A small builder of shard files for the tests of the section "Shared by the builds" (common-items.test.mjs and common-items-page.test.mjs): the shard of the fixture is too
 // regular to say which items are common to which roles, so these are made by hand. A scenario names the item (by key) in each place of the kit it wants; every other place is empty.
 
 const KIT_SIZE = 22;

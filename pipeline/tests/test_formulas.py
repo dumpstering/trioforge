@@ -917,13 +917,13 @@ def test_the_berserker_stance_multiplies_the_swing_after_the_haste_cap_and_takes
     assert stanced.parts["MANA"] == plain.parts["MANA"] and stanced.parts["HP"] == plain.parts["HP"]
 
 
-def test_the_stance_factor_is_for_the_hands_that_swing_and_not_for_a_bow_or_a_proc():
+def test_the_stance_factor_is_for_the_hands_that_swing_and_a_bow_but_not_a_proc():
     bow = vec("bow", weapon=WeaponVec("Archery", 40, 60, None, False), slots=("RANGE",))
     kit = kit_of(("RANGE", bow))
     weights = {"DMG": 10}
     plain = evaluate(profile(weights=weights, ranged_factor=F(3, 4)), kit, setup="ranged", haste_assumed=0)
     stanced = evaluate(profile(weights=weights, ranged_factor=F(3, 4), stance=STANCE), kit, setup="ranged", haste_assumed=0)
-    assert plain.parts["WEAPON"] > 0 and stanced.parts["WEAPON"] == plain.parts["WEAPON"]  # (a bow shoots as it did)
+    assert plain.parts["WEAPON"] > 0 and stanced.parts["WEAPON"] == plain.parts["WEAPON"] * F("2.1")  # (the client's timer divides a bow's by the factor too: 28.6 tenths, above the floor of 7)
     main = vec("main", weapon=WeaponVec("1H Slashing", 20, 30, None, False), slots=("PRIMARY",))
     off = vec("off", weapon=WeaponVec("1H Slashing", 18, 36, None, False), slots=("SECONDARY",))
     both = kit_of(("PRIMARY", main), ("SECONDARY", off))

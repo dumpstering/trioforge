@@ -383,8 +383,9 @@ def test_the_art_of_the_site_stays_under_its_one_budget_on_the_wire():
     from trioforge.site import art, build
 
     assert art.BUDGET_BYTES == 215 * 1024 and build.LIMITS["art"] == art.BUDGET_BYTES == art_process.BUDGET_BYTES
-    total = sum(path.stat().st_size for path in ART.glob("*.png"))
+    total, festive = art.art_bytes({path.stem: path.stat().st_size for path in ART.glob("*.png")})  # (the plain art; the festive art has a budget of its own, art.SEASON_BUDGET_BYTES)
     assert total <= art.BUDGET_BYTES, f"{total} bytes of PNG"
+    assert festive <= art.SEASON_BUDGET_BYTES, f"{festive} bytes of festive PNG"
 
 
 #: the set pieces (scenes: opaque, shown whole) and the character pictures (transparent, cropped to what is drawn): the key, the artist's file, the true size and the kind of picture
@@ -439,6 +440,10 @@ def test_the_stylesheet_of_the_art_agrees_with_the_files_it_names():
     css = (ART / "art.css").read_text(encoding="utf-8")
     assert set(re.findall(r'--art-([a-z0-9-]+):url\("([a-z0-9-]+)\.png"\)', css)) == {(key, key) for key in committed()}
     for key, entry in committed().items():
-        width, height, _ = png_pixels(ART / f"{key}.png")
+        header = (ART / f"{key}.png").read_bytes()[16:24]  # (the size from the header: a picture of few colours may be written with a depth of 1, 2 or 4 bits, which png_pixels does not read)
+        width, height = int.from_bytes(header[:4], "big"), int.from_bytes(header[4:], "big")
         frames = len(entry["frames"]) if entry["kind"] == "strip" else 1
-        assert f"--art-{key}-w:{width // frames};--art-{key}-h:{height}" in css, key
+        if entry.get("stack") == "column":  # (the frames of a stack are one under another: the width is a frame's, the height all of them)
+            assert f"--art-{key}-w:{width};--art-{key}-h:{height // frames}" in css, key
+        else:
+            assert f"--art-{key}-w:{width // frames};--art-{key}-h:{height}" in css, key

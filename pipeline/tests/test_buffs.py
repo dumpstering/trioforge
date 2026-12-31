@@ -340,9 +340,9 @@ def test_the_limit_does_not_bind_when_conflicts_keep_the_active_count_under_it()
 
 
 def test_the_limit_comes_from_the_rules_file_unless_given():
-    many = [buff(i, f"Buff {i}", [(i, "STR", 5)]) for i in range(1, 18)]  # 17 buffs that all stack
-    assert resolve(many, RULES).cardinality == RULES.get("buffs.max_slots") == 15
-    assert resolve(many, RULES, max_slots=17).cardinality is None
+    many = [buff(i, f"Buff {i}", [(i, "STR", 5)]) for i in range(1, 33)]  # 32 buffs that all stack
+    assert resolve(many, RULES).cardinality == RULES.get("buffs.max_slots") == 30
+    assert resolve(many, RULES, max_slots=32).cardinality is None
     assert resolve(many).cardinality is None
 
 
@@ -871,9 +871,11 @@ def test_the_sample_trios_resolve_to_a_consistent_deterministic_set(trio, level)
 
 
 def test_the_cardinality_limit_binds_for_a_trio_with_both_cleric_and_shaman_buffs(l50):
-    bs = resolve(own_buffs(("SHD", "CLR", "SHM"), 50, l50, RULES), RULES)
+    bs = resolve(own_buffs(("SHD", "CLR", "SHM"), 50, l50, RULES), RULES, max_slots=15)  # (the classic limit: the live one, 30, is above the most these buffs can add up to, so it does not bind: the next lines)
     assert bs.cardinality == 15 and bs.always_on == ()
     assert len(bs.optional) > 15
+    live = resolve(own_buffs(("SHD", "CLR", "SHM"), 50, l50, RULES), RULES)
+    assert live.cardinality is None and len(live.always_on) + len(live.optional) <= RULES.get("buffs.max_slots") == 30
 
 
 def test_a_trio_with_few_rival_buffs_has_them_always_on_except_the_ones_with_a_cost(l50):

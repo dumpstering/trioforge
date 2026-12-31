@@ -102,18 +102,32 @@ function parityTests(set, compositions) {
   });
 }
 
-describe("the committed sample", () => parityTests(SAMPLE, 60));
+/**
+ * The role's own regen weight is kept to the last digit when its stored value is a rounded fraction: END = 17/60 (the Tank of CLR/SHD/SHM had it under the rules of 2026-10-13), which a double cannot hold, read as the
+ * decimal it prints as, so that 30 x END is a hair under 8.5. The rules of today give every role an END that is exact (the Tank's is 1/2, its ENDREG 15), so the case is made from the Tank's row of a bundle, copied:
+ * the reader keeps the stored 8.5 when the window asked for is the role's own (regenT 3), where a recomputation (ticks x window x END) would give the hair under it.
+ */
+function keepsTheOwnRegenWeight(source) {
+  const raw = clone(source);
+  raw.roles.tank.weights.END = 17 / 60;
+  raw.roles.tank.weights.ENDREG = 8.5;
+  const rules = readBundle(raw);
+  const base = rules.roles.tank.weights;
+  expect(base.ENDREG).toBe(8.5);
+  expect(Rational.fromNumber(base.END).mul(30).equals(Rational.fromNumber(base.ENDREG))).toBe(false); // (the premise: the recomputation is not the stored value)
+  expect(weightsOverride(rules, base, { regenT: 3 }).ENDREG).toBe(base.ENDREG);
+}
+
+describe("the committed sample", () => {
+  parityTests(SAMPLE, 60);
+
+  // (made from the sample's own bundle, so that it runs wherever the tests do: the case that lived only in the full set went stale unseen)
+  it("keeps the role's own regen weight to the last digit when its stored value is a rounded fraction", () => keepsTheOwnRegenWeight(RAW));
+});
 describeFull("the full set", (full) => {
   parityTests(full, 500);
 
-  it("keeps the role's own regen weight to the last digit when its stored value is a rounded fraction", () => {
-    // Tank of CLR/SHD/SHM has END = 17/60, which a double cannot hold: read as the decimal it prints as, 30 x END is a hair under 8.5
-    const rules = readBundle(full.read("profiles/clr-shd-shm-l50.bundle.json"));
-    const base = rules.roles.tank.weights;
-    expect(base.ENDREG).toBe(8.5);
-    expect(Rational.fromNumber(base.END).mul(30).equals(Rational.fromNumber(base.ENDREG))).toBe(false);
-    expect(weightsOverride(rules, base, { regenT: 3 }).ENDREG).toBe(base.ENDREG);
-  });
+  it("keeps the role's own regen weight to the last digit when its stored value is a rounded fraction, in the Tank of CLR/SHD/SHM", () => keepsTheOwnRegenWeight(full.read("profiles/clr-shd-shm-l50.bundle.json")));
 });
 
 // ---- worked examples -----------------------------------------------------------------------------------------------------------
@@ -456,6 +470,14 @@ describe("the rules of the bundle", () => {
     expect(weightsOverride(RULES, BASE, { regenT: 3.001 }).HPREG).not.toBe(BASE.HPREG);
   });
 
+  it("may give the default window of each resource as well as one for all, which no answer depends on", () => {
+    const apart = rulesWith((raw) => {
+      raw.regen_ratios.default_minutes = { HP: "1/1", MANA: "3/1", END: "1/1" };
+    });
+    expect(weightsOverride(apart, BASE)).toEqual(BASE);
+    for (const regenT of [0, 1, 2, 3, 60]) expect(weightsOverride(apart, BASE, { regenT }), String(regenT)).toEqual(weightsOverride(RULES, BASE, { regenT }));
+  });
+
   it("decide the weights a slider group holds", () => {
     const rules = rulesWith((raw) => {
       raw.weight_groups.groups.AC = ["AC", "DEX"];
@@ -487,6 +509,13 @@ describe("the rules of the bundle", () => {
       ["a regen weight follows nothing", (raw) => (raw.weight_groups.regen_sources.HPREG = "LUCK")],
       ["the derived weights lack the damage weight", (raw) => (raw.weight_groups.derived = ["HPREG", "MANAREG", "ENDREG"])],
       ["no ticks a minute", (raw) => (raw.regen_ratios.ticks_per_minute = "0/1")],
+      ["the default window is above the longest", (raw) => (raw.regen_ratios.default_minutes = "61/1")],
+      ["the default window of a resource is above the longest", (raw) => (raw.regen_ratios.default_minutes = { HP: "1/1", MANA: "61/1", END: "1/1" })],
+      ["the default window of a resource is no ratio", (raw) => (raw.regen_ratios.default_minutes = { HP: "1/1", MANA: "three", END: "1/1" })],
+      ["the default window is a list", (raw) => (raw.regen_ratios.default_minutes = ["1/1", "3/1", "1/1"])],
+      ["the default window of the resources is empty", (raw) => (raw.regen_ratios.default_minutes = {})],
+      ["the default window is of resources that are none of the three", (raw) => (raw.regen_ratios.default_minutes = { FOO: "1/1" })],
+      ["the default window lacks a resource", (raw) => (raw.regen_ratios.default_minutes = { HP: "1/1", MANA: "3/1" })],
       ["the maximum of the custom weights is below zero", (raw) => (raw.weight_groups.custom_max = "-1/1")],
       ["the weight rules are missing", (raw) => delete raw.weight_groups.custom_max],
       ["the weight rules are the wrong type", (raw) => (raw.weight_groups.groups = [])],

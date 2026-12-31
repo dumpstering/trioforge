@@ -111,6 +111,7 @@ from trioforge.effects import files as effects_files
 from trioforge.effects import judgment as effects_judgment
 from trioforge.effects import spells as effects_spells
 from trioforge.export import browser
+from trioforge.model import archery
 from trioforge.model import tables as tables_module
 from trioforge.model import weapons as wp
 from trioforge.model.roles import roles_for
@@ -120,7 +121,7 @@ from trioforge.precompute.assemble import ReleaseRefused
 from trioforge.privacy import scan as privacy_scan
 from trioforge.reports import results_diff
 from trioforge.scope import MILESTONE_TRIO, default_tiers
-from trioforge.site import build, data
+from trioforge.site import build, data, reverse
 from trioforge.solver import solve as solver_solve
 from trioforge.solver.haste import solve_scenario
 from trioforge.sources.client_tables import commit_files
@@ -139,6 +140,7 @@ __all__ = [
     "VENDOR_LITERALS",
     "ExaltReaderCheck",
     "Git",
+    "ItemUseKeys",
     "PrivacyScanner",
     "ReleaseRefused",
     "ReleaseResult",
@@ -152,6 +154,7 @@ __all__ = [
     "build_release",
     "check_build_folder",
     "check_bundle_reader",
+    "check_archery",
     "check_bundles",
     "check_code_unchanged",
     "check_consistent",
@@ -442,7 +445,7 @@ def write_effects(
         return False
     try:
         rules = rules_module.load(Path(tables_root) / "rules" / "rules.json")
-        book = effects_spells.SpellBook.load(spell_file, learn_cap=rules_module.learn_limit(rules))
+        book = effects_spells.SpellBook.load(spell_file, learn_cap=rules_module.learn_limit(rules), expansions=rules_module.spell_expansions(rules))
         book.check_names(effects_derive.effect_names(dict(catalog)))  # (the catalog may not name an effect the file was not derived for: it would count 0, in silence)
         built = effects_files.build(dict(catalog), book, effects_judgment.Judgment.from_rules(rules), rules.version)
         sizes = effects_files.write_release(results, trios, built)
@@ -689,6 +692,48 @@ class ExaltReaderCheck:
             raise ReleaseRefused(self.error)
 
 
+class ItemUseKeys:
+    """The keys of the items that some published best kit wears or has as a runner-up: the items whose file of kits (``data/item/<key>.json``) the site build writes, and no other. The site's own code
+    reads them (:func:`trioforge.site.reverse.trio_kits`, for the kits of each trio: its default view, the best kit of each build at each tier, and the runner-ups of each), and the site's own rule
+    picks the tiers (:func:`trioforge.site.reverse.standard_tiers`: the tiers that every trio has), so the keys are those of ``reverse.build_index(trios).use``, which is what the build writes the files from.
+
+    It is called with each trio the grid check has read (``on_trio`` of :func:`check_grid`: no trio is read twice, and no more than one is held), and keeps the keys of each trio at each of its tiers, a few
+    hundred strings. A view that a tier lacks is kept as a refusal and raised by :meth:`keys` only if every trio has that tier: the site build reads no other, so it refuses no other."""
+
+    def __init__(self) -> None:
+        self._tiers: dict[str, tuple[int, ...]] = {}
+        self._keys: dict[str, dict[int, frozenset[str]]] = {}
+        self._refused: dict[str, dict[int, str]] = {}
+
+    def __call__(self, trio: data.TrioResults) -> None:
+        slug = trio.meta.slug
+        found: dict[int, frozenset[str]] = {}
+        refused: dict[int, str] = {}
+        for tier in trio.tiers:
+            try:
+                kits = reverse.trio_kits(trio, [tier])
+            except ValueError as error:
+                refused[tier] = str(error)
+                continue
+            found[tier] = frozenset(key for kit in kits for key in (*kit.worn, *kit.behind))
+        self._tiers[slug], self._keys[slug], self._refused[slug] = tuple(trio.tiers), found, refused
+
+    def keys(self, slugs: Iterable[str]) -> frozenset[str]:
+        """The keys of the items that some kit of ``slugs`` names, at the tiers that all of them have. A trio of ``slugs`` that was not shown to it, or a view that one of them lacks at one of those tiers, is a :class:`ReleaseRefused`."""
+        slugs = list(slugs)
+        unseen = [slug for slug in slugs if slug not in self._tiers]
+        if unseen:
+            raise ReleaseRefused(f"the kits of {len(unseen)} trio(s) were not read, so the files of the kits cannot be counted: {_more(unseen, 3)}")
+        tiers = reverse.standard_tiers([SimpleNamespace(tiers=self._tiers[slug]) for slug in slugs])  # type: ignore[arg-type]
+        named: set[str] = set()
+        for slug in slugs:
+            for tier in tiers:
+                if tier in self._refused[slug]:
+                    raise ReleaseRefused(f"{self._refused[slug][tier]} (the kits are read at +{tier}, a tier that every trio has)")
+                named |= self._keys[slug][tier]
+        return frozenset(named)
+
+
 def check_item_rows(folder: str | os.PathLike[str], trios: Sequence[str]) -> int:
     """Every shard and every trio of a release shows an item with the same row (its name, slots, tier rule, arrival, source text and evidence level): the row is
     made from the item, the rules and the flags alone, so a row that differs is a release made of two runs, or made wrong. A report of the changes between releases
@@ -867,16 +912,22 @@ def _keys_of_exalt(document: Any) -> tuple[list[Any], list[str]]:
 
 
 def _keys_of_bundle(document: Any) -> tuple[list[Any], list[str]]:
-    """``procs.donors[][1]`` of a bundle: ``procs`` is null when the trio has no table of weapon procs, and a bundle that lacks the key or holds another type is refused."""
+    """``procs.donors[][1]`` of a bundle, and the ``item`` of the arrow and of the quiver that its ``weapon_rules`` name when the rules hold them (``archery.arrow`` and ``archery.quiver``: the bundle says which
+    items the page words its note about): ``procs`` is null when the trio has no table of weapon procs, and a bundle that lacks the key or holds another type is refused."""
     if not isinstance(document, dict) or "procs" not in document:
         return [], ["has no procs (a table of weapon procs, or null)"]
+    values: list[Any] = []
+    rules_of_weapons = document.get("weapon_rules")
+    for part in ("arrow", "quiver"):
+        found = rules_of_weapons.get(part) if isinstance(rules_of_weapons, dict) else None
+        if isinstance(found, dict) and "item" in found:
+            values.append(found["item"])
     procs = document["procs"]
     if procs is None:
-        return [], []
+        return values, []
     donors = procs.get("donors") if isinstance(procs, dict) else None
     if not isinstance(donors, list):
-        return [], ["has procs with no list of donors"]
-    values: list[Any] = []
+        return values, ["has procs with no list of donors"]
     problems: list[str] = []
     for row in donors:
         if isinstance(row, list) and len(row) > 1:
@@ -1192,6 +1243,17 @@ def _eqlt_address(text: Any) -> str | None:
     return f"{host}{'' if port in (None, 80, 443) else f':{port}'}{parts.path.rstrip('/')}" + (f"?{parts.query}" if parts.query else "")
 
 
+def check_archery(rules: Any, document: Mapping[str, Any]) -> None:
+    """The rules ``archery.arrow`` and ``archery.quiver`` of the world a release is made under, held to the public catalog (:func:`trioforge.model.archery.check`): the arrow is the ammunition item the
+    rule names, with the name and the damage it says, and has a live source; the quiver is in the catalog with the name the rule says and a live source. A world whose rules hold neither (the frozen level-50
+    one) is asked for nothing. A release with an arrow that is not the best live arrow, or a quiver that the catalog lacks, would price every bow by a number nobody can find: :class:`ReleaseRefused`,
+    before any hour is spent, naming each defect."""
+    try:
+        archery.check(rules, document.get("items") or ())
+    except ValueError as error:
+        raise ReleaseRefused(str(error)) from None
+
+
 def check_eqlegendstools_source(rules: str | os.PathLike[str], document: Mapping[str, Any]) -> None:
     """The items of the zones that the site of EQ Legends Tools settles were put in the catalog: its provenance names every zone page of that site that the fetch reads
     (``trioforge.sources.eqlegendstools.ZONES``: the builder records each zone page it read, the empty ones too), whatever the hand lists say, and, for each ``exists_unflagged_zones``
@@ -1425,20 +1487,43 @@ def check_bundle_reader(folder: str | os.PathLike[str], trios: Sequence[str], *,
     return totals
 
 
+def item_letters(table: Mapping[str, Any]) -> list[str]:
+    """The letters that have a page in the A to Z list of the items (``items/<letter>/``): the letters of the names of the items of the item table that have a page of their own
+    (:func:`trioforge.site.build.item_page_keys`), as the site build files them (:func:`trioforge.site.search.item_groups`)."""
+    from trioforge.site import search  # (here and not at the top: the site's search module pulls in the view of the pages)
+
+    return [group.letter for group in search.item_groups(table, build.item_page_keys(table), frozenset())]
+
+
 def check_file_count(
-    facts: Sequence[TrioFacts], evidence: Mapping[str, str], *, assets: Sequence[str] | None = None, exalt: Collection[str] = (), verification: str | None = None
+    facts: Sequence[TrioFacts],
+    evidence: Mapping[str, str],
+    *,
+    assets: Sequence[str] | None = None,
+    exalt: Collection[str] = (),
+    verification: str | None = None,
+    item_letters: Collection[str] = (),
+    item_use: Collection[str] | None = None,
 ) -> int:
-    """The exact number of the files of the site this release would make (:func:`trioforge.site.build.site_files`: the trios with their roles, scopes and levels, an
-    item page for each strict or wiki item of the evidence map, the fixed pages and the page code) is at most the budget (15,000). ``assets`` are the names of the page
+    """The number of the files of the site this release would make (:func:`trioforge.site.build.site_files`: the trios with their roles, scopes and levels, an
+    item page for each strict or wiki item of the evidence map, the fixed pages and the page code) is at most the budget (15,000). All of it is exact but two kinds of file that the
+    catalog and the kits decide: the zone pages (``zone/<slug>/index.html``) and the file of the kits of an item (``data/item/<key>.json``, one for each item that some published kit wears or has as a runner-up).
+    The zone pages are always counted at their most, ``build.ZONE_PAGES_MOST``, so the count is a ceiling as far as they go; the build counts the files it wrote itself, and holds them to the same budget.
+    ``item_use`` are the keys of the items that some kit names (:class:`ItemUseKeys`, read from the staged results): with them the files of the kits are exact, one for each of those keys that has an item page
+    (a key with no page has no file, as the build writes none), and the count is exact but for the zone pages. None, as when the kits are not at hand, counts one file of the kits for each item page, which is more than the site has
+    (about 3,000 of 3,700 pages), so then the count is a ceiling in both. ``assets`` are the names of the page
     code; None bundles it, as a build does (it needs Node and esbuild). ``exalt`` are the trios that have the file of the effects layer (each adds a data file to the site, and the
     shared effects file comes with the first). ``verification`` is the name of the Search Console file of a site that has one (one file more, at the root): the setting of the build that follows, which
-    is ``$TRIOFORGE_GOOGLE_VERIFICATION`` when none is given (an empty variable is no setting). Returns the count."""
+    is ``$TRIOFORGE_GOOGLE_VERIFICATION`` when none is given (an empty variable is no setting). ``item_letters`` are the letters that have a page in the A to Z list of the items
+    (:func:`item_letters`: one file each). Returns the count."""
     try:
         if verification is None:
             verification = os.environ.get(build.VERIFICATION_ENV) or None
         names = tuple(assets) if assets is not None else build.page_code_files()
         pages = sorted(key for key, level in evidence.items() if level in ("strict", "wiki"))
-        listed = build.site_files([build.TrioFiles(f.slug, f.roles, f.tiers, f.levels, f.slug in exalt) for f in facts], assets=names, item_pages=pages, noindex=False, verification=verification)
+        with_pages = frozenset(pages)
+        kits = pages if item_use is None else sorted(key for key in set(item_use) if key in with_pages)
+        listed = build.site_files([build.TrioFiles(f.slug, f.roles, f.tiers, f.levels, f.slug in exalt) for f in facts], assets=names, item_pages=pages, item_letters=item_letters, noindex=False, verification=verification, zone_pages=build.zone_pages_allowed(), item_use=kits)
         return build.check_file_budget(listed)
     except build.BudgetError as error:
         raise ReleaseRefused(str(error)) from None
@@ -2359,6 +2444,7 @@ def build_release(
         raise ReleaseRefused(f"the public catalog cannot be read: {error}") from None
     check_no_strict_item(public_document)  # (wiki is the one evidence level: before the community entries are read, and before any hour is spent)
     check_eqlegendstools_source(base / "rules", public_document)  # (the items of a zone taken from EQ Legends Tools were put in the catalog: before any hour is spent)
+    check_archery(rules_module.load(tables / "rules" / "rules.json"), public_document)  # (the arrow and the quiver of the rules are items of the catalog, as the rules say: before any hour is spent)
     held = held_items(base / "rules", base / "derived", public_document)  # (the items no kit may hold: read before any hour is spent, so a list that cannot be read refuses the release now)
     catalog_read = check_held_items_hidden(public_document, held)  # (the catalog keeps them out of every pool: the runner-ups, the donors and the kit service draw from it)
     catalog_keys = frozenset(item["key"] for item in public_document["items"])
@@ -2405,7 +2491,13 @@ def build_release(
     try:
         tell(f"staged: {stage_report.files} files ({stage_report.linked} linked, {stage_report.copied} copied)")
         exalt_reader = ExaltReaderCheck(staging, rules_module.load(rules_file).version)
-        facts = check_grid(staging, wanted, tables_root=tables, on_trio=exalt_reader)
+        kit_reader = ItemUseKeys()
+
+        def on_trio(trio: data.TrioResults) -> None:  # (each trio is read once, by the grid check, and shown to the two checks that read what the site build reads of it)
+            exalt_reader(trio)
+            kit_reader(trio)
+
+        facts = check_grid(staging, wanted, tables_root=tables, on_trio=on_trio)
         tell(f"check: {len(facts)} trios present, complete, none partial, each at its scope")
         spec_level = facts[0].level  # (every trio is of one level: check_consistent)
         sample = choose_parity_sample(facts, snapshot_id, stride=parity_stride)
@@ -2419,7 +2511,8 @@ def build_release(
         tell(f"check: {len(wanted)} bundles are the ones the exporter writes from the catalog")
         counts = bundle_reader(staging, wanted) if bundle_reader is not None else check_bundle_reader(staging, wanted, top=rules_module.top_tier(rules_module.load(rules_file)))
         tell(f"check: the browser's reader read {counts['bundles']} bundles ({counts['profiles']} profiles)")
-        evidence = assemble.evidence_map(load_strict(staging / assemble.ITEMS_FILE))
+        items_table = load_strict(staging / assemble.ITEMS_FILE)
+        evidence = assemble.evidence_map(items_table)
         try:
             checked = effects_files.check_release(staging, wanted, set(evidence))
         except effects_files.EffectsError as error:
@@ -2430,8 +2523,12 @@ def build_release(
             with_exalt = data.exalt_slugs(staging, wanted)  # (the site build's own answer: which trios ship the file of the effects layer)
         except data.ResultsError as error:
             raise ReleaseRefused(str(error)) from None
-        site_files = check_file_count(facts, evidence, assets=assets, exalt=with_exalt, verification=verification)
-        tell(f"check: {site_files:,} files in the site (limit {build.LIMITS['files']:,})")
+        kit_keys = kit_reader.keys(wanted)  # (the items that the kits of the staged results name: the files of the kits the site build will write)
+        site_files = check_file_count(facts, evidence, assets=assets, exalt=with_exalt, verification=verification, item_letters=item_letters(items_table), item_use=kit_keys)
+        tell(
+            f"check: {site_files:,} files in the site at most (exact but for the zone pages, which are counted at their most, {build.ZONE_PAGES_MOST}; "
+            f"the files of the kits are exact: {len(kit_keys):,} items are named by the kits of the {len(wanted)} trios; limit {build.LIMITS['files']:,})"
+        )
         spots = check_pruning(staging, wanted, catalog=public, tables_root=tables, seed=seed, processes=processes, chunk_code=begun.chunk_code)
         tell(f"check: {len(spots)} scenarios against the unpruned optimum")
         if parity_engine(spec_level, rules_file) == "browser":

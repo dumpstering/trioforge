@@ -311,3 +311,10 @@ def test_a_list_of_a_trio_never_names_an_ammo_only_donor():
                 for option in options:
                     named.extend([option["donor"], *option["others"]])
     assert "w60125" not in named and "w1" in named  # (the belt is offered, so the test is not empty)
+
+
+def test_a_donor_that_cannot_be_upgraded_arrives_at_plus_zero():
+    spells = book(row(1, "Ignite", [fx(0, -40)]))
+    stuck = item("n", [("proc", "Ignite", "Effect: Ignite (Combat)")], tier_rule="never", drops=("Lower Guk",))  # (it drops, and the drop is no tier: it stays at +0)
+    donors = {d["key"]: d for d in dn.build_effects([stuck], spells, J)[0][0]["items"]}
+    assert donors["n"]["arrival"] == 0 and donors["n"]["tier_rule"] == "never"

@@ -12,7 +12,9 @@
 {% block main %}
 <main id="main" tabindex="-1" class="wrap prose" data-page="changelog">
 <h1>Changelog</h1>
+{{ ogres() -}}
 {{ scene("campfire", "Rest by the fire between releases.") }}
+{{ scene("yule-city") -}}
 {% if blocks is none %}
 <p>No releases yet. Data releases are named data-YYYY-MM-DD; each one will be listed here with a link to its report of changed picks.</p>
 {% else %}

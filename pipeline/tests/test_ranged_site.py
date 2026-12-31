@@ -24,7 +24,7 @@ import frozen
 import pytest
 from site_helpers import extract_main, parse
 from test_precompute import CATALOG, make_item, small_world, weapon, write_catalog
-from test_site_build import MANIFEST, need_node
+from test_site_build import MANIFEST, need_node, without_festive
 
 from trioforge import precompute as pc
 from trioforge.model import weapons
@@ -286,7 +286,7 @@ def test_the_words_of_the_page_code_and_of_the_generator_agree():
 
 
 def test_the_committed_contract_files_of_the_bow_trio_are_what_the_build_writes(site):
-    files = {"trio-main.html": extract_main((site / "trio" / SLUG / "index.html").read_text(encoding="utf-8"))}
+    files = {"trio-main.html": without_festive(extract_main((site / "trio" / SLUG / "index.html").read_text(encoding="utf-8")))}
     for name in ("strict-own", "strict-group", "wiki-own", "wiki-group", "robust"):
         files[f"data/{name}.json"] = (site / "data" / SLUG / f"{name}.json").read_text(encoding="utf-8")
     for path in sorted((site / "data" / SLUG / "runnerups").glob("*.json")):
